@@ -1,0 +1,110 @@
+# Tag the client when the upstream tag it follows changes.
+#
+# Separate from ci.yml's `release` job rather than folded into it, and this is the
+# reason: the release job reacts to a tag and must stay a pure function of the
+# tag (`build this ref, publish its assets`). This file reacts to a *diff* -- the
+# pin moving in UPSTREAM.md on main -- and its output is a tag. Putting a tag
+# creator inside the tag-triggered workflow makes one workflow both the cause and
+# the effect of itself, and leaves "publish whatever tag exists" unable to run
+# without also deciding whether to mint a new one.
+#
+# The tag is `client-<upstream tag>-<date>`: `client-` so it never collides with
+# an upstream tag name, the upstream tag so a person can map a download back to
+# the code it follows, and the date so a second follow of the same upstream tag
+# (a re-pin to the same release after other changes) gets its own version.
+name: Release tag
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - UPSTREAM.md
+  workflow_dispatch:
+    inputs:
+      pinned-tag:
+        description: Upstream tag to tag this client as (defaults to UPSTREAM.md)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: tag
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history and tags: deciding "did pinned-tag change" needs the
+          # previous commit, and deciding "does this tag exist" needs the tags.
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        shell: pwsh
+        run: |
+          git config user.name 'Zoyayayayaya'
+          git config user.email 'wanvfx@users.noreply.github.com'
+
+      - name: Read tracked tag
+        id: pin
+        shell: pwsh
+        run: |
+          $tag = '${{ inputs.pinned-tag }}'
+          if (-not $tag) {
+            $tag = (Select-String -Path UPSTREAM.md -Pattern '^pinned-tag:\s*(\S+)').Matches[0].Groups[1].Value
+          }
+          if (-not $tag) { throw 'pinned-tag not found in UPSTREAM.md' }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "upstream tag: $tag"
+
+      # On a push, compare with the previous commit's file. Without this check
+      # every push to main (docs, README, a code fix) would mint a new client
+      # tag for an upstream release nothing changed about.
+      - name: Did the upstream tag change
+        id: changed
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            # A manual run is an explicit request: always tag.
+            "yes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Output 'manual run: tagging unconditionally'
+            exit 0
+          }
+          $before = git show HEAD~1:UPSTREAM.md 2>$null
+          $prev = if ($before) {
+            ([regex]::Match(($before -join "`n"), '(?m)^pinned-tag:\s*(\S+)')).Groups[1].Value
+          } else { '' }
+          $now = '${{ steps.pin.outputs.tag }}'
+          Write-Output "previous: '$prev' -> now: '$now'"
+          if ($prev -eq $now) {
+            "yes=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "yes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Tag
+        if: steps.changed.outputs.yes == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          $upstream = '${{ steps.pin.outputs.tag }}'
+          $date = Get-Date -Format 'yyyyMMdd'
+          $name = "client/$upstream/$date"
+          $tag = "client-$upstream-$date"
+
+          # Re-running the same day is a no-op rather than a failure: the tag
+          # already points at this commit, so the release already exists.
+          $existing = git ls-remote --tags origin "refs/tags/$tag"
+          if ($existing) {
+            Write-Output "tag $tag already exists; nothing to do"
+            exit 0
+          }
+
+          git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $(Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value"
+          git push origin "refs/tags/$tag"
+          Write-Output "pushed $tag"

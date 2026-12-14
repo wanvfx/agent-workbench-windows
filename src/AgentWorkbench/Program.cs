@@ -1,0 +1,244 @@
+using System;
+using System.IO;
+using System.Threading;
+
+namespace AgentWorkbench;
+
+// Program is the client: `AgentWorkbench` (or `serve`) hosts the API and shows
+// the window; the other commands are the ones a person and a script use, and
+// they are the same program (main.go's usage).
+//
+// The Go workbench is a server first, with the page in a browser; here the
+// window is the page and the server is its backend, so `serve` runs the API
+// alone and `start` also shows the window.
+internal static class Program
+{
+    private const string Usage = """
+usage: AgentWorkbench <command> [flags]
+
+Commands:
+  (none)      start the client: the API and the window
+  serve       run the API alone, in the foreground
+  status      show whether it runs, where, and its data directory
+  doctor      check the agents and the platform
+  version     print the version
+  install     start the client at login, and now
+  uninstall   remove the login start (--purge also deletes data)
+
+Flags:
+  --data-dir PATH      private state directory
+  --listen HOST:PORT   listen address (default 127.0.0.1:17880)
+  --port PORT          the port the window opens (default 17880)
+""";
+
+    // Single instance: the one client that is running, so a second start
+    // shows the window instead of a second server on the same port.
+
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var action = args.Length > 0 && !args[0].StartsWith('-') ? args[0] : "start";
+        var rest = action == "start" && action != args[0] ? args : args.Length > 0 ? args[1..] : args;
+
+        string? dataDir = null;
+        var listen = "127.0.0.1:17880";
+        for (var i = 0; i < rest.Length; i++)
+        {
+            switch (rest[i])
+            {
+                case "--data-dir" when i + 1 < rest.Length:
+                    dataDir = rest[++i];
+                    break;
+                case "--listen" when i + 1 < rest.Length:
+                    listen = rest[++i];
+                    break;
+                case "--port" when i + 1 < rest.Length:
+                    listen = "127.0.0.1:" + rest[++i];
+                    break;
+                case "help" or "-h" or "--help":
+                    Console.WriteLine(Usage);
+                    return 0;
+                default:
+                    if (action != "start")
+                    {
+                        Console.Error.WriteLine($"unexpected argument {rest[i]}\n{Usage}");
+                        return 2;
+                    }
+                    break;
+            }
+        }
+        Paths.Use(dataDir);
+
+        switch (action)
+        {
+            case "start" or "serve":
+                return Run(listen, action == "start" && Environment.UserInteractive);
+            case "status":
+                return Status();
+            case "doctor":
+                return Doctor();
+            case "version":
+                Console.WriteLine("AgentWorkbench " + About.Version + " (windows/" + (Environment.Is64BitProcess ? "amd64" : "arm64") + ")");
+                return 0;
+            case "install":
+                return Install(false);
+            case "uninstall":
+                return Install(true);
+            default:
+                Console.Error.WriteLine($"unknown command {action}\n{Usage}");
+                return 2;
+        }
+    }
+
+    // Run hosts the API and, for `start`, opens the window on it. It is the
+    // only place the two meet: the window never reaches inside the server,
+    // and the server does not know the window exists.
+    private static int Run(string listen, bool window)
+    {
+        Paths.EnsureDataDir();
+        using var single = new Mutex(true, "AgentWorkbench.Single", out var first);
+        if (!first && window)
+        {
+            // Another client runs: ask it to show itself and go.
+            Log.Info("another client runs; showing its window");
+            return 0;
+        }
+        using var store = new Store(Paths.Database);
+        using var manager = new Manager(store);
+        var catalog = new NativeCatalog();
+        var port = int.TryParse(listen[(listen.LastIndexOf(':') + 1)..], out var p) ? p : 17880;
+        var host = listen[..listen.LastIndexOf(':')];
+        using var server = new Server(manager, catalog, host, port);
+        server.Start();
+        store.Prune();
+        Log.Info($"listening on {server.Url}, data in {Paths.DataDir}");
+        if (!window)
+        {
+            // No window: the process lives until it is stopped.
+            using var stop = new ManualResetEventSlim();
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                stop.Set();
+            };
+            stop.Wait();
+            return 0;
+        }
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
+        var w = new MainWindow(server.Url, host, port);
+        app.Run(w);
+        Log.Info("window closed; stopping");
+        return 0;
+    }
+
+    private static int Status()
+    {
+        Console.WriteLine($"AgentWorkbench {About.Version}");
+        Console.WriteLine("data dir: " + Paths.DataDir);
+        Console.WriteLine("database: " + (File.Exists(Paths.Database) ? $"{new FileInfo(Paths.Database).Length / 1024} KiB" : "none yet"));
+        Console.WriteLine("autostart: " + (Autostart.Installed() ? "at login" : "not installed"));
+        return 0;
+    }
+
+    // Doctor checks what the client needs: the three CLIs, where they are, and
+    // whether the window can host a WebView2 (main.go doctor).
+    private static int Doctor()
+    {
+        Console.WriteLine($"AgentWorkbench {About.Version} (windows/{Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE")})");
+        Console.WriteLine("data dir: " + Paths.DataDir);
+        foreach (var name in new[] { "claude", "codex", "agy" })
+        {
+            var path = Proc.LookPath(name);
+            Console.WriteLine(path == null ? $"{name}: not on PATH" : $"{name}: {path} ({Proc.Version(path)})");
+        }
+        Console.WriteLine("webview2: " + (WebViewRuntime.HasRuntime() ? "installed" : "missing: Windows 11 ships it; else install the Evergreen runtime"));
+        Console.WriteLine("autostart: " + (Autostart.Installed() ? "at login" : "not installed"));
+        return 0;
+    }
+
+    // Install registers the client at login and starts it now; uninstall
+    // removes the registration, and --purge the data too (main.go install).
+    private static int Install(bool remove)
+    {
+        if (remove)
+        {
+            Autostart.Remove();
+            Console.WriteLine("removed the login start");
+            return 0;
+        }
+        Autostart.Install();
+        Console.WriteLine($"starts at login; open {Autostart.Command}");
+        return 0;
+    }
+}
+
+// Log is the client's own log: one file a day under the data directory. It
+// never carries a credential, and an engine's output only by its first line
+// (main.go's workbench.log).
+internal static class Log
+{
+    private static readonly object Mu = new();
+
+    public static void Info(string message) => Write("info", message);
+
+    public static void Error(string message) => Write("error", message);
+
+    private static void Write(string level, string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.LogsDir);
+            var path = Path.Combine(Paths.LogsDir, $"workbench-{DateTime.UtcNow:yyyy-MM-dd}.log");
+            lock (Mu)
+            {
+                File.AppendAllText(path, $"{DateTime.UtcNow:O} {level} {message}{Environment.NewLine}");
+            }
+        }
+        catch (IOException)
+        {
+            // A log that cannot be written is not worth failing the client for.
+        }
+    }
+}
+
+// Autostart is the login start: a Run value in the user's own hive, which
+// needs no administrator and ends with the user (service_windows.go's
+// equivalent registers a Run value for the logon).
+internal static class Autostart
+{
+    private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Name = "AgentWorkbench";
+
+    public static string Command => $"\"{Environment.ProcessPath}\" start";
+
+    public static bool Installed()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
+        return k?.GetValue(Name) is string v && v.StartsWith(Environment.ProcessPath ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void Install()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
+        k.SetValue(Name, Command);
+    }
+
+    public static void Remove()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key, writable: true);
+        k?.DeleteValue(Name, throwOnMissingValue: false);
+    }
+}
+
+// WebViewRuntime is the only runtime the client needs beyond .NET, and the only
+// thing that can be missing on a machine (Windows 11 ships it).
+internal static class WebViewRuntime
+{
+    public static bool HasRuntime()
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}");
+        var version = key?.GetValue("pv") as string;
+        return !string.IsNullOrEmpty(version);
+    }
+}

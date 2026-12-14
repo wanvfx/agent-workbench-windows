@@ -1,0 +1,11 @@
+﻿config
+data
+dist
+.vs
+*.user
+bin/
+obj/
+artifacts/
+node_modules/
+web/dist/
+.env

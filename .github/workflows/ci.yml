@@ -1,0 +1,304 @@
+# CI, follow and release, in one file so the three share one definition of
+# "green" and one set of toolchain pins. `follow` runs on a push to main because
+# a merged pin is what main is for; the poller in upstream.yml only ever
+# proposes. Release lives here rather than in a file of its own so a tag build
+# runs the same steps as CI, not a copy of them that drifts.
+#
+# A PAT is needed for `follow` (docs/automation.md#why-a-pat): a commit pushed
+# with the repository's own GITHUB_TOKEN does not trigger workflows, so the push
+# that moves the pin would never start the very build that proves it works.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      all-platforms:
+        description: Build both win-x64 and win-arm64 (default is win-x64 only)
+        type: boolean
+        required: false
+        default: false
+
+# Read by default; `release` (and `follow` only when it pushes) widens it. The
+# default matters: a pull_request from a fork runs with a read-only token, and
+# the build job must not need more than that.
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build:
+    name: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The page is built before the client because the client embeds web/dist:
+      # a C# build against a missing or stale bundle passes while the shipped
+      # window is blank, which is the failure this order exists to catch.
+      - name: Web install
+        working-directory: web
+        run: npm ci
+
+      - name: Web test
+        working-directory: web
+        run: npm test
+
+      - name: Web build
+        working-directory: web
+        run: npm run build
+
+      - name: Client build
+        run: dotnet build src/AgentWorkbench/AgentWorkbench.csproj -c Release --nologo
+
+      # Guarded rather than pinned to a path: the test project is allowed to
+      # arrive later, and a step that fails while it is absent would make CI red
+      # for a reason nobody can fix by writing production code. No `--no-build`
+      # either: the step above builds only src/, so the test project would be
+      # missing its binaries and `dotnet test` would report "0 tests" as a
+      # failure nobody expects. Discovery over the project's own directory, so a
+      # second test project needs no edit here.
+      - name: Client test
+        if: hashFiles('tests/**/*.csproj') != ''
+        shell: pwsh
+        run: |
+          $projects = Get-ChildItem tests -Recurse -Filter *.csproj | Select-Object -ExpandProperty FullName
+          foreach ($p in $projects) {
+            Write-Output "dotnet test $p"
+            dotnet test $p -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      # Not a gate: upstream moving is normal, and a network blip must not turn
+      # a correct pull request red. The step exists so the log says what the
+      # pin was up against.
+      - name: Report upstream pin
+        continue-on-error: true
+        shell: pwsh
+        run: python scripts/check_upstream.py --github-output $env:GITHUB_OUTPUT
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-${{ github.run_id }}
+          path: |
+            web/dist
+            src/AgentWorkbench/bin/Release
+          retention-days: 7
+          if-no-files-found: ignore
+
+  follow:
+    name: follow
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A token that can push, and whose push starts the next run.
+          token: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        shell: pwsh
+        run: |
+          git config user.name 'Zoyayayayaya'
+          git config user.email 'wanvfx@users.noreply.github.com'
+
+      - name: Check upstream
+        id: check
+        continue-on-error: true
+        shell: pwsh
+        run: python scripts/check_upstream.py --github-output $env:GITHUB_OUTPUT
+
+      - name: Bump the pin
+        if: steps.check.outputs.current == 'false'
+        shell: pwsh
+        run: python scripts/bump.py --pin ${{ steps.check.outputs.head }} --tag ${{ steps.check.outputs.tag }}
+
+      - name: Commit and push
+        if: steps.check.outputs.current == 'false'
+        shell: pwsh
+        run: |
+          $sha = '${{ steps.check.outputs.head }}'.Substring(0, 7)
+          git add UPSTREAM.md Directory.Build.props
+          # Nothing staged means the pin was already this commit: a re-run of
+          # this workflow, not a change. Stop here instead of empty-committing.
+          if (git diff --cached --quiet) {
+            Write-Output "pin already at $sha; nothing to commit"
+            exit 0
+          }
+          git commit -m "chore(upstream): follow main at $sha"
+          git push
+
+  release:
+    name: release
+    # A tag build publishes, and a manual run can ask for both architectures.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            arch: x64
+            script: windows_x64
+          - rid: win-arm64
+            arch: arm64
+            script: windows_arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web install
+        working-directory: web
+        run: npm ci
+
+      - name: Web build
+        working-directory: web
+        run: npm run build
+
+      # PublishSingleFile + SelfContained is the whole point of the client: one
+      # exe a Windows 11 machine can run with nothing installed. Native
+      # libraries stay beside it unless extracted, and WebView2Loader.dll is
+      # native, so it is extracted into the bundle here.
+      - name: Publish ${{ matrix.rid }}
+        run: >
+          dotnet publish src/AgentWorkbench/AgentWorkbench.csproj
+          -c Release -r ${{ matrix.rid }}
+          -p:PublishSingleFile=true
+          -p:SelfContained=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          --nologo
+          -o dist/${{ matrix.rid }}
+
+      # The version comes from Directory.Build.props, which bump.py owns, so the
+      # tag and the shipped version cannot disagree by accident.
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $xml = [xml](Get-Content Directory.Build.props -Raw)
+          $v = $xml.Project.PropertyGroup.WorkbenchVersion
+          if (-not $v) { throw 'WorkbenchVersion missing from Directory.Build.props' }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/AgentWorkbench_${{ steps.version.outputs.version }}_${{ matrix.script }}"
+          Compress-Archive -Path "dist/${{ matrix.rid }}/*" -DestinationPath "$out.zip" -Force
+          Get-FileHash "$out.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -FilePath "dist/checksum-${{ matrix.rid }}.txt" -Encoding ascii
+          Get-Content "dist/checksum-${{ matrix.rid }}.txt"
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentWorkbench_${{ steps.version.outputs.version }}_${{ matrix.script }}
+          path: dist/AgentWorkbench_*.zip
+          if-no-files-found: error
+
+      # Each matrix leg publishes its own checksum line, concatenated below.
+      - name: Upload checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksum-${{ matrix.rid }}
+          path: dist/checksum-${{ matrix.rid }}.txt
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # The two legs are separate jobs' artifacts, so the single checksums.txt a
+      # user verifies has to be assembled once both finished, not per leg.
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: AgentWorkbench_*
+          path: dist
+          merge-multiple: true
+
+      - name: Download checksums
+        uses: actions/download-artifact@v4
+        with:
+          pattern: checksum-*
+          path: checksums
+          merge-multiple: true
+
+      - name: Assemble checksums.txt
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem checksums -Filter 'checksum-*.txt' |
+            Sort-Object Name |
+            ForEach-Object { Get-Content $_.FullName }
+          $lines | Out-File -FilePath dist/checksums.txt -Encoding ascii
+          Get-Content dist/checksums.txt
+
+      - name: List release contents
+        shell: pwsh
+        run: Get-ChildItem dist | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/AgentWorkbench_*.zip
+            dist/checksums.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          # Tag-only: the name says what the client is, the upstream pin says
+          # which code this is a client of.
+          body: |
+            Windows x64 and arm64, self-contained: unzip and run `AgentWorkbench.exe`.
+
+            Verify the download with `checksums.txt` (SHA256).
+
+            Upstream pin: see `UPSTREAM.md` in this tag.

@@ -1,0 +1,426 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace AgentWorkbench;
+
+// Native records are the truth (docs/architecture.md#records): the index of
+// sessions is a projection of the CLIs' own files, read again when they change
+// and never written.
+internal interface INativeReader
+{
+    // Sessions lists what this agent has, newest first.
+    IEnumerable<Session> Sessions();
+
+    // History reads a page of a session's records, newest first; before is a
+    // cursor from an earlier page (empty for the newest).
+    HistoryPage History(string nativeId, string agent, int limit, string before);
+}
+
+internal sealed class HistoryPage
+{
+    public List<JsonObject> Events { get; } = [];
+    public bool HasMore { get; set; }
+    public string Next { get; set; } = "";
+}
+
+// ClaudeNative reads $CLAUDE_CONFIG_DIR/projects/<project>/<session>.jsonl.
+// Each line is one record; the list shows the folder the session started in
+// and what the user first typed, from the first records only (native.go's
+// Claude rows).
+internal sealed class ClaudeNative(string home) : INativeReader
+{
+    private readonly string projects = Path.Combine(home, "projects");
+
+    public IEnumerable<Session> Sessions()
+    {
+        var list = new List<Session>();
+        if (!Directory.Exists(projects))
+        {
+            return list;
+        }
+        foreach (var dir in Directory.EnumerateDirectories(projects))
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.jsonl"))
+            {
+                if (Summarize(file) is { } s)
+                {
+                    list.Add(s);
+                }
+            }
+        }
+        list.Sort((a, b) => string.CompareOrdinal(b.Updated, a.Updated));
+        return list;
+    }
+
+    private Session? Summarize(string file)
+    {
+        var id = Path.GetFileNameWithoutExtension(file);
+        string cwd = "", title = "", updated = "";
+        try
+        {
+            updated = new FileInfo(file).LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(stream);
+            // The first records carry the cwd and the user's first line;
+            // reading a whole transcript for the list would cost seconds per
+            // session.
+            for (var i = 0; i < 40; i++)
+            {
+                var line = r.ReadLine();
+                if (line == null)
+                {
+                    break;
+                }
+                if (Json.Parse(line) is not { } v)
+                {
+                    continue;
+                }
+                if (cwd.Length == 0)
+                {
+                    cwd = Json.Str(v["cwd"]);
+                }
+                if (title.Length == 0 && Json.Str(v["type"]) == "user")
+                {
+                    title = FirstLine(Json.Str(Json.Obj(v["message"])["content"]));
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        return new Session
+        {
+            ID = Session.NativeKey("claude", id),
+            Agent = "claude",
+            NativeID = id,
+            Cwd = cwd,
+            Workspace = cwd,
+            Title = title.Length > 0 ? title : "Claude Code session",
+            Status = "sleeping",
+            Updated = updated,
+        };
+    }
+
+    private static string FirstLine(string content)
+    {
+        var t = content.Trim();
+        var nl = t.IndexOf('\n');
+        if (nl >= 0)
+        {
+            t = t[..nl];
+        }
+        return t.Length > 60 ? t[..60] + char.ConvertFromUtf32(0x2026) : t;
+    }
+
+    public HistoryPage History(string nativeId, string agent, int limit, string before)
+    {
+        var page = new HistoryPage();
+        var found = "";
+        foreach (var dir in Directory.EnumerateDirectories(projects))
+        {
+            var candidate = Path.Combine(dir, nativeId + ".jsonl");
+            if (File.Exists(candidate))
+            {
+                found = candidate;
+                break;
+            }
+        }
+        if (found.Length == 0)
+        {
+            return page;
+        }
+        // Newest first: the file is read, its last `limit` lines kept. A
+        // transcript is a few megabytes; the cursor names the first record of
+        // the page just sent.
+        var lines = new List<string>();
+        using (var stream = new FileStream(found, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(stream))
+        {
+            for (var line = r.ReadLine(); line != null; line = r.ReadLine())
+            {
+                if (line.Length > 0)
+                {
+                    lines.Add(line);
+                }
+            }
+        }
+        var end = lines.Count;
+        if (before.Length > 0)
+        {
+            var at = lines.FindIndex(l => l.Contains($"\"uuid\":\"{before}\"", StringComparison.Ordinal));
+            if (at > 0)
+            {
+                end = at;
+            }
+        }
+        var start = Math.Max(0, end - limit);
+        for (var i = start; i < end; i++)
+        {
+            if (Json.Parse(lines[i]) is { } v)
+            {
+                page.Events.Add(new JsonObject { ["seq"] = 0, ["session"] = Session.NativeKey(agent, nativeId), ["kind"] = "native", ["data"] = v, ["time"] = Json.Str(v["timestamp"]) });
+            }
+        }
+        page.HasMore = start > 0;
+        page.Next = start > 0 ? Json.Str(Json.Parse(lines[start])?["uuid"]) : "";
+        return page;
+    }
+}
+
+// CodexNative reads $CODEX_HOME/state_5.sqlite, Codex's own index, read-only:
+// thread id, folder, name or title, when it changed.
+internal sealed class CodexNative(string home) : INativeReader
+{
+    private readonly string dbPath = Path.Combine(
+        Environment.GetEnvironmentVariable("CODEX_SQLITE_HOME") is { Length: > 0 } h ? h : home,
+        "state_5.sqlite");
+
+    public IEnumerable<Session> Sessions()
+    {
+        var list = new List<Session>();
+        if (!File.Exists(dbPath))
+        {
+            return list;
+        }
+        try
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source=file:{dbPath}?mode=ro");
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT id,cwd,coalesce(nullif(name,''),title,''),updated_at FROM threads ORDER BY updated_at DESC LIMIT 500";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new Session
+                {
+                    ID = Session.NativeKey("codex", r.GetString(0)),
+                    Agent = "codex",
+                    NativeID = r.GetString(0),
+                    Cwd = r.GetString(1),
+                    Workspace = r.GetString(1),
+                    Title = r.GetString(2),
+                    Status = "sleeping",
+                    Updated = r.GetString(3),
+                });
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // An index another Codex is rewriting: the next pass reads it.
+        }
+        return list;
+    }
+
+    public HistoryPage History(string nativeId, string agent, int limit, string before)
+    {
+        // Codex's own app-server answers thread/turns/list while it runs; the
+        // rollout file beside it is the full record of the same turn, which a
+        // client can read without one (native.go, rollout.go).
+        var page = new HistoryPage();
+        var rollout = Rollout(nativeId);
+        if (rollout.Length == 0)
+        {
+            return page;
+        }
+        var lines = new List<string>();
+        using (var stream = new FileStream(rollout, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(stream))
+        {
+            for (var line = r.ReadLine(); line != null; line = r.ReadLine())
+            {
+                if (line.Length > 0)
+                {
+                    lines.Add(line);
+                }
+            }
+        }
+        var end = lines.Count;
+        if (before.Length > 0 && int.TryParse(before, out var at) && at > 0 && at < lines.Count)
+        {
+            end = at;
+        }
+        var start = Math.Max(0, end - limit);
+        for (var i = start; i < end; i++)
+        {
+            if (Json.Parse(lines[i]) is { } v)
+            {
+                page.Events.Add(new JsonObject { ["seq"] = 0, ["session"] = Session.NativeKey(agent, nativeId), ["kind"] = "native", ["data"] = v, ["time"] = Json.Str(v["timestamp"]) });
+            }
+        }
+        page.HasMore = start > 0;
+        page.Next = start.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return page;
+    }
+
+    private string Rollout(string nativeId)
+    {
+        foreach (var dir in new[] { Path.Combine(home, "sessions"), Path.Combine(home, "archived_sessions") })
+        {
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+            var hit = Directory.EnumerateFiles(dir, "*" + nativeId + "*.jsonl", SearchOption.AllDirectories).FirstOrDefault();
+            if (hit != null)
+            {
+                return hit;
+            }
+        }
+        return "";
+    }
+}
+
+// AgyNative reads agy's own conversation index, read-only, by the names the
+// CLI writes: conversation_summaries (conversation_id, title, preview,
+// last_modified_time, workspace_uris). A conversation's folder comes from its
+// workspace URI; a row with none is a conversation that never touched a
+// folder, and the list leaves it out, as the Go workbench does
+// (agy_native.go's agyRowsLocked).
+internal sealed class AgyNative(string home) : INativeReader
+{
+    private readonly string dbPath = Path.Combine(home, "conversation_summaries.db");
+
+    public IEnumerable<Session> Sessions()
+    {
+        var list = new List<Session>();
+        if (!File.Exists(dbPath))
+        {
+            return list;
+        }
+        try
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source=file:{dbPath}?mode=ro");
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT conversation_id, title, preview, last_modified_time, workspace_uris FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 500";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var id = r.IsDBNull(0) ? "" : r.GetString(0);
+                if (id.Length == 0)
+                {
+                    continue;
+                }
+                var cwd = FirstFolder(r.IsDBNull(4) ? "" : r.GetString(4));
+                if (cwd.Length == 0)
+                {
+                    continue;
+                }
+                var title = r.IsDBNull(1) ? "" : r.GetString(1).Trim();
+                if (title.Length == 0)
+                {
+                    title = (r.IsDBNull(2) ? "" : r.GetString(2)).Trim();
+                }
+                list.Add(new Session
+                {
+                    ID = Session.NativeKey("agy", id),
+                    Agent = "agy",
+                    NativeID = id,
+                    Cwd = cwd,
+                    Workspace = cwd,
+                    Title = title.Length > 0 ? title : id,
+                    Status = "sleeping",
+                    Updated = r.IsDBNull(3) ? "" : r.GetString(3),
+                });
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // An index this agy version shaped differently: the list misses
+            // its conversations, and Claude's and Codex's still show.
+        }
+        return list;
+    }
+
+    // FirstFolder is the first workspace URI's folder: the URIs are JSON
+    // (["file:///G:/x"]), and a row without one has no place to run in.
+    private static string FirstFolder(string uris)
+    {
+        try
+        {
+            if (JsonNode.Parse(uris) is JsonArray list)
+            {
+                foreach (var u in list)
+                {
+                    var uri = Json.Str(u);
+                    if (uri.Length == 0)
+                    {
+                        continue;
+                    }
+                    if (Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && parsed.IsFile)
+                    {
+                        return Path.GetFullPath(parsed.LocalPath).TrimEnd(Path.DirectorySeparatorChar);
+                    }
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not JSON in this version: no folder, so no row.
+        }
+        return "";
+    }
+
+    public HistoryPage History(string nativeId, string agent, int limit, string before) => new();
+}
+// NativeCatalog is the three readers behind one list (native.go). Sessions the
+// client made that no CLI wrote yet come from the store instead, and the page
+// merges the two.
+internal sealed class NativeCatalog
+{
+    private readonly List<INativeReader> readers;
+
+    public NativeCatalog()
+    {
+        readers =
+        [
+            new ClaudeNative(Home("CLAUDE_CONFIG_DIR", ".claude")),
+            new CodexNative(Home("CODEX_HOME", ".codex")),
+            new AgyNative(Home("AGY_HOME", Path.Combine(".gemini", "antigravity-cli"))),
+        ];
+    }
+
+    // Home is the variable Settings may have set, else the CLI default.
+    private static string Home(string variable, string fallback) =>
+        Environment.GetEnvironmentVariable(variable) is { Length: > 0 } v ? v : Agents.Home(fallback);
+
+    public List<Session> List()
+    {
+        var list = new List<Session>();
+        foreach (var reader in readers)
+        {
+            try
+            {
+                list.AddRange(reader.Sessions());
+            }
+            catch (IOException)
+            {
+                // A file being rewritten: this reader's rows come next time.
+            }
+        }
+        list.Sort((a, b) => string.CompareOrdinal(b.Updated, a.Updated));
+        return list;
+    }
+
+    public HistoryPage History(string id, int limit, string before)
+    {
+        var colon = id.IndexOf(':');
+        if (colon < 0)
+        {
+            return new HistoryPage();
+        }
+        var agent = id[..colon];
+        var native = id[(colon + 1)..];
+        var reader = agent switch
+        {
+            "codex" => readers.OfType<CodexNative>().First(),
+            "agy" => (INativeReader)readers.OfType<AgyNative>().First(),
+            _ => readers.OfType<ClaudeNative>().First(),
+        };
+        return reader.History(native, agent, limit, before);
+    }
+}

@@ -1,0 +1,41 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text.Json.Nodes;
+
+namespace AgentWorkbench;
+
+// About is what Settings → About shows: where the client runs, what it is,
+// and what each CLI answers (about.go).
+internal static class About
+{
+    public static string Version { get; } =
+        Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
+        ?? "dev";
+
+    public static JsonObject View(string listen, string mode, DateTime started, Manager m) => new()
+    {
+        ["workbench"] = new JsonObject
+        {
+            ["version"] = Version,
+            ["platform"] = "windows/" + (Environment.Is64BitProcess ? "amd64" : "arm64"),
+            ["os"] = Environment.OSVersion.VersionString,
+            ["listen"] = listen,
+            ["mode"] = mode,
+            ["dataDir"] = Paths.DataDir,
+            ["pid"] = Environment.ProcessId,
+            ["started"] = started.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            ["repo"] = "https://github.com/wanvfx/agent-workbench-windows",
+            ["upstream"] = "https://github.com/winkidney/agent-workbench",
+            ["license"] = "MIT",
+        },
+        // A JsonNode has one parent: the view's list is deep-copied, not moved.
+        ["agents"] = Agents.View()["agents"]?.DeepClone(),
+        ["data"] = new JsonObject
+        {
+            ["storageBytes"] = m.Store.SizeBytes(),
+            ["retentionDays"] = 7,
+        },
+    };
+}

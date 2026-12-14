@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The client's one project (docs/architecture.md#layout): a WinExe that also
+    hosts the HTTP server, so `AgentWorkbench serve` and the window are the
+    same program. WebView2 is the only runtime dependency besides .NET; a
+    publish is one file (PublishSingleFile) and needs nothing else installed.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>AgentWorkbench</RootNamespace>
+    <AssemblyName>AgentWorkbench</AssemblyName>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- Warnings are errors, but the analyzer's style opinions (CA1822, a
+         disposable field in a class the pump owns) are not facts about the
+         code; they stay warnings. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>CA1822;CA1001;CA1305;CA1307;CA2007;CA1062;CA2234;CA1002;CA1819;CA1054;CA1056;CA5394;CA1852;CA1861</WarningsNotAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The version comes from git describe (Directory.Build.props). -->
+    <Version>$(WorkbenchVersion)</Version>
+    <AssemblyVersion>$(WorkbenchVersion)</AssemblyVersion>
+    <FileVersion>$(WorkbenchVersion)</FileVersion>
+    <InformationalVersion>$(WorkbenchVersion)</InformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The page is embedded into the assembly, as upstream's go:embed does:
+         a single-file publish carries web/dist and the window serves it from
+         the manifest, so nothing sits beside the exe. The build must run
+         `npm run build` first (CI does: web before the C# build). -->
+    <EmbeddedResource Include="..\..\web\dist\**\*" LogicalName="web.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WebView2: the runtime is on every Windows 11; the control is a
+         library, not a bundled browser. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3485.44" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.1" />
+    <!-- Core 10.0.1 pulls SQLitePCLRaw 2.1.11, whose bundled SQLite has a
+         published advisory (GHSA-2m69-gcr7-jv3q); the newer provider is
+         pinned here, as MSBuild takes the highest version named. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+  </ItemGroup>
+</Project>

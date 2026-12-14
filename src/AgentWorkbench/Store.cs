@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json.Nodes;
+
+namespace AgentWorkbench;
+
+// Store keeps what has no native record: the session index (its settings and
+// placeholders), the client's own settings, and a short event cache. SQLite in
+// WAL mode; one connection, so every write is ordered like the page's cursor
+// (store.go).
+//
+// Nothing here is the conversation: the CLIs' records are. Dropping the
+// database loses settings and the last week of events, not a turn
+// (docs/architecture.md#records).
+internal sealed class Store : IDisposable
+{
+    private readonly Microsoft.Data.Sqlite.SqliteConnection db;
+    private readonly object mu = new();
+
+    public Store(string path)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+        db.Open();
+        Exec(@"PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,title TEXT,native_id TEXT,status TEXT,updated TEXT);
+CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT,kind TEXT,data TEXT,time TEXT);
+CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);");
+    }
+
+    private void Exec(string sql)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Setting reads one value; null when it was never written.
+    public string? Get(string key)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT value FROM settings WHERE key=$k";
+            cmd.Parameters.AddWithValue("$k", key);
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    public void Set(string key, string value)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+            cmd.Parameters.AddWithValue("$k", key);
+            cmd.Parameters.AddWithValue("$v", value);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Append records one event and returns its place in the stream: the id
+    // is the cursor the page resumes after (store.go's events).
+    public long Append(string session, string kind, JsonNode? data)
+    {
+        var time = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "INSERT INTO events(session,kind,data,time) VALUES($s,$k,$d,$t)";
+            cmd.Parameters.AddWithValue("$s", session);
+            cmd.Parameters.AddWithValue("$k", kind);
+            cmd.Parameters.AddWithValue("$d", Json.Dump(data));
+            cmd.Parameters.AddWithValue("$t", time);
+            cmd.ExecuteNonQuery();
+            using var id = db.CreateCommand();
+            id.CommandText = "SELECT last_insert_rowid()";
+            return (long)(id.ExecuteScalar() ?? 0L);
+        }
+    }
+
+    // EventsAfter reads up to limit events after seq, oldest first.
+    public List<Event> EventsAfter(long seq, int limit)
+    {
+        var list = new List<Event>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT seq,session,kind,data,time FROM events WHERE seq>$after ORDER BY seq LIMIT $limit";
+            cmd.Parameters.AddWithValue("$after", seq);
+            cmd.Parameters.AddWithValue("$limit", limit);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new Event
+                {
+                    Seq = r.GetInt64(0),
+                    Session = r.GetString(1),
+                    Kind = r.GetString(2),
+                    Data = Json.Parse(r.GetString(3)),
+                    Time = r.GetString(4),
+                });
+            }
+        }
+        return list;
+    }
+
+    public long MaxSeq()
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT coalesce(max(seq),0) FROM events";
+            return (long)(cmd.ExecuteScalar() ?? 0L);
+        }
+    }
+
+    // Save writes a session's own columns; its title and status are what the
+    // list shows before the native record is read.
+    public void Save(Session s)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"INSERT INTO sessions(id,agent,cwd,title,native_id,status,updated) VALUES($id,$agent,$cwd,$title,$native,$status,$updated)
+ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,cwd=excluded.cwd,title=excluded.title,native_id=excluded.native_id,status=excluded.status,updated=excluded.updated";
+            cmd.Parameters.AddWithValue("$id", s.ID);
+            cmd.Parameters.AddWithValue("$agent", s.Agent);
+            cmd.Parameters.AddWithValue("$cwd", s.Cwd);
+            cmd.Parameters.AddWithValue("$title", s.Title);
+            cmd.Parameters.AddWithValue("$native", s.NativeID);
+            cmd.Parameters.AddWithValue("$status", s.Status);
+            cmd.Parameters.AddWithValue("$updated", s.Updated);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Remove drops a session's own row: a session that moved to its native id
+    // leaves its token row behind otherwise, and the list would show it twice
+    // (manager.go's moveSessionRows deletes the same row).
+    public void Remove(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM sessions WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Saved reads the sessions the client made whose engine has not written
+    // its native record yet (a Claude fork before its first message).
+    public List<Session> Saved()
+    {
+        var list = new List<Session>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT id,agent,cwd,title,native_id,status,updated FROM sessions ORDER BY updated DESC LIMIT 500";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new Session
+                {
+                    ID = r.GetString(0),
+                    Agent = r.GetString(1),
+                    Cwd = r.GetString(2),
+                    Title = r.GetString(3),
+                    NativeID = r.GetString(4),
+                    Status = r.GetString(5),
+                    Updated = r.GetString(6),
+                });
+            }
+        }
+        return list;
+    }
+
+    // Prune drops events older than a week, and keeps at most perSession of
+    // what is left: it is a delivery buffer, never the conversation
+    // (store.go's eventRetention). Each statement is its own command with its
+    // own value, so a value cannot land on the wrong "?".
+    public void Prune(int perSession = 2000)
+    {
+        var before = DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        lock (mu)
+        {
+            Run("DELETE FROM events WHERE time<$before", ("$before", before));
+            Run(
+                "DELETE FROM events WHERE seq NOT IN (SELECT seq FROM (SELECT seq,row_number() OVER (PARTITION BY session ORDER BY seq DESC) AS n FROM events) WHERE n<=$keep)",
+                ("$keep", perSession));
+        }
+    }
+
+    private void Run(string sql, params (string Name, object Value)[] values)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var (name, value) in values)
+        {
+            cmd.Parameters.AddWithValue(name, value);
+        }
+        cmd.ExecuteNonQuery();
+    }
+    public long SizeBytes()
+    {
+        try
+        {
+            return new FileInfo(Paths.Database).Length;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (mu)
+        {
+            db.Dispose();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+}
