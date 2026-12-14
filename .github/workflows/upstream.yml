@@ -1,0 +1,149 @@
+# The poller: notice that upstream moved, and propose the pin move as a pull
+# request instead of pushing it.
+#
+# A PR rather than a direct push on purpose (docs/automation.md): following
+# upstream usually needs code changes too -- a protocol, a record or a UI change
+# -- and a bot that pushes a new pin straight to main would leave main claiming
+# to follow code it does not implement. A PR puts the pin move next to the CI run
+# that says whether the client still builds and passes its tests against it, and
+# a human merges the pair together.
+name: Upstream
+
+on:
+  schedule:
+    # Every six hours. Upstream ships several times a day, so a daily poll would
+    # lag a release by most of a day; six hours costs a few git ls-remote calls.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  check:
+    name: check
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # The job pushes a branch and opens a PR, so it needs write on contents and
+    # pull requests. It is the only workflow holding this by default.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The PAT, when configured, so the branch push below is attributable
+          # and can trigger CI for the PR. Without it the branch still pushes
+          # with GITHUB_TOKEN and the PR is opened with `gh`; that path works but
+          # the pull request's own runs may be limited (docs/automation.md).
+          token: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        shell: pwsh
+        run: |
+          git config user.name 'Zoyayayayaya'
+          git config user.email 'shixiao001@wanvfx.com'
+
+      - name: Check upstream
+        id: check
+        shell: pwsh
+        run: python scripts/check_upstream.py --github-output $env:GITHUB_OUTPUT
+
+      - name: Nothing to follow
+        if: steps.check.outputs.current == 'true'
+        shell: pwsh
+        run: Write-Output "pinned ${{ steps.check.outputs.pinned }} is upstream ${{ steps.check.outputs.tag }}; nothing to do"
+
+      - name: Branch ${{ steps.check.outputs.head }}
+        if: steps.check.outputs.current == 'false'
+        id: branch
+        shell: pwsh
+        run: |
+          $sha = '${{ steps.check.outputs.head }}'.Substring(0, 7)
+          $name = "upstream/$sha"
+          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # The branch name is the commit, so "is this already proposed" is a lookup
+      # of the branch, not a comparison of PR titles that a human may have
+      # edited.
+      - name: Skip when already proposed
+        if: steps.check.outputs.current == 'false'
+        id: existing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          $head = '${{ steps.branch.outputs.name }}'
+          $found = gh pr list --head $head --state open --json number --jq '.[0].number'
+          if ($found) {
+            Write-Output "A pull request for $head is already open (#$found); skipping"
+            "open=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "open=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Bump the pin
+        if: steps.check.outputs.current == 'false' && steps.existing.outputs.open != 'true'
+        shell: pwsh
+        run: python scripts/bump.py --pin ${{ steps.check.outputs.head }} --tag ${{ steps.check.outputs.tag }}
+
+      - name: Commit and push branch
+        if: steps.check.outputs.current == 'false' && steps.existing.outputs.open != 'true'
+        shell: pwsh
+        run: |
+          $sha = '${{ steps.branch.outputs.sha }}'
+          $branch = '${{ steps.branch.outputs.name }}'
+          git switch --create $branch
+          git add UPSTREAM.md Directory.Build.props
+          if (-not (git diff --cached --quiet)) {
+            git commit -m "chore(upstream): follow main at $sha"
+          }
+          git push --force-with-lease origin "HEAD:refs/heads/$branch"
+
+      - name: Collect check output
+        if: steps.check.outputs.current == 'false' && steps.existing.outputs.open != 'true'
+        id: report
+        shell: pwsh
+        run: |
+          $json = python scripts/check_upstream.py --json
+          $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
+          "json<<$delim" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $json | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $delim | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output $json
+
+      - name: Open pull request
+        if: steps.check.outputs.current == 'false' && steps.existing.outputs.open != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          $sha = '${{ steps.branch.outputs.sha }}'
+          $head = '${{ steps.branch.outputs.name }}'
+          $body = @"
+          Upstream moved. This pull request moves ``pinned:`` in ``UPSTREAM.md`` to
+          ``${{ steps.check.outputs.head }}`` (``${{ steps.check.outputs.tag }}``).
+
+          ```json
+          ${{ steps.report.outputs.json }}
+          ```
+
+          CI on this pull request is the answer to "can this be merged as is?".
+          A green build means the client still compiles and its tests pass against
+          the new pin. If it is red, the pin move belongs with the code change that
+          makes it build -- read the mapping table in ``UPSTREAM.md`` to find the
+          file that changed.
+
+          Checksums and release notes come from the tag that
+          ``release-tag.yml`` creates once this merges.
+          "@
+          gh pr create `
+            --head $head `
+            --base main `
+            --title "chore(upstream): follow main at $sha" `
+            --body $body

@@ -1,0 +1,12 @@
+# Where the check looks. No secrets here: GitHub's public API is enough (60
+# requests an hour; a check every 6 hours uses a fraction of it). Set
+# GITHUB_TOKEN in the environment when a larger limit is wanted.
+#
+# The routine runs `uv run tools/watch.py`, which reads neither key: pass the
+# values it needs as flags (--repo, --branch) when they are not the defaults.
+
+# The upstream repository to follow, as "owner/name".
+repo = "winkidney/agent-workbench"
+
+# The branch a port follows.
+branch = "main"

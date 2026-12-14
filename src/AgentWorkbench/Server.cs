@@ -1,0 +1,588 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AgentWorkbench;
+
+// Server is the HTTP API the page uses: JSON under /api/, server-sent events
+// on /api/events, and the WebView2 host's user data folder as the only other
+// route. It answers on agent.localhost, as the Go workbench does, and refuses
+// a request whose Host is not that name: a page on another site cannot read
+// it, and a name pointed at 127.0.0.1 (DNS rebinding) does not match
+// (server.go, access.go).
+internal sealed class Server : IDisposable
+{
+    private const string SessionCookie = "aw_session";
+    private const string HostName = "agent.localhost";
+
+    private readonly HttpListener listener;
+    private readonly Manager manager;
+    private readonly NativeCatalog catalog;
+    private readonly DateTime started = DateTime.UtcNow;
+    private readonly string listen;
+    private readonly string? stopToken;
+
+    public string Url { get; }
+    public string Listen => listen;
+
+    public Server(Manager manager, NativeCatalog catalog, string listenHost, int port)
+    {
+        this.manager = manager;
+        this.catalog = catalog;
+        listen = $"{listenHost}:{port}";
+        // A prefix needs the wildcard: http.sys dispatches by host, so a
+        // "127.0.0.1:PORT" prefix would never match the page's
+        // agent.localhost, and the port would answer 503 from the
+        // kernel's own HTTP server. The Host check below is what admits a
+        // request, not the listener.
+        var wildcard = listenHost is "0.0.0.0" or "127.0.0.1" or "localhost" or "[::]" or "::" ? "*" : listenHost;
+        // agent.localhost resolves to the loopback addresses on Windows 11;
+        // the wildcard listener takes whichever address the browser picked.
+        Url = $"http://{HostName}:{port}";
+        listener = new HttpListener();
+        listener.Prefixes.Add($"http://{wildcard}:{port}/");
+        stopToken = Id.Next();
+    }
+
+    public void Start()
+    {
+        listener.Start();
+        _ = Loop();
+    }
+
+    private async Task Loop()
+    {
+        while (listener.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch (HttpListenerException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            _ = Task.Run(() => Handle(ctx));
+        }
+    }
+
+    private async Task Handle(HttpListenerContext ctx)
+    {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        try
+        {
+            res.Headers["X-Content-Type-Options"] = "nosniff";
+            res.Headers["Referrer-Policy"] = "no-referrer";
+            var host = (req.Url?.Host ?? "").ToLowerInvariant();
+            if (host != HostName && host != "localhost" && host != "127.0.0.1")
+            {
+                await Text(res, 403, "unrecognized host").ConfigureAwait(false);
+                return;
+            }
+            var path = req.Url?.AbsolutePath ?? "/";
+            if (path.StartsWith("/api/", StringComparison.Ordinal))
+            {
+                res.Headers["Cache-Control"] = "no-store";
+                // A change must come from a page on this host: any other
+                // Origin is a site driving the client through the browser
+                // (auth.go originAllowed).
+                if (req.HttpMethod is not ("GET" or "HEAD"))
+                {
+                    var origin = req.Headers["Origin"];
+                    if (origin != null && !string.Equals(origin, Url, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await Text(res, 403, "invalid origin").ConfigureAwait(false);
+                        return;
+                    }
+                }
+                await Api(req, res, path[5..]).ConfigureAwait(false);
+                return;
+            }
+            await Static(res, path).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                await Text(res, 500, ex.Message).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The client went away; nothing left to say.
+            }
+        }
+        finally
+        {
+            try
+            {
+                res.Close();
+            }
+            catch (Exception)
+            {
+                // Already closed by a stream.
+            }
+        }
+    }
+
+    private static async Task Text(HttpListenerResponse res, int status, string body)
+    {
+        res.StatusCode = status;
+        res.ContentType = "text/plain; charset=utf-8";
+        var bytes = Encoding.UTF8.GetBytes(body);
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+    }
+
+    private static async Task SendJson(HttpListenerResponse res, int status, JsonNode? body)
+    {
+        res.StatusCode = status;
+        res.ContentType = "application/json";
+        var bytes = Encoding.UTF8.GetBytes(Json.Dump(body));
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonObject> Read(HttpListenerRequest req)
+    {
+        using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
+        var text = await reader.ReadToEndAsync().ConfigureAwait(false);
+        return Json.Parse(text) ?? new JsonObject();
+    }
+
+    // Api is the whole route table, one prefix per feature, as server.go's
+    // switch is: a path belongs to the thing it names, and a GET that changes
+    // nothing is served without a body.
+    private async Task Api(HttpListenerRequest req, HttpListenerResponse res, string path)
+    {
+        var m = req.HttpMethod;
+        var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        switch (path)
+        {
+            case "auth/status":
+                await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = true, ["thisComputer"] = true, ["method"] = "off" }).ConfigureAwait(false);
+                return;
+            case "about":
+                await SendJson(res, 200, About.View(Url, "wpf", started, manager)).ConfigureAwait(false);
+                return;
+            case "settings":
+                await SendJson(res, 200, new JsonObject { ["remoteAccess"] = "off", ["thisComputer"] = true, ["storageBytes"] = manager.Store.SizeBytes(), ["retentionDays"] = 7 }).ConfigureAwait(false);
+                return;
+            case "agents/setup":
+                await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                return;
+            case "events":
+                await Events(req, res, q["session"] ?? "", q["after"] ?? "").ConfigureAwait(false);
+                return;
+            case "sessions" when m == "GET":
+                await SendJson(res, 200, ListSessions(q["since"] ?? "")).ConfigureAwait(false);
+                return;
+            case "sessions" when m == "POST":
+                await CreateSession(req, res).ConfigureAwait(false);
+                return;
+            case "history":
+                await SendJson(res, 200, History(q["session"] ?? "", q["limit"] ?? "200", q["before"] ?? "")).ConfigureAwait(false);
+                return;
+            case "uploads" when m == "POST":
+                await UploadImage(req, res).ConfigureAwait(false);
+                return;
+            case "media":
+                await Media(req, res, q["path"] ?? "").ConfigureAwait(false);
+                return;
+            case "dirs":
+                await SendJson(res, 200, Dirs(q["path"] ?? "")).ConfigureAwait(false);
+                return;
+            case "commands":
+                await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
+                return;
+        }
+        if (parts.Length >= 2 && parts[0] == "sessions")
+        {
+            var id = Uri.UnescapeDataString(parts[1]);
+            var action = parts.Length > 2 ? parts[2] : "";
+            switch (action)
+            {
+                case "telemetry" when m == "GET":
+                    await SendJson(res, 200, Telemetry(id)).ConfigureAwait(false);
+                    return;
+                case "options" when m == "PATCH":
+                    await SendJson(res, 200, Telemetry(id, Options.From(await Read(req).ConfigureAwait(false)))).ConfigureAwait(false);
+                    return;
+                case "send" when m == "POST":
+                    var body = await Read(req).ConfigureAwait(false);
+                    var result = await manager.Send(id, Json.Str(body["text"]), ImageIds(body["images"]), Json.Bool(body["queue"]), Json.Bool(body["steer"]), Json.Bool(body["now"])).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true, ["steered"] = result.Steered, ["queued"] = result.Queued, ["sent"] = result.Sent, ["reason"] = result.Reason }).ConfigureAwait(false);
+                    return;
+                case "interrupt" when m == "POST":
+                    manager.Interrupt(id);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "sleep" when m == "POST":
+                    manager.Sleep(id);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "stop" when m == "POST":
+                    manager.Stop(id);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "resume" when m == "POST":
+                    await manager.Start(id).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "reply" when m == "POST":
+                    var r = await Read(req).ConfigureAwait(false);
+                    manager.Reply(id, Json.Str(r["id"]), Json.Str(r["decision"]), Json.Str(r["message"]), r["answers"], Json.Str(r["mode"]));
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "queue-resume" when m == "POST":
+                    await manager.ResumeQueue(id).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                case "plan-dismiss" when m == "POST":
+                    manager.DismissPlan(id);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+            }
+            if (parts.Length > 3 && parts[2] == "queue" && m == "DELETE")
+            {
+                manager.RemoveQueued(id, parts[3]);
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                return;
+            }
+        }
+        if (parts.Length >= 2 && parts[0] == "uploads" && m == "GET")
+        {
+            await Upload(parts[1], res).ConfigureAwait(false);
+            return;
+        }
+        await Text(res, 404, "not found").ConfigureAwait(false);
+    }
+
+    private static List<string>? ImageIds(JsonNode? v) => v is JsonArray a ? [.. a.Select(x => Json.Str(x))] : null;
+
+    // ListSessions is the session index: the CLIs' records, with this client's
+    // own saved rows merged in by id, so a session it made that no CLI wrote
+    // yet is still there (server.go's /api/sessions).
+    private JsonArray ListSessions(string since)
+    {
+        var map = new Dictionary<string, Session>(StringComparer.Ordinal);
+        foreach (var s in catalog.List())
+        {
+            map[s.ID] = s;
+        }
+        foreach (var saved in manager.Saved())
+        {
+            if (map.TryGetValue(saved.ID, out var live))
+            {
+                // The client's row has the status the page needs; the
+                // catalog's has the title the CLI wrote.
+                saved.Title = live.Title.Length > 0 ? live.Title : saved.Title;
+                if (saved.Cwd.Length == 0)
+                {
+                    saved.Cwd = live.Cwd;
+                }
+            }
+            map[saved.ID] = saved;
+        }
+        var list = new JsonArray();
+        foreach (var s in map.Values.OrderByDescending(s => s.Updated, StringComparer.Ordinal))
+        {
+            list.Add(s.ToJson());
+        }
+        return list;
+    }
+
+    private async Task CreateSession(HttpListenerRequest req, HttpListenerResponse res)
+    {
+        var body = await Read(req).ConfigureAwait(false);
+        var initial = Json.Str(body["initialMessage"]);
+        var images = ImageIds(body["images"]);
+        if (initial.Trim().Length == 0 && (images == null || images.Count == 0))
+        {
+            await Text(res, 400, "first message is required").ConfigureAwait(false);
+            return;
+        }
+        var s = manager.Create(Json.Str(body["agent"]), Json.Str(body["cwd"]), Json.Str(body["title"]), initial, Options.From(body["options"] as JsonObject));
+        // The page opens the session at its token id, and follows it to the
+        // native identity when the CLI names it.
+        if (initial.Trim().Length > 0 || images is { Count: > 0 })
+        {
+            _ = manager.Send(s.ID, initial, images, false, false);
+        }
+        await SendJson(res, 200, s.ToJson()).ConfigureAwait(false);
+    }
+
+    private JsonObject History(string id, string limit, string before)
+    {
+        var n = int.TryParse(limit, out var l) && l > 0 && l <= 500 ? l : 200;
+        var page = catalog.History(id, n, before);
+        var events = new JsonArray();
+        foreach (var e in page.Events)
+        {
+            events.Add(e);
+        }
+        return new JsonObject { ["events"] = events, ["hasMore"] = page.HasMore, ["next"] = page.Next };
+    }
+
+    private JsonObject Telemetry(string id, Options? set = null)
+    {
+        var options = set == null ? manager.OptionsOf(id) : manager.SetOptions(id, set);
+        return new JsonObject
+        {
+            ["options"] = options.ToJson(),
+            ["effective"] = options.ToJson(),
+            ["pending"] = false,
+        };
+    }
+
+    private static async Task UploadImage(HttpListenerRequest req, HttpListenerResponse res)
+    {
+        if (req.ContentLength64 > 8 * 1024 * 1024)
+        {
+            await Text(res, 413, "an image can be at most 5 MB").ConfigureAwait(false);
+            return;
+        }
+        using var ms = new MemoryStream();
+        await req.InputStream.CopyToAsync(ms).ConfigureAwait(false);
+        try
+        {
+            var up = Uploaded.Save(ms.ToArray());
+            await SendJson(res, 200, new JsonObject { ["id"] = up.ID, ["mime"] = up.Mime }).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            await Text(res, 415, ex.Message).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task Upload(string id, HttpListenerResponse res)
+    {
+        var up = Uploaded.Load(id);
+        if (up == null)
+        {
+            await Text(res, 404, "not found").ConfigureAwait(false);
+            return;
+        }
+        await Bytes(res, up.Mime, File.ReadAllBytes(up.Path)).ConfigureAwait(false);
+    }
+
+    // Media serves an image a session wrote, from the path the reply names:
+    // only what sniffs as a raster image, never SVG or HTML (server.go media).
+    private static async Task Media(HttpListenerRequest req, HttpListenerResponse res, string path)
+    {
+        if (path.Length == 0 || !File.Exists(path))
+        {
+            await Text(res, 404, "not found").ConfigureAwait(false);
+            return;
+        }
+        var data = File.ReadAllBytes(path);
+        var mime = Uploaded.Sniff(data);
+        if (mime.Length == 0)
+        {
+            await Text(res, 415, "not a supported image").ConfigureAwait(false);
+            return;
+        }
+        res.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'";
+        await Bytes(res, mime, data).ConfigureAwait(false);
+    }
+
+    private static async Task Bytes(HttpListenerResponse res, string mime, byte[] data)
+    {
+        res.StatusCode = 200;
+        res.ContentType = mime;
+        res.ContentLength64 = data.Length;
+        await res.OutputStream.WriteAsync(data).ConfigureAwait(false);
+    }
+
+    // Dirs lists a folder for the new-session browser: inside the user's home
+    // only, which is what a person can browse there (dirs.go).
+    private static JsonObject Dirs(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dir = string.IsNullOrEmpty(path) ? home : Path.GetFullPath(path);
+        if (!dir.StartsWith(home, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("outside the home folder");
+        }
+        var list = new JsonArray();
+        foreach (var d in Directory.EnumerateDirectories(dir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            var info = new DirectoryInfo(d);
+            if (info.Attributes.HasFlag(FileAttributes.Hidden))
+            {
+                continue;
+            }
+            list.Add(new JsonObject { ["name"] = info.Name, ["path"] = d });
+        }
+        return new JsonObject { ["path"] = dir, ["dirs"] = list };
+    }
+
+    // WorkbenchCommands is what the client adds to every agent's own list: the
+    // commands the page handles itself (commands.go).
+    private static JsonArray WorkbenchCommands() =>
+    [
+        new JsonObject { ["name"] = "goal", ["argumentHint"] = "[set|clear] <text>", ["description"] = "Keep working until a condition holds", ["kind"] = "command", ["source"] = "workbench" },
+        new JsonObject { ["name"] = "fork", ["description"] = "Copy this session into a new one", ["kind"] = "command", ["source"] = "workbench" },
+        new JsonObject { ["name"] = "snippets", ["description"] = "Edit the snippets file", ["kind"] = "command", ["source"] = "workbench" },
+    ];
+
+    // Static serves the page: the built WPF shell's assets, and index.html for
+    // every path the page's own router names (server.go static). It reads the
+    // file from the checkout first (so `npm run dev` is seen without a rebuild)
+    // and falls back to the copy embedded in the assembly (so a single-file
+    // publish serves the page with nothing beside it).
+    private static async Task Static(HttpListenerResponse res, string path)
+    {
+        var root = Path.Combine(Paths.RepoRoot, "web", "dist");
+        var rel = path.TrimStart('/');
+        if (rel.Length == 0)
+        {
+            rel = "index.html";
+        }
+        var data = ReadFile(root, rel);
+        if (data == null)
+        {
+            data = ReadFile(root, "index.html");
+        }
+        if (data == null)
+        {
+            await Text(res, 503, "Build the web page first: npm run build in web/").ConfigureAwait(false);
+            return;
+        }
+        var mime = Path.GetExtension(rel) switch
+        {
+            ".js" => "text/javascript",
+            ".css" => "text/css",
+            ".html" => "text/html; charset=utf-8",
+            ".svg" => "image/svg+xml",
+            ".json" => "application/json",
+            ".woff2" => "font/woff2",
+            _ => "application/octet-stream",
+        };
+        // A build's assets are named by their content: the browser may keep
+        // them; index.html is always checked (server.go static).
+        res.Headers["Cache-Control"] = rel.StartsWith("assets/", StringComparison.Ordinal)
+            ? "private, max-age=31536000, immutable"
+            : "no-cache";
+        await Bytes(res, mime, data).ConfigureAwait(false);
+    }
+
+    // ReadFile reads one page file from the checkout, then from the embedded
+    // copy; null when neither has it. The manifest name is web.<path>, where
+    // <path> uses the OS separator (MSBuild's %(RecursiveDir) is a backslash
+    // on Windows), so the index maps each manifest name back to a forward-slash
+    // rel first and reads by that.
+    private static byte[]? ReadFile(string root, string rel)
+    {
+        var file = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+        if (file.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(file))
+        {
+            return File.ReadAllBytes(file);
+        }
+        if (EmbeddedIndex.Value.TryGetValue(rel, out var name))
+        {
+            using var stream = typeof(Server).Assembly.GetManifestResourceStream(name);
+            if (stream != null)
+            {
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+        return null;
+    }
+
+    // EmbeddedIndex is every embedded page file, keyed by its path relative to
+    // web/dist with forward slashes. Built once: the manifest is fixed at
+    // compile time, and reading it per request would be the one thing the page
+    // server does that scales with traffic.
+    private static readonly Lazy<Dictionary<string, string>> EmbeddedIndex = new(() =>
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in typeof(Server).Assembly.GetManifestResourceNames())
+        {
+            if (name.StartsWith("web.", StringComparison.Ordinal))
+            {
+                map[name["web.".Length..].Replace('\\', '/')] = name;
+            }
+        }
+        return map;
+    });
+
+    // Events is the stream the page lives on: events after its cursor, a ping
+    // when quiet, and the end when the client does (server.go events).
+    private async Task Events(HttpListenerRequest req, HttpListenerResponse res, string session, string after)
+    {
+        res.StatusCode = 200;
+        res.ContentType = "text/event-stream";
+        res.Headers["Cache-Control"] = "no-cache";
+        res.SendChunked = true;
+        var cursor = long.TryParse(after, out var a) && a > 0 ? a : manager.Store.MaxSeq();
+        var outStream = res.OutputStream;
+        async Task Send(string frame)
+        {
+            var bytes = Encoding.UTF8.GetBytes(frame);
+            await outStream.WriteAsync(bytes).ConfigureAwait(false);
+            await outStream.FlushAsync().ConfigureAwait(false);
+        }
+        await Send($"id: {cursor}\nevent: hello\ndata: {{\"after\":{cursor},\"build\":\"{About.Version}\"}}\n\n").ConfigureAwait(false);
+        var last = DateTime.UtcNow;
+        while (listener.IsListening)
+        {
+            using (manager.Wait())
+            {
+                var events = manager.Store.EventsAfter(cursor, 100);
+                foreach (var e in events)
+                {
+                    cursor = e.Seq;
+                    if (e.Session.Length > 0 && session.Length > 0 && e.Session != session && e.Kind is not ("status" or "deleted" or "prefs"))
+                    {
+                        continue;
+                    }
+                    await Send($"id: {e.Seq}\ndata: {Json.Dump(e.ToJson())}\n\n").ConfigureAwait(false);
+                    last = DateTime.UtcNow;
+                }
+            }
+            var idle = DateTime.UtcNow - last;
+            if (idle > TimeSpan.FromSeconds(15))
+            {
+                try
+                {
+                    await Send("event: ping\ndata: {}\n\n").ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    return;
+                }
+                last = DateTime.UtcNow;
+            }
+            await Task.Delay(250).ConfigureAwait(false);
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            listener.Stop();
+            listener.Close();
+        }
+        catch (Exception)
+        {
+            // Already closed.
+        }
+    }
+}

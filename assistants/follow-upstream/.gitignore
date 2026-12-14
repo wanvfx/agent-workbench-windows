@@ -1,0 +1,5 @@
+# Caches and checkouts that can be fetched again: never committed.
+raw/
+.venv/
+__pycache__/
+*.pyc

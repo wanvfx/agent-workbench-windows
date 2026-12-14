@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Version and shared settings for every project here. The version is set by
+    scripts/bump.py from the upstream tag this client follows (UPSTREAM.md),
+    so a release never edits a file by hand; VERSION-FALLBACK keeps a fresh
+    clone building.
+  -->
+  <PropertyGroup>
+    <WorkbenchVersion Condition="'$(WorkbenchVersion)' == ''">0.1.7</WorkbenchVersion>
+    <Authors>wanvfx</Authors>
+    <Product>Agent Workbench for Windows</Product>
+    <Copyright>MIT</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+  </PropertyGroup>
+</Project>

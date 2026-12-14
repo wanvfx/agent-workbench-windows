@@ -1,0 +1,302 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AgentWorkbench;
+
+// Manager, part two: sessions. A session is created from the page, started
+// when it is first needed, and slept when idle; the engine is the CLI in the
+// session's launch directory, driven over stdin and stdout
+// (docs/architecture.md#engines).
+internal sealed partial class Manager
+{
+    private readonly Dictionary<string, Runtime> byNative = [];
+
+    // CreateSession registers a new session: a workbench token is its id
+    // until the CLI names it, and the first message starts it. A title the
+    // user typed becomes the native name; otherwise the display title comes
+    // from the first message and the CLI keeps its own automatic title
+    // (manager.go CreateSession).
+    public Session Create(string agent, string cwd, string title, string first, Options? options)
+    {
+        if (string.IsNullOrWhiteSpace(cwd) || !Directory.Exists(cwd))
+        {
+            throw new ArgumentException("the folder does not exist: " + cwd);
+        }
+        var s = new Session
+        {
+            ID = Id.Next(),
+            Agent = agent,
+            Cwd = Path.GetFullPath(cwd),
+            Title = title.Length > 0 ? title : FirstLine(first),
+            Status = "sleeping",
+            Updated = LastUpdated(),
+            ExplicitName = title.Length > 0,
+            Run = Agents.RunFor(agent) ?? throw new ArgumentException($"the {agent} CLI is not on PATH"),
+        };
+        s.Workspace = WorkspaceOf(s.Cwd);
+        lock (mu)
+        {
+            var r = new Runtime { Session = s, Options = options ?? new Options() };
+            sessions[s.ID] = r;
+            Store.Save(s);
+            Emit(s.ID, "status", s.ToJson());
+        }
+        return s;
+    }
+
+    // Find looks a session up by its id, or by the native id it was given.
+    private Runtime? Find(string id)
+    {
+        if (sessions.TryGetValue(id, out var r))
+        {
+            return r;
+        }
+        foreach (var x in sessions.Values)
+        {
+            if (x.Session.ID == id || x.Session.NativeID == id)
+            {
+                return x;
+            }
+        }
+        return null;
+    }
+
+    public Session? Get(string id)
+    {
+        lock (mu)
+        {
+            return Find(id)?.Session;
+        }
+    }
+
+    // Start makes sure the engine runs: it resumes the native session when
+    // there is one, and waits until the CLI is ready (manager.go Start).
+    // Start makes sure the engine runs and answers with the session's runtime,
+    // which stays the same object even when the CLI names the session (the id
+    // the caller holds is then stale, but the runtime is not).
+    public async Task<Runtime?> Start(string id, CancellationToken ct = default)
+    {
+        Runtime r;
+        bool launched = false;
+        lock (mu)
+        {
+            r = Find(id) ?? throw new ArgumentException("no such session: " + id);
+            if (r.Proc != null && r.Ready)
+            {
+                return r;
+            }
+            r.Ready = false;
+            r.Session.Status = "starting";
+            Store.Save(r.Session);
+            if (r.Proc == null)
+            {
+                var run = r.Session.Run ?? Agents.RunFor(r.Session.Agent);
+                if (run == null)
+                {
+                    r.Session.Status = "error";
+                    Emit(r.Session.ID, "error", new JsonObject { ["message"] = $"the {r.Session.Agent} CLI is not on PATH" });
+                    return null;
+                }
+                var protocol = Protocols.For(r.Session.Agent);
+                try
+                {
+                    r.Proc = DirectProcess.Start(
+                        run.Binary, run.Args(r.Session), r.Session.Cwd, run.Env,
+                        msg => OnMessage(r, msg),
+                        err => OnExit(r, err));
+                    launched = true;
+                }
+                catch (Exception ex)
+                {
+                    r.Session.Status = "error";
+                    Emit(r.Session.ID, "error", new JsonObject { ["message"] = ex.Message });
+                    return null;
+                }
+                Initialize(r, protocol);
+            }
+        }
+        if (!launched && r.Proc == null)
+        {
+            return null;
+        }
+        // Ready is the CLI's own answer: initialize for Claude, the thread for
+        // Codex, the session for agy. Up to 30 s, as manager.go waits.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (mu)
+            {
+                if (r.Ready)
+                {
+                    Log.Info("Start: " + r.Session.Agent + " ready");
+                    return r;
+                }
+                if (r.Proc == null)
+                {
+                    Log.Info("Start: " + r.Session.Agent + " process gone");
+                    return null;
+                }
+            }
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
+        lock (mu)
+        {
+            r.Session.Status = "error";
+            Log.Info("Start: " + r.Session.Agent + " init timed out");
+            Emit(r.Session.ID, "error", new JsonObject { ["message"] = "agent initialization timed out; inspect session errors" });
+        }
+        return null;
+    }
+
+    // Initialize sends what each agent needs before its first turn.
+    private void Initialize(Runtime r, IAgentClient protocol)
+    {
+        var s = r.Session;
+        switch (s.Agent)
+        {
+            case "codex":
+                r.Proc!.Input(new JsonObject { ["id"] = "init", ["method"] = "initialize", ["params"] = new JsonObject { ["clientInfo"] = new JsonObject { ["name"] = "agent-workbench-windows", ["version"] = About.Version } } });
+                r.Proc.Input(new JsonObject { ["method"] = "initialized", ["params"] = new JsonObject() });
+                StartThread(r);
+                break;
+            case "agy":
+                r.Proc!.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "init", ["method"] = "initialize", ["params"] = new JsonObject { ["clientInfo"] = new JsonObject { ["name"] = "agent-workbench", ["version"] = About.Version }, ["capabilities"] = new JsonObject { ["elicitation"] = new JsonObject { ["form"] = new JsonObject() } } } });
+                break;
+            default:
+                // Claude's initialize is recognized by its fixed request id:
+                // the response to it is what marks the engine ready, and the
+                // CLI names the id it answers (manager.go sends "init").
+                r.Proc!.Input(new JsonObject
+                {
+                    ["type"] = "control_request",
+                    ["request_id"] = "init",
+                    ["request"] = new JsonObject { ["subtype"] = "initialize" },
+                });
+                break;
+        }
+    }
+
+    // StartThread asks Codex for the thread: resume the native one (settings
+    // only; history comes from thread/turns/list), or start a new one
+    // (manager.go's Codex branch).
+    private void StartThread(Runtime r)
+    {
+        var s = r.Session;
+        if (!string.IsNullOrEmpty(s.NativeID))
+        {
+            r.Proc!.Input(new JsonObject
+            {
+                ["id"] = "thread",
+                ["method"] = "thread/resume",
+                ["params"] = new JsonObject { ["threadId"] = s.NativeID, ["excludeTurns"] = true, ["approvalsReviewer"] = "user" },
+            });
+            return;
+        }
+        r.Proc!.Input(new JsonObject
+        {
+            ["id"] = "thread",
+            ["method"] = "thread/start",
+            ["params"] = new JsonObject { ["cwd"] = s.Cwd, ["approvalsReviewer"] = "user" },
+        });
+    }
+
+    // Sleep stops the engine when nothing waits on it, and keeps the session
+    // resumable: the next message starts it again (manager.go Sweep).
+    public void Sleep(string id)
+    {
+        lock (mu)
+        {
+            if (Find(id) is not { } r)
+            {
+                return;
+            }
+            if (r.Turn || r.Pending.Count > 0 || r.Queue.Count > 0)
+            {
+                throw new InvalidOperationException("the session is working or waiting; stop it first");
+            }
+            StopLocked(r, "sleeping");
+        }
+    }
+
+    public void Stop(string id)
+    {
+        lock (mu)
+        {
+            if (Find(id) is { } r)
+            {
+                StopLocked(r, "stopped");
+            }
+        }
+    }
+
+    private void StopLocked(Runtime r, string status)
+    {
+        r.Proc?.Stop();
+        r.Proc = null;
+        r.Ready = false;
+        r.Turn = false;
+        r.Pending.Clear();
+        r.AgyPrompts.Clear();
+        r.Session.Status = status;
+        Store.Save(r.Session);
+        Emit(r.Session.ID, "status", r.Session.ToJson());
+    }
+
+    // OnExit is the engine ending: what waits for the user is released, and
+    // a stop the client asked for is a sleep, not a failure (manager.go's
+    // stoppedOnRequest).
+    private void OnExit(Runtime r, Exception? err)
+    {
+        lock (mu)
+        {
+            r.Proc = null;
+            r.Ready = false;
+            r.Turn = false;
+            r.Pending.Clear();
+            var clean = err == null || r.Session.Status == "stopping" || r.Session.Status == "stopped" || r.Session.Status == "sleeping";
+            r.Session.Status = clean ? (r.Session.Status == "stopping" ? "sleeping" : r.Session.Status) : "error";
+            if (!clean)
+            {
+                Emit(r.Session.ID, "error", new JsonObject { ["message"] = err!.Message });
+            }
+            r.Session.Status = r.Session.Status == "starting" ? "error" : r.Session.Status;
+            Store.Save(r.Session);
+            Emit(r.Session.ID, "status", r.Session.ToJson());
+        }
+    }
+
+    // FirstLine names a session by what the user first typed: the first line,
+    // at most 60 characters (title.go).
+    private static string FirstLine(string text)
+    {
+        var t = (text ?? "").Trim();
+        var nl = t.IndexOfAny(['\r', '\n']);
+        if (nl >= 0)
+        {
+            t = t[..nl];
+        }
+        return t.Length > 60 ? t[..60].TrimEnd() + "…" : t;
+    }
+
+    public static string LastUpdated() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+    // WorkspaceOf groups a session under its project: the top of its git
+    // repository, else its folder (native.go).
+    private static string WorkspaceOf(string cwd)
+    {
+        var dir = new DirectoryInfo(cwd);
+        for (var i = 0; dir != null && i < 12; i++, dir = dir.Parent)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, ".git")))
+            {
+                return dir.FullName;
+            }
+        }
+        return cwd;
+    }
+}

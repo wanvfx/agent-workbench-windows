@@ -1,0 +1,33 @@
+# Line endings are a correctness rule here, not a preference.
+#
+# Upstream locks LF (Go tests compare file bytes), and this repository's frontend
+# has the same kind of test: web/src holds tests that compare strings and
+# snapshots containing newlines. A CRLF working tree on Windows would fail those
+# tests locally while passing in CI -- the classic "works on my machine, red on
+# the runner" that costs an afternoon to find. So: LF everywhere by default.
+* text=auto eol=lf
+
+# Windows script hosts and the editors that open them expect CRLF, and a .ps1
+# saved with bare LF has bitten people with cmd.exe and older PowerShell hosts.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Bytes that must never be normalized: images are compared and hashed, and a
+# rewritten newline inside them is corruption, not a diff.
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+
+# Lockfiles are compared byte for byte by npm and dotnet; normalizing them would
+# make `npm ci` disagree with what the lock says.
+package-lock.json text eol=lf
+*.sln text eol=crlf
+*.csproj text eol=crlf
+*.props text eol=crlf
+
+# Keep test fixtures byte-exact whatever they contain.
+*.snap -text
