@@ -516,26 +516,70 @@ internal sealed class Server : IDisposable
     }
 
     // Dirs lists a folder for the new-session browser: inside the user's home
-    // only, which is what a person can browse there (dirs.go).
+    // only, which is what a person can browse there (dirs.go). The page expects
+    // path, parent, home and entries[{name,path,git,hidden}] with "/" separators.
     private static JsonObject Dirs(string path)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var dir = string.IsNullOrEmpty(path) ? home : Path.GetFullPath(path);
-        if (!dir.StartsWith(home, StringComparison.OrdinalIgnoreCase))
+        var p = (path ?? "").Trim();
+        if (p == "~" || p.StartsWith("~/", StringComparison.Ordinal) || p.StartsWith("~\\", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("outside the home folder");
+            p = home + p[1..];
         }
+        if (p.Length == 0)
+        {
+            p = home;
+        }
+        if (!Path.IsPathRooted(p))
+        {
+            throw new InvalidOperationException("path must be absolute");
+        }
+        var dir = Path.GetFullPath(p);
+        var inside = dir.Equals(home, StringComparison.OrdinalIgnoreCase)
+            || dir.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        if (!inside)
+        {
+            throw new InvalidOperationException("folder browsing is limited to the home directory");
+        }
+        if (!Directory.Exists(dir))
+        {
+            throw new InvalidOperationException("folder not found");
+        }
+        var slash = (string s) => s.Replace('\\', '/');
         var list = new JsonArray();
-        foreach (var d in Directory.EnumerateDirectories(dir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        var entries = Directory.EnumerateDirectories(dir)
+            .Select(d => new DirectoryInfo(d))
+            .Where(i => true)
+            .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(500);
+        foreach (var info in entries)
         {
-            var info = new DirectoryInfo(d);
-            if (info.Attributes.HasFlag(FileAttributes.Hidden))
+            var hidden = info.Name.StartsWith('.')
+                || info.Attributes.HasFlag(FileAttributes.Hidden);
+            var git = Directory.Exists(Path.Combine(info.FullName, ".git"));
+            list.Add(new JsonObject
             {
-                continue;
-            }
-            list.Add(new JsonObject { ["name"] = info.Name, ["path"] = d });
+                ["name"] = info.Name,
+                ["path"] = slash(info.FullName),
+                ["git"] = git,
+                ["hidden"] = hidden,
+            });
         }
-        return new JsonObject { ["path"] = dir, ["dirs"] = list };
+        var result = new JsonObject
+        {
+            ["path"] = slash(dir),
+            ["home"] = slash(home),
+            ["entries"] = list,
+        };
+        if (!dir.Equals(home, StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = Path.GetDirectoryName(dir);
+            if (parent != null)
+            {
+                result["parent"] = slash(parent);
+            }
+        }
+        return result;
     }
 
     // WorkbenchCommands is what the client adds to every agent's own list: the

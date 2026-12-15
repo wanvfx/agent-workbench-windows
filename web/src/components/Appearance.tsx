@@ -72,7 +72,7 @@ export function Appearance() {
         <summary>
           <span className="menu-label">{t("appearance.theme")}</span>
           <ThemeSwatch id={current.id} />
-          <span className="theme-current">{current.name}</span>
+          <span className="theme-current">{t(current.nameKey)}</span>
           <ChevronRight size={14} className="theme-chevron" />
         </summary>
         <div className="theme-list" role="group" aria-label={t("appearance.theme")}>
@@ -81,11 +81,11 @@ export function Appearance() {
               key={x.id}
               type="button"
               aria-pressed={palette === x.id}
-              title={x.description}
+              title={t(x.descriptionKey)}
               onClick={() => setPalette(x.id)}
             >
               <ThemeSwatch id={x.id} />
-              <span className="theme-name">{x.name}</span>
+              <span className="theme-name">{t(x.nameKey)}</span>
               {palette === x.id && <Check size={14} />}
             </button>
           ))}
