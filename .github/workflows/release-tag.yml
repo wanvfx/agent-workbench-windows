@@ -78,17 +78,27 @@ jobs:
           # for HEAD~1 there exits non-zero, and under GitHub's pwsh the
           # NativeCommandError that follows fails the step. Ask whether a
           # parent exists first, and treat "none" as "the tag is new".
-          $prev = ''
+          #
+          # Both facts are compared, not just the tag: upstream's main moves
+          # between releases (this client's first pin and the v0.7.78 tag were
+          # two different commits), and a follow that only watched the tag
+          # would never build those. Either one moving means "there is newer
+          # code to build".
+          $prevTag = ''
+          $prevPin = ''
           $hasParent = git rev-parse --verify -q HEAD~1 2>$null
           if ($LASTEXITCODE -eq 0 -and $hasParent) {
             $before = git show HEAD~1:UPSTREAM.md 2>$null
             if ($LASTEXITCODE -eq 0 -and $before) {
-              $prev = ([regex]::Match(($before -join "`n"), '(?m)^pinned-tag:\s*(\S+)')).Groups[1].Value
+              $text = $before -join "`n"
+              $prevTag = ([regex]::Match($text, '(?m)^pinned-tag:\s*(\S+)')).Groups[1].Value
+              $prevPin = ([regex]::Match($text, '(?m)^pinned:\s*(\S+)')).Groups[1].Value
             }
           }
-          $now = '${{ steps.pin.outputs.tag }}'
-          Write-Output "previous: '$prev' -> now: '$now'"
-          if ($prev -eq $now) {
+          $nowTag = '${{ steps.pin.outputs.tag }}'
+          $nowPin = (Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value
+          Write-Output "previous: tag '$prevTag' pin '$prevPin' -> now: tag '$nowTag' pin '$nowPin'"
+          if ($prevTag -eq $nowTag -and $prevPin -eq $nowPin) {
             "yes=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           } else {
             "yes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -102,8 +112,11 @@ jobs:
         run: |
           $upstream = '${{ steps.pin.outputs.tag }}'
           $date = Get-Date -Format 'yyyyMMdd'
-          $name = "client/$upstream/$date"
-          $tag = "client-$upstream-$date"
+          # The pin's short sha is part of the name: upstream's main moves
+          # without a new tag, and two follows of the same release on the same
+          # day would otherwise want the same name for different code.
+          $short = (Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value.Substring(0, 7)
+          $tag = "client-$upstream-$date-$short"
 
           # Re-running the same day is a no-op rather than a failure: the tag
           # already points at this commit, so the release already exists.
