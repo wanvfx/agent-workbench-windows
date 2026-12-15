@@ -57,6 +57,36 @@ internal sealed class Server : IDisposable
             listener.Prefixes.Add($"http://{listenHost}:{port}/");
         }
         stopToken = Id.Next();
+        KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
+    }
+
+    private bool Flag(string key, bool fallback = false)
+    {
+        var v = manager.Store.Get(key);
+        return v == null ? fallback : v == "1";
+    }
+
+    // Preferences is what the ⋯ menu's switches show (suggestion.go): stored
+    // here, and the awake items say whether the keep-awake switches are held.
+    private JsonObject Preferences()
+    {
+        var suggestions = Flag("pref.suggestions");
+        var sleep = Flag("pref.preventSleep");
+        var lockOn = Flag("pref.preventLock");
+        var err = KeepAwake.Error;
+        JsonObject Awake(bool on) => new()
+        {
+            ["on"] = on,
+            ["via"] = on ? "SetThreadExecutionState" : null,
+            ["error"] = on ? err : null,
+        };
+        return new JsonObject
+        {
+            ["suggestions"] = suggestions,
+            ["preventSleep"] = sleep,
+            ["preventLock"] = lockOn,
+            ["awake"] = new JsonObject { ["sleep"] = Awake(sleep), ["lock"] = Awake(lockOn) },
+        };
     }
 
     private readonly int port;
@@ -242,9 +272,29 @@ internal sealed class Server : IDisposable
                 // native.go's Workspaces: the folders sessions were started in.
                 await SendJson(res, 200, Workspaces()).ConfigureAwait(false);
                 return;
+            case "preferences" when m == "PATCH":
+                {
+                    var prefBody = await Read(req).ConfigureAwait(false);
+                    if (prefBody.ContainsKey("suggestions"))
+                        manager.Store.Set("pref.suggestions", Json.Bool(prefBody["suggestions"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("preventSleep"))
+                        manager.Store.Set("pref.preventSleep", Json.Bool(prefBody["preventSleep"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("preventLock"))
+                        manager.Store.Set("pref.preventLock", Json.Bool(prefBody["preventLock"]) ? "1" : "0");
+                    KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
+                    await SendJson(res, 200, Preferences()).ConfigureAwait(false);
+                    return;
+                }
             case "preferences":
-                await SendJson(res, 200, new JsonObject { ["suggestions"] = false, ["preventSleep"] = false, ["preventLock"] = false }).ConfigureAwait(false);
+                await SendJson(res, 200, Preferences()).ConfigureAwait(false);
                 return;
+            case "pick-folder" when m == "POST":
+                {
+                    var pickBody = await Read(req).ConfigureAwait(false);
+                    var (picked, shown) = FolderPicker.Pick(Json.Str(pickBody["title"]), Json.Str(pickBody["start"]));
+                    await SendJson(res, 200, new JsonObject { ["path"] = picked, ["native"] = shown }).ConfigureAwait(false);
+                    return;
+                }
             case "sidebar":
                 await SendJson(res, 200, new JsonObject { ["pins"] = new JsonArray(), ["order"] = new JsonArray(), ["hidden"] = new JsonArray(), ["collapsed"] = new JsonArray() }).ConfigureAwait(false);
                 return;
