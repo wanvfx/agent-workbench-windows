@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "../i18n";
 import {
   AlarmClock,
   Archive,
@@ -1411,6 +1412,9 @@ export function Sidebar({
   onReconnect: () => void;
 }) {
   const [query, setQuery] = useState("");
+  // The page's language (i18n/index.ts): the section headings are the first
+  // text a reader sees, so they are the ones worth translating first.
+  const t = useT();
   const [showHidden, setShowHidden] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
@@ -1579,7 +1583,7 @@ export function Sidebar({
         {/* Not set up: the personal assistant is offered, and set up on
             first use (assistants/SetUpDialog.tsx). */}
         {assistantsReady && !assistantRoot && !model.searching && (
-          <Section id="assistants" title="Assistants" forceOpen={false}>
+          <Section id="assistants" title={t("sidebar.assistants")} forceOpen={false}>
             <div
               className="session-row assistant-row"
               style={{ paddingLeft: 6 }}
@@ -1593,7 +1597,7 @@ export function Sidebar({
               >
                 <Sparkles size={15} aria-hidden />
                 <span className="session-name">{MAIN_NAME}</span>
-                <span className="session-time">Set up</span>
+                <span className="session-time">{t("sidebar.setUp")}</span>
               </button>
             </div>
           </Section>
@@ -1601,7 +1605,7 @@ export function Sidebar({
         {assistants.length > 0 && (
           <Section
             id="assistants"
-            title="Assistants"
+            title={t("sidebar.assistants")}
             count={assistants.length - offCount}
             badge={countBadge(rows.waiting)}
             forceOpen={false}
@@ -1675,7 +1679,7 @@ export function Sidebar({
         )}
         <Section
           id="projects"
-          title="Projects"
+          title={t("sidebar.projects")}
           count={model.projects.length}
           forceOpen={model.searching}
         >
@@ -1763,7 +1767,7 @@ export function Sidebar({
             onClick={() => setShowArchived(!showArchived)}
           >
             <Archive size={12} />
-            {showArchived ? "Hide archived" : `Archived ${model.archivedCount}`}
+            {showArchived ? t("sidebar.hideArchived") : t("sidebar.archivedCount", { count: model.archivedCount })}
           </button>
         )}
       </div>

@@ -197,41 +197,57 @@ internal sealed class AgentDefaults
     };
 }
 
-// AgentsView is what the page's Settings → Agents shows: each program found,
-// its version, its home and where that came from (about.go).
+// AgentsView is what the page's Settings → Agents shows: a record keyed by
+// agent, each with its program and its home and where each came from. The
+// shape is the page's own (web/src/lib/agents.ts reads view[id].program.value),
+// which is the shape upstream's agentView has; a list here would be read as
+// undefined and take the whole page down, which is what happened before this
+// was written to match.
 internal static class Agents
 {
     public static JsonObject View()
     {
-        var list = new JsonArray();
+        var view = new JsonObject();
         foreach (var name in new[] { "claude", "codex", "agy" })
         {
             var path = Proc.LookPath(name) ?? "";
-            var item = new JsonObject
+            var (homeEnv, homeDefault) = name switch
             {
-                ["name"] = name,
-                ["path"] = path,
-                ["version"] = path.Length == 0 ? "" : Proc.Version(path),
-                ["source"] = path.Length == 0 ? "" : "path",
+                "claude" => ("CLAUDE_CONFIG_DIR", ".claude"),
+                "codex" => ("CODEX_HOME", ".codex"),
+                _ => ("AGY_HOME", Path.Combine(".gemini", "antigravity-cli")),
             };
-            switch (name)
+            var chosen = Environment.GetEnvironmentVariable(homeEnv);
+            var defaultHome = Home(homeDefault);
+            var homePath = string.IsNullOrEmpty(chosen) ? defaultHome : chosen;
+            view[name] = new JsonObject
             {
-                case "claude":
-                    item["home"] = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Home(".claude");
-                    item["homeSource"] = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } ? "chosen" : "default";
-                    break;
-                case "codex":
-                    item["home"] = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Home(".codex");
-                    item["homeSource"] = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } ? "chosen" : "default";
-                    break;
-                default:
-                    item["home"] = Environment.GetEnvironmentVariable("AGY_HOME") ?? Home(Path.Combine(".gemini", "antigravity-cli"));
-                    item["homeSource"] = Environment.GetEnvironmentVariable("AGY_HOME") is { Length: > 0 } ? "chosen" : "default";
-                    break;
-            }
-            list.Add(item);
+                ["program"] = new JsonObject
+                {
+                    ["value"] = "",
+                    // "path": found on PATH, not chosen in Settings. The page
+                    // shows the found one as the value when nothing is chosen.
+                    ["source"] = "path",
+                    ["path"] = path,
+                    ["version"] = path.Length == 0 ? "" : Proc.Version(path),
+                    ["error"] = path.Length == 0 ? $"{name} is not on PATH" : null,
+                    ["candidates"] = new JsonArray(),
+                },
+                ["home"] = new JsonObject
+                {
+                    ["value"] = "",
+                    ["source"] = string.IsNullOrEmpty(chosen) ? "default" : "setting",
+                    ["path"] = homePath,
+                    ["env"] = string.IsNullOrEmpty(chosen) ? null : homeEnv,
+                    ["default"] = defaultHome,
+                    ["exists"] = Directory.Exists(homePath),
+                    ["signIn"] = new JsonObject { ["checked"] = false, ["signedIn"] = false },
+                    ["loginCommand"] = name + " login",
+                },
+                ["busy"] = 0,
+            };
         }
-        return new JsonObject { ["agents"] = list };
+        return view;
     }
 
     public static string Home(string rel) => System.IO.Path.Combine(

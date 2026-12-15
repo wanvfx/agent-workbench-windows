@@ -32,6 +32,11 @@ internal sealed class HistoryPage
 // Claude rows).
 internal sealed class ClaudeNative(string home) : INativeReader
 {
+    // A record with no folder of its own is grouped here: the page needs a
+    // string to group by, and "" would take its sidebar down (the other
+    // readers use the same label, so a missing folder is one group, not two).
+    internal const string Unnamed = "(no folder recorded)";
+
     private readonly string projects = Path.Combine(home, "projects");
 
     public IEnumerable<Session> Sessions()
@@ -64,13 +69,19 @@ internal sealed class ClaudeNative(string home) : INativeReader
             updated = new FileInfo(file).LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var r = new StreamReader(stream);
-            // The first records carry the cwd and the user's first line;
-            // reading a whole transcript for the list would cost seconds per
-            // session.
-            for (var i = 0; i < 40; i++)
+            // cwd and the user's first line are usually in the first records,
+            // but not always: a resumed transcript can start with hook or
+            // queue records that carry neither. Read until both are found, and
+            // stop at a bound so a long transcript is not read whole for the
+            // list — 400 lines is cheap and covers the cases seen.
+            for (var i = 0; i < 400; i++)
             {
                 var line = r.ReadLine();
                 if (line == null)
+                {
+                    break;
+                }
+                if (cwd.Length > 0 && title.Length > 0)
                 {
                     break;
                 }
@@ -92,13 +103,17 @@ internal sealed class ClaudeNative(string home) : INativeReader
         {
             return null;
         }
+        // A transcript that never named a folder still has to be listed under
+        // something: the page groups by this, and an empty one breaks the
+        // sidebar (sidebar/tree.ts namespaceOf).
+        var folder = cwd.Length > 0 ? Session.Clean(cwd) : Unnamed;
         return new Session
         {
             ID = Session.NativeKey("claude", id),
             Agent = "claude",
             NativeID = id,
-            Cwd = cwd,
-            Workspace = cwd,
+            Cwd = folder,
+            Workspace = folder,
             Title = title.Length > 0 ? title : "Claude Code session",
             Status = "sleeping",
             Updated = updated,
@@ -195,13 +210,21 @@ internal sealed class CodexNative(string home) : INativeReader
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
+                // Codex stores the folder it was started in; a row with none
+                // (an older thread, or one whose folder is gone) still has to
+                // be grouped under something the page can split.
+                var cwd = Session.Clean(r.IsDBNull(1) ? "" : r.GetString(1));
+                if (cwd.Length == 0)
+                {
+                    cwd = ClaudeNative.Unnamed;
+                }
                 list.Add(new Session
                 {
                     ID = Session.NativeKey("codex", r.GetString(0)),
                     Agent = "codex",
                     NativeID = r.GetString(0),
-                    Cwd = r.GetString(1),
-                    Workspace = r.GetString(1),
+                    Cwd = cwd,
+                    Workspace = cwd,
                     Title = r.GetString(2),
                     Status = "sleeping",
                     Updated = r.GetString(3),
@@ -305,7 +328,7 @@ internal sealed class AgyNative(string home) : INativeReader
                 {
                     continue;
                 }
-                var cwd = FirstFolder(r.IsDBNull(4) ? "" : r.GetString(4));
+                var cwd = Session.Clean(FirstFolder(r.IsDBNull(4) ? "" : r.GetString(4)));
                 if (cwd.Length == 0)
                 {
                     continue;

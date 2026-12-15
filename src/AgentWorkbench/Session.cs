@@ -38,6 +38,36 @@ internal sealed class Session
 
     public static string NativeKey(string agent, string id) => agent + ":" + id;
 
+    // Clean turns a folder a native record names into the one the page shows
+    // and groups by. Two things have to go: the \\?\ prefix .NET's
+    // Path.GetFullPath adds for a long path (the same folder read by two
+    // readers then looks like two projects), and a trailing separator. The
+    // case is left alone: Windows paths are case-insensitive, but the project
+    // label is the user's own, and lowercasing it would show "c:\users\...".
+    public static string Clean(string folder)
+    {
+        if (string.IsNullOrEmpty(folder))
+        {
+            return "";
+        }
+        var f = folder;
+        if (f.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            f = f[4..];
+        }
+        // \\?\UNC\server\share is the long form of a network path; put the
+        // ordinary form back so it groups with the same folder read elsewhere.
+        if (f.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            f = @"\\" + f[4..];
+        }
+        if (f.Length > 3 && (f.EndsWith('\\') || f.EndsWith('/')))
+        {
+            f = f[..^1];
+        }
+        return f;
+    }
+
     public JsonObject ToJson() => new()
     {
         ["id"] = ID,

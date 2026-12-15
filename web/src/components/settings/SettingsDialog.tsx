@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { AccessTab } from "./AccessTab";
 import { AboutTab } from "./AboutTab";
+import type { Language } from "../../i18n/language";
 import { AgentsTab } from "./AgentsTab";
 import { GeneralTab } from "./GeneralTab";
 import { RoutinesTab } from "./RoutinesTab";
@@ -105,6 +106,8 @@ export function SettingsDialog({
   onOpenAssistant,
   openTab,
   openRoutine,
+  language,
+  onLanguage,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -116,6 +119,9 @@ export function SettingsDialog({
   openTab?: SettingsTab;
   // A routine to show open on its runs, on the Routines tab.
   openRoutine?: string;
+  // The page's language, switched on the General tab.
+  language: Language;
+  onLanguage: (l: Language) => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>(storedTab);
   useEffect(() => {
@@ -169,7 +175,7 @@ export function SettingsDialog({
         </button>
         <SettingsTabs tab={tab} dirty={dirty} onSelect={select} />
         <div {...panel("general")}>
-          <GeneralTab />
+          <GeneralTab language={language} onLanguage={onLanguage} />
         </div>
         <div {...panel("agents")}>
           <AgentsTab

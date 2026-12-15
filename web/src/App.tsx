@@ -34,6 +34,7 @@ import {
   type Session,
 } from "./sidebar/tree";
 import { api, download } from "./lib/api";
+import { useLanguage } from "./i18n";
 import { randomUUID } from "./lib/uuid";
 import { coalesced } from "./lib/coalesce";
 import {
@@ -170,6 +171,9 @@ import { SnippetsDialog } from "./snippets/SnippetsDialog";
 
 type Event = WorkbenchEvent;
 export default function App() {
+  // The page's language (i18n/index.ts): every component below reads its
+  // text through useT(language), and Settings → General switches it.
+  const { language, setLanguage } = useLanguage();
   const [workspaces, setWorkspaces] = useState<string[]>([]);
   const [left, setLeft] = useState(
     () =>
@@ -2431,6 +2435,8 @@ export default function App() {
           onOpenAssistant={openAssistant}
           openTab={settingsTab}
           openRoutine={settingsRoutine}
+          language={language}
+          onLanguage={setLanguage}
         />
         {settingsFor &&
           (() => {
