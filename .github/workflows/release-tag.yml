@@ -35,6 +35,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      # The dispatch below is the only reason: a tag pushed with this token
+      # does not start CI on its own (GitHub suppresses a run that a workflow
+      # would trigger for itself), and asking for the run explicitly needs
+      # actions:write. Without it the API answers 403 and the tag exists with
+      # nothing built from it.
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
