@@ -259,7 +259,21 @@ export function ProjectPicker({
               <button
                 type="button"
                 className="picker-browse"
-                onClick={() => setBrowsing(true)}
+                onClick={() => {
+                  void api<{ path?: string | null; native?: boolean }>(
+                    "pick-folder",
+                    "POST",
+                    {
+                      title: tr("dir.choose"),
+                      start: value || undefined,
+                    },
+                  )
+                    .then((r) => {
+                      if (r?.path) pick(r.path);
+                      else if (!r?.native) setBrowsing(true);
+                    })
+                    .catch(() => setBrowsing(true));
+                }}
               >
                 <FolderSearch size={14} /> {tr("projectPicker.browse")}
               </button>
