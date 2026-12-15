@@ -110,6 +110,29 @@ internal sealed class MainWindow : Window
                 core.Settings.AreDevToolsEnabled = true;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsSwipeNavigationEnabled = false;
+                // Desktop notifications: the page asks for permission when the
+                // switch is turned on. WebView2 denies it unless the host allows
+                // it, and a denial is remembered in the profile, so allow it for
+                // this page's origin and clear an earlier denial.
+                core.PermissionRequested += (_, e) =>
+                {
+                    if (e.PermissionKind == CoreWebView2PermissionKind.Notifications)
+                    {
+                        e.State = CoreWebView2PermissionState.Allow;
+                        e.Handled = true;
+                    }
+                };
+                try
+                {
+                    await core.Profile.SetPermissionStateAsync(
+                        CoreWebView2PermissionKind.Notifications,
+                        new Uri(url).GetLeftPart(UriPartial.Authority),
+                        CoreWebView2PermissionState.Allow).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    Log.Info("notification permission: " + ex.Message);
+                }
                 // A new window goes to the browser, not to a second frame with
                 // no title bar of its own.
                 core.NewWindowRequested += (_, e) =>

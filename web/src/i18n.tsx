@@ -10,6 +10,7 @@ import { routinesPart } from "./i18n/parts/routines";
 import { previewPart } from "./i18n/parts/preview";
 import { mediaPart } from "./i18n/parts/media";
 import { libPart } from "./i18n/parts/lib";
+import { themesPart } from "./i18n/parts/themes";
 
 // The language the interface is shown in, remembered per browser
 // (separate from the language assistants write in).
@@ -286,6 +287,7 @@ const PARTS = [
   previewPart,
   mediaPart,
   libPart,
+  themesPart,
 ];
 
 export const STRINGS = {
