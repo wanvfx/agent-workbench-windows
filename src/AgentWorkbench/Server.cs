@@ -21,14 +21,14 @@ internal sealed class Server : IDisposable
     private const string SessionCookie = "aw_session";
     private const string HostName = "agent.localhost";
 
-    private readonly HttpListener listener;
+    private HttpListener listener;
     private readonly Manager manager;
     private readonly NativeCatalog catalog;
     private readonly DateTime started = DateTime.UtcNow;
     private readonly string listen;
     private readonly string? stopToken;
 
-    public string Url { get; }
+    public string Url { get; private set; }
     public string Listen => listen;
 
     public Server(Manager manager, NativeCatalog catalog, string listenHost, int port)
@@ -41,20 +41,68 @@ internal sealed class Server : IDisposable
         // agent.localhost, and the port would answer 503 from the
         // kernel's own HTTP server. The Host check below is what admits a
         // request, not the listener.
-        var wildcard = listenHost is "0.0.0.0" or "127.0.0.1" or "localhost" or "[::]" or "::" ? "*" : listenHost;
-        // agent.localhost resolves to the loopback addresses on Windows 11;
-        // the wildcard listener takes whichever address the browser picked.
+        // A "*" prefix needs a URL ACL (admin) on http.sys. Loopback names
+        // do not, so register the two names the page uses instead.
+        this.port = port;
+        loopback = listenHost is "0.0.0.0" or "127.0.0.1" or "localhost" or "[::]" or "::";
         Url = $"http://{HostName}:{port}";
         listener = new HttpListener();
-        listener.Prefixes.Add($"http://{wildcard}:{port}/");
+        if (loopback)
+        {
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            listener.Prefixes.Add($"http://{HostName}:{port}/");
+        }
+        else
+        {
+            listener.Prefixes.Add($"http://{listenHost}:{port}/");
+        }
         stopToken = Id.Next();
     }
 
+    private readonly int port;
+    private readonly bool loopback;
+
     public void Start()
     {
-        listener.Start();
+        try
+        {
+            listener.Start();
+        }
+        catch (HttpListenerException ex) when (ex.ErrorCode == 5 && loopback)
+        {
+            // agent.localhost may still need an ACL: fall back to localhost alone.
+            Log.Info($"agent.localhost prefix denied; falling back to localhost only ({ex.Message})");
+            listener.Close();
+            listener = new HttpListener();
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            Url = $"http://localhost:{port}";
+            StartOrExplain();
+        }
+        catch (HttpListenerException ex)
+        {
+            throw Explain(ex);
+        }
         _ = Loop();
     }
+
+    private void StartOrExplain()
+    {
+        try
+        {
+            listener.Start();
+        }
+        catch (HttpListenerException ex)
+        {
+            throw Explain(ex);
+        }
+    }
+
+    private InvalidOperationException Explain(HttpListenerException ex) => ex.ErrorCode switch
+    {
+        32 or 183 => new InvalidOperationException($"端口 {port} 已被其他程序占用（可能是 Go 版 agent-workbench），请用 --port 指定其他端口。", ex),
+        5 => new InvalidOperationException($"没有权限监听端口 {port}：需要 URL ACL（netsh http add urlacl）或以管理员运行。", ex),
+        _ => new InvalidOperationException($"无法监听端口 {port}：{ex.Message}", ex),
+    };
 
     private async Task Loop()
     {
