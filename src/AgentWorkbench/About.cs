@@ -30,8 +30,9 @@ internal static class About
             ["upstream"] = "https://github.com/winkidney/agent-workbench",
             ["license"] = "MIT",
         },
-        // A JsonNode has one parent: the view's list is deep-copied, not moved.
-        ["agents"] = Agents.View()["agents"]?.DeepClone(),
+        // The page's own shape, keyed by agent (Agents.View); deep-copied
+        // because a JsonNode has one parent.
+        ["agents"] = Agents.View().DeepClone(),
         ["data"] = new JsonObject
         {
             ["storageBytes"] = m.Store.SizeBytes(),

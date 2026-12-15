@@ -1,4 +1,4 @@
-﻿config
+config
 data
 dist
 .vs
@@ -9,3 +9,4 @@ artifacts/
 node_modules/
 web/dist/
 .env
+*.tsbuildinfo

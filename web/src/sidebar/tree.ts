@@ -89,7 +89,12 @@ export const ACTIVE = [
 ];
 const BUSY = ["running", "waiting", "starting"];
 
-export const namespaceOf = (s: Session) => s.workspace || s.cwd;
+// The folder a session is filed under. A session whose native record never
+// named one (a Claude transcript read before its cwd line, a thread whose
+// folder was deleted) falls back to a fixed label rather than "", so the code
+// downstream that splits this string to show the project still has one.
+export const namespaceOf = (s: Session) =>
+  s.workspace || s.cwd || "(unknown folder)";
 
 // Shortest unique trailing path label among all projects.
 export function workspaceName(path: string, paths: string[]) {

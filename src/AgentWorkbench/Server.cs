@@ -184,6 +184,46 @@ internal sealed class Server : IDisposable
             case "agents/setup":
                 await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
                 return;
+            // The page asks for these on load and on its own timers. This
+            // client does not implement the feature behind each one, so it
+            // answers with the empty shape that feature returns when it has
+            // nothing, not a 404: a 404 is the page's "the server is broken"
+            // path, and leaving seven of them in the console hides the one
+            // that is a real fault.
+            case "workspaces":
+                // native.go's Workspaces: the folders sessions were started in.
+                await SendJson(res, 200, Workspaces()).ConfigureAwait(false);
+                return;
+            case "preferences":
+                await SendJson(res, 200, new JsonObject { ["suggestions"] = false, ["preventSleep"] = false, ["preventLock"] = false }).ConfigureAwait(false);
+                return;
+            case "sidebar":
+                await SendJson(res, 200, new JsonObject { ["pins"] = new JsonArray(), ["order"] = new JsonArray(), ["hidden"] = new JsonArray(), ["collapsed"] = new JsonArray() }).ConfigureAwait(false);
+                return;
+            case "routines":
+                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                return;
+            case "assistants":
+                await SendJson(res, 200, new JsonObject { ["root"] = "", ["assistants"] = new JsonArray() }).ConfigureAwait(false);
+                return;
+            case "assistants/reload":
+                // The page reads the answer as the list itself
+                // (useAssistants: api<Assistants>("assistants/reload")), not
+                // as {ok}, so an "ok" body leaves .assistants undefined and
+                // the composer's target list takes the whole page down.
+                await SendJson(res, 200, new JsonObject { ["root"] = "", ["assistants"] = new JsonArray() }).ConfigureAwait(false);
+                return;
+            case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/defaults", StringComparison.Ordinal):
+                // Settings → Agents shows what a new session starts with; this
+                // client starts from the built-in defaults.
+                await SendJson(res, 200, new JsonObject { ["model"] = "", ["effort"] = "", ["mode"] = "", ["permissions"] = "" }).ConfigureAwait(false);
+                return;
+            case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/capabilities", StringComparison.Ordinal):
+                // The composer's model menu: models, modes and skills come
+                // from a probe this client has not ported. An empty list is
+                // the honest answer, and the composer keeps its own defaults.
+                await SendJson(res, 200, new JsonObject { ["models"] = new JsonArray(), ["modes"] = new JsonArray(), ["skills"] = new JsonArray(), ["commands"] = new JsonArray() }).ConfigureAwait(false);
+                return;
             case "events":
                 await Events(req, res, q["session"] ?? "", q["after"] ?? "").ConfigureAwait(false);
                 return;
@@ -272,6 +312,26 @@ internal sealed class Server : IDisposable
     }
 
     private static List<string>? ImageIds(JsonNode? v) => v is JsonArray a ? [.. a.Select(x => Json.Str(x))] : null;
+
+    // Workspaces is the folders sessions were started in, newest first, as a
+    // plain list of paths: the page reads it as string[]
+    // (App.tsx: api<string[]>("workspaces")), then splits each one to show the
+    // project's last segment. An array of objects here is read as strings and
+    // taken the sidebar down on its first split.
+    private JsonArray Workspaces()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new JsonArray();
+        foreach (var s in catalog.List())
+        {
+            if (s.Cwd.Length == 0 || !seen.Add(s.Cwd))
+            {
+                continue;
+            }
+            list.Add(s.Cwd);
+        }
+        return list;
+    }
 
     // ListSessions is the session index: the CLIs' records, with this client's
     // own saved rows merged in by id, so a session it made that no CLI wrote
