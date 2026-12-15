@@ -197,16 +197,22 @@ jobs:
         run: npm run build
 
       # PublishSingleFile + SelfContained is the whole point of the client: one
-      # exe a Windows 11 machine can run with nothing installed. Native
-      # libraries stay beside it unless extracted, and WebView2Loader.dll is
-      # native, so it is extracted into the bundle here.
+      # exe a Windows 11 machine can run with nothing installed.
+      #
+      # IncludeAllContentForSelfExtract, not IncludeNativeLibrariesForSelfExtract:
+      # WPF ships DirectWriteForwarder.dll as a mixed-mode assembly (managed IL
+      # plus native code), and packing that into the single file and reading it
+      # back fails with BadImageFormatException on first use. Extracting all
+      # content to the per-user temp folder at startup is the configuration
+      # Microsoft documents for WPF single-file apps, and it is what makes a
+      # published client able to open its window and serve its page.
       - name: Publish ${{ matrix.rid }}
         run: >
           dotnet publish src/AgentWorkbench/AgentWorkbench.csproj
           -c Release -r ${{ matrix.rid }}
           -p:PublishSingleFile=true
           -p:SelfContained=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:IncludeAllContentForSelfExtract=true
           -p:DebugType=none
           --nologo
           -o dist/${{ matrix.rid }}
