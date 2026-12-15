@@ -1,6 +1,6 @@
 repo: winkidney/agent-workbench
-pinned: 069b6236eeb74d9c7a880b93e5f85cb03f8deecc
-pinned-tag: v0.7.78
+pinned: 51daaf95c43bad279cd3a8f51e08a11a167ae593
+pinned-tag: v0.7.79
 followed-at: 2026-12-15
 # Upstream
 
