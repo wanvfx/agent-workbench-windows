@@ -199,6 +199,8 @@ jobs:
       # PublishSingleFile + SelfContained is the whole point of the client: one
       # exe a Windows 11 machine can run with nothing installed.
       #
+      # Three settings carry the size and the startup:
+      #
       # IncludeAllContentForSelfExtract, not IncludeNativeLibrariesForSelfExtract:
       # WPF ships DirectWriteForwarder.dll as a mixed-mode assembly (managed IL
       # plus native code), and packing that into the single file and reading it
@@ -206,16 +208,40 @@ jobs:
       # content to the per-user temp folder at startup is the configuration
       # Microsoft documents for WPF single-file apps, and it is what makes a
       # published client able to open its window and serve its page.
-      - name: Publish ${{ matrix.rid }}
+      #
+      # EnableCompressionInSingleFile halves the exe (149 MB -> 68 MB) and needs
+      # no runtime on the target. It costs one slow first start: the assemblies
+      # are decompressed to %LOCALAPPDATA%\Temp\.net\AgentWorkbench, about 12 s
+      # on a cold cache, and about 0.9 s on every start after. Trimming is not
+      # an option: WPF refuses it (NETSDK1168).
+      - name: Publish ${{ matrix.rid }} (self-contained, one file)
         run: >
           dotnet publish src/AgentWorkbench/AgentWorkbench.csproj
           -c Release -r ${{ matrix.rid }}
           -p:PublishSingleFile=true
           -p:SelfContained=true
           -p:IncludeAllContentForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
           -p:DebugType=none
           --nologo
-          -o dist/${{ matrix.rid }}
+          -o dist/${{ matrix.rid }}/full
+
+      # The same client, framework-dependent: 7.8 MB instead of 68, at the price
+      # of the .NET 11 desktop runtime on the target. It is the answer for
+      # "smallest possible", and it is a separate archive so nobody downloads it
+      # by accident and then has to install a runtime they did not expect.
+      #
+      # Compression is not used here: a framework-dependent single file rejects
+      # it (NETSDK1176), and there is nothing much to compress anyway.
+      - name: Publish ${{ matrix.rid }} (framework-dependent, slim)
+        run: >
+          dotnet publish src/AgentWorkbench/AgentWorkbench.csproj
+          -c Release -r ${{ matrix.rid }}
+          -p:PublishSingleFile=true
+          -p:SelfContained=false
+          -p:DebugType=none
+          --nologo
+          -o dist/${{ matrix.rid }}/slim
 
       # The version comes from Directory.Build.props, which bump.py owns, so the
       # tag and the shipped version cannot disagree by accident.
@@ -234,12 +260,17 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $out = "dist/AgentWorkbench_${{ steps.version.outputs.version }}_${{ matrix.script }}"
-          Compress-Archive -Path "dist/${{ matrix.rid }}/*" -DestinationPath "$out.zip" -Force
-          Get-FileHash "$out.zip" -Algorithm SHA256 |
+          $v = "${{ steps.version.outputs.version }}"
+          $s = "${{ matrix.script }}"
+          $full = "dist/AgentWorkbench_${v}_${s}"
+          $slim = "dist/AgentWorkbench_${v}_${s}_slim"
+          Compress-Archive -Path "dist/${{ matrix.rid }}/full/*" -DestinationPath "$full.zip" -Force
+          Compress-Archive -Path "dist/${{ matrix.rid }}/slim/*" -DestinationPath "$slim.zip" -Force
+          Get-FileHash "$full.zip", "$slim.zip" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Out-File -FilePath "dist/checksum-${{ matrix.rid }}.txt" -Encoding ascii
           Get-Content "dist/checksum-${{ matrix.rid }}.txt"
+          Get-ChildItem dist/*.zip | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
 
       - name: Upload archive
         uses: actions/upload-artifact@v4
