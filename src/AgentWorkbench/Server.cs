@@ -58,12 +58,53 @@ internal sealed class Server : IDisposable
         }
         stopToken = Id.Next();
         KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
+        Agents.Setting = manager.Store.Get;
     }
 
     private bool Flag(string key, bool fallback = false)
     {
         var v = manager.Store.Get(key);
         return v == null ? fallback : v == "1";
+    }
+
+    // SettingsView is the settings the Access & security tab reads and saves.
+    private JsonObject SettingsView()
+    {
+        var remote = manager.Store.Get("pref.remoteAccess") ?? "off";
+        var origins = manager.Store.Get("pref.allowedOrigins");
+        JsonArray list;
+        try
+        {
+            list = origins == null ? new JsonArray() : JsonNode.Parse(origins) as JsonArray ?? new JsonArray();
+        }
+        catch (Exception)
+        {
+            list = new JsonArray();
+        }
+        return new JsonObject
+        {
+            ["remoteAccess"] = remote,
+            ["localSignin"] = Flag("pref.localSignin"),
+            ["thisComputer"] = true,
+            ["allowedOrigins"] = list,
+            ["signedIn"] = 0,
+            ["storageBytes"] = manager.Store.SizeBytes(),
+            ["retentionDays"] = 7,
+        };
+    }
+
+    // OptionsRefreshView is the agent-options refresh schedule the page shows
+    // (optionsRefresh.go): how often options are read again and when they were.
+    private JsonObject OptionsRefreshView()
+    {
+        var minutes = int.TryParse(manager.Store.Get("pref.optionsRefreshMinutes"), out var n) ? n : 60;
+        var last = manager.Store.Get("pref.optionsRefreshed");
+        return new JsonObject
+        {
+            ["intervalMinutes"] = minutes,
+            ["lastRefreshed"] = last,
+            ["refreshing"] = false,
+        };
     }
 
     // Preferences is what the ⋯ menu's switches show (suggestion.go): stored
@@ -256,11 +297,74 @@ internal sealed class Server : IDisposable
             case "about":
                 await SendJson(res, 200, About.View(Url, "wpf", started, manager)).ConfigureAwait(false);
                 return;
+            case "settings" when m == "PUT":
+                {
+                    var sbody = await Read(req).ConfigureAwait(false);
+                    if (sbody.ContainsKey("remoteAccess"))
+                        manager.Store.Set("pref.remoteAccess", Json.Str(sbody["remoteAccess"]));
+                    if (sbody.ContainsKey("localSignin"))
+                        manager.Store.Set("pref.localSignin", Json.Bool(sbody["localSignin"]) ? "1" : "0");
+                    if (sbody["allowedOrigins"] is JsonArray origins)
+                        manager.Store.Set("pref.allowedOrigins", origins.ToJsonString());
+                    await SendJson(res, 200, SettingsView()).ConfigureAwait(false);
+                    return;
+                }
             case "settings":
-                await SendJson(res, 200, new JsonObject { ["remoteAccess"] = "off", ["thisComputer"] = true, ["storageBytes"] = manager.Store.SizeBytes(), ["retentionDays"] = 7 }).ConfigureAwait(false);
+                await SendJson(res, 200, SettingsView()).ConfigureAwait(false);
                 return;
+            case "settings/secrets":
+                await SendJson(res, 200, new JsonObject()).ConfigureAwait(false);
+                return;
+            case "settings/signout-others" when m == "POST":
+                await SendJson(res, 200, new JsonObject { ["ended"] = 0, ["settings"] = SettingsView() }).ConfigureAwait(false);
+                return;
+            case "options-refresh" when m == "PUT":
+                {
+                    var obody = await Read(req).ConfigureAwait(false);
+                    var minutes = obody["intervalMinutes"] is JsonValue mv && mv.TryGetValue<int>(out var iv) ? iv : 60;
+                    manager.Store.Set("pref.optionsRefreshMinutes", minutes.ToString());
+                    await SendJson(res, 200, OptionsRefreshView()).ConfigureAwait(false);
+                    return;
+                }
+            case "options-refresh" when m == "POST":
+                manager.Store.Set("pref.optionsRefreshed", DateTime.UtcNow.ToString("o"));
+                await SendJson(res, 200, OptionsRefreshView()).ConfigureAwait(false);
+                return;
+            case "options-refresh":
+                await SendJson(res, 200, OptionsRefreshView()).ConfigureAwait(false);
+                return;
+            case "agents/setup" when m == "PUT":
+                {
+                    var abody = await Read(req).ConfigureAwait(false);
+                    foreach (var name in new[] { "claude", "codex", "agy" })
+                    {
+                        if (abody[name] is not JsonObject o) continue;
+                        manager.Store.Set("agents.program." + name, Json.Str(o["path"]).Trim());
+                        manager.Store.Set("agents.home." + name, Json.Str(o["home"]).Trim());
+                    }
+                    await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                    return;
+                }
             case "agents/setup":
                 await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                return;
+            case var ap when ap.StartsWith("agents/", StringComparison.Ordinal) && ap.EndsWith("/check", StringComparison.Ordinal) && m == "POST":
+                {
+                    var id = ap["agents/".Length..^"/check".Length];
+                    var cbody = await Read(req).ConfigureAwait(false);
+                    await SendJson(res, 200, Agents.One(id, Json.Str(cbody["path"]), Json.Str(cbody["home"]))).ConfigureAwait(false);
+                    return;
+                }
+            case var lp when lp.StartsWith("agents/", StringComparison.Ordinal) && (lp.EndsWith("/login", StringComparison.Ordinal) || lp.EndsWith("/login/code", StringComparison.Ordinal)):
+                await SendJson(res, 200, new JsonObject { ["state"] = "none" }).ConfigureAwait(false);
+                return;
+            case var up when up.StartsWith("agents/", StringComparison.Ordinal) && up.EndsWith("/usage", StringComparison.Ordinal):
+                // Usage is read from the CLI's own records; this client does
+                // not probe it, so the tab shows that no windows were reported.
+                await SendJson(res, 200, new JsonObject { ["usage"] = null }).ConfigureAwait(false);
+                return;
+            case "terminal-audit":
+                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
                 return;
             // The page asks for these on load and on its own timers. This
             // client does not implement the feature behind each one, so it

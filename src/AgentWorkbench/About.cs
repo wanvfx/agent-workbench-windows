@@ -30,13 +30,41 @@ internal static class About
             ["upstream"] = "https://github.com/winkidney/agent-workbench",
             ["license"] = "MIT",
         },
-        // The page's own shape, keyed by agent (Agents.View); deep-copied
-        // because a JsonNode has one parent.
-        ["agents"] = Agents.View().DeepClone(),
+        // The page's own shape: an array of {name, path, version, error,
+        // source, home, homeSource} (web/src/lib/about.ts AboutAgent).
+        ["agents"] = AgentsList(),
         ["data"] = new JsonObject
         {
             ["storageBytes"] = m.Store.SizeBytes(),
             ["retentionDays"] = 7,
         },
     };
+
+    private static JsonArray AgentsList()
+    {
+        var view = Agents.View();
+        var list = new JsonArray();
+        foreach (var name in new[] { "claude", "codex", "agy" })
+        {
+            var v = view[name] as JsonObject;
+            var program = v?["program"] as JsonObject;
+            var home = v?["home"] as JsonObject;
+            var path = program?["path"]?.GetValue<string>() ?? "";
+            list.Add(new JsonObject
+            {
+                ["name"] = name,
+                ["path"] = path,
+                ["version"] = program?["version"]?.GetValue<string>() ?? "",
+                ["error"] = path.Length == 0
+                    ? (program?["error"]?.GetValue<string>() ?? "not found")
+                    : null,
+                ["source"] = program?["source"]?.GetValue<string>() ?? "path",
+                ["home"] = home?["path"]?.GetValue<string>() ?? "",
+                ["homeSource"] = home?["source"]?.GetValue<string>() ?? "default",
+                ["features"] = new JsonArray(),
+                ["missing"] = new JsonArray(),
+            });
+        }
+        return list;
+    }
 }
