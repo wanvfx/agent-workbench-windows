@@ -1,5 +1,6 @@
 import { createContext, useSyncExternalStore } from "react";
 import type { MermaidConfig } from "mermaid";
+import { liveT } from "./liveI18n";
 
 // Mermaid diagrams in replies. The library loads on the first diagram, in its
 // own chunk. This module keeps the library and a queue, nothing per diagram:
@@ -281,11 +282,14 @@ export function drawMermaid(
       } catch (e) {
         if (isLoadError(e))
           return {
-            error: "the workbench was updated since this page loaded",
+            error: liveT()("transcript.mermaid.updated"),
             reload: true,
           };
         const text = e instanceof Error ? e.message : String(e);
-        return { error: text.split("\n")[0].trim() || "invalid diagram" };
+        return {
+          error:
+            text.split("\n")[0].trim() || liveT()("transcript.mermaid.invalid"),
+        };
       } finally {
         // What Mermaid may leave behind while drawing.
         document.getElementById(id)?.remove();

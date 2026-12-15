@@ -3,6 +3,7 @@ import { MessageCircleQuestion } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useEnv } from "./media";
 import { withNote } from "../approval/answers";
+import { useI18n } from "../i18n";
 import {
   claudeAnswerText,
   questionItemId,
@@ -30,6 +31,7 @@ export function AskCard({
   state: AskState;
 }) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   // Codex preselects the first option, as its own clients do.
   const [picked, setPicked] = useState<Record<number, string[]>>(() =>
     agent === "codex"
@@ -110,22 +112,22 @@ export function AskCard({
 
   const status =
     state.status === "answered"
-      ? "Answered"
+      ? tr("transcript.ask.answered")
       : state.status === "unanswered"
-        ? "Not answered"
+        ? tr("transcript.ask.notAnswered")
         : "";
   return (
     <div
       className={"approval ask-card" + (formShown ? "" : " settled")}
       role="group"
-      aria-label={`${names[agent]}'s questions`}
+      aria-label={tr("transcript.ask.aria", { agent: names[agent] })}
     >
       <div className="approval-title">
         <MessageCircleQuestion size={15} />
         <strong>
           {open
-            ? `${names[agent]} is waiting for your answer`
-            : `${names[agent]} asked`}
+            ? tr("transcript.ask.waiting", { agent: names[agent] })
+            : tr("transcript.ask.asked", { agent: names[agent] })}
         </strong>
         {status && <span className="ask-status">{status}</span>}
       </div>
@@ -172,13 +174,15 @@ export function AskCard({
                   );
                 })}
                 <input
-                  aria-label={`Your answer to ${q.title}`}
+                  aria-label={tr("transcript.ask.yourAnswerTo", {
+                    title: q.title,
+                  })}
                   placeholder={
                     q.options?.length
                       ? q.multi
-                        ? "Add another answer…"
-                        : "Or type an answer…"
-                      : "Your answer"
+                        ? tr("transcript.ask.addAnother")
+                        : tr("transcript.ask.orType")
+                      : tr("transcript.ask.yourAnswer")
                   }
                   value={typed[i] ?? ""}
                   onChange={(e) =>
@@ -188,11 +192,13 @@ export function AskCard({
                 {!!q.options?.length && (
                   <input
                     className="question-note"
-                    aria-label={`Note for your answer to ${q.title}`}
+                    aria-label={tr("transcript.ask.noteFor", {
+                      title: q.title,
+                    })}
                     placeholder={
                       chosen(i).length
-                        ? "Add a note (optional)"
-                        : "Pick an option to add a note"
+                        ? tr("transcript.ask.addNote")
+                        : tr("transcript.ask.pickToNote")
                     }
                     disabled={!chosen(i).length}
                     value={chosen(i).length ? (notes[i] ?? "") : ""}
@@ -210,7 +216,9 @@ export function AskCard({
               size="sm"
               disabled={busy || !complete || !env.answer}
             >
-              {busy ? "Sending…" : "Send answers"}
+              {busy
+                ? tr("transcript.sending")
+                : tr("transcript.ask.sendAnswers")}
             </Button>
             {!open && (
               <Button
@@ -220,12 +228,12 @@ export function AskCard({
                 disabled={busy}
                 onClick={() => setAnswering(false)}
               >
-                Cancel
+                {tr("common.cancel")}
               </Button>
             )}
             {!env.answer && (
               <span className="ask-note">
-                Answer in the client running this session.
+                {tr("transcript.ask.answerInClient")}
               </span>
             )}
           </div>
@@ -242,7 +250,9 @@ export function AskCard({
               <span className="ask-question">{q.title}</span>
               <span className="ask-answer">
                 {state.answers[i] ??
-                  (state.status === "answered" ? "Answered" : "Not answered")}
+                  (state.status === "answered"
+                    ? tr("transcript.ask.answered")
+                    : tr("transcript.ask.notAnswered"))}
               </span>
             </div>
           ))}
@@ -254,7 +264,7 @@ export function AskCard({
                 variant="outline"
                 onClick={() => setAnswering(true)}
               >
-                Answer
+                {tr("transcript.ask.answer")}
               </Button>
             </div>
           )}

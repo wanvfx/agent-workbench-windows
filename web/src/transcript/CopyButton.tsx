@@ -2,14 +2,17 @@ import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { copyText } from "../lib/copy";
 import { ManualCopyDialog } from "../components/ManualCopyDialog";
+import { useI18n } from "../i18n";
 
 export function CopyButton({
   text,
-  label = "Copy",
+  label,
 }: {
   text: string;
   label?: string;
 }) {
+  const { t: tr } = useI18n();
+  const caption = label ?? tr("transcript.copy");
   const [done, setDone] = useState(false);
   const [manual, setManual] = useState<string | null>(null);
   return (
@@ -17,8 +20,8 @@ export function CopyButton({
       <button
         type="button"
         className="copy-button"
-        aria-label={label}
-        title={label}
+        aria-label={caption}
+        title={caption}
         onClick={() =>
           void copyText(text).then((copied) => {
             if (!copied) return setManual(text);

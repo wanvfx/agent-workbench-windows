@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Item } from "./commands";
+import { useI18n } from "../i18n";
 
 const TIP_ID = "command-tip";
 // How long a row stays selected (by keys or the mouse) before its tooltip.
@@ -23,6 +24,7 @@ export function CommandMenu({
   onPick: (item: Item) => void;
   onHover: (index: number) => void;
 }) {
+  const { t: tr } = useI18n();
   const list = useRef<HTMLDivElement>(null);
   // The selected row, once it has stayed selected, if its text is cut.
   const [tip, setTip] = useState<{ item: Item; row: DOMRect } | null>(null);
@@ -50,12 +52,12 @@ export function CommandMenu({
       role="listbox"
       aria-label={
         kind === "/"
-          ? "Commands"
+          ? tr("composer.menu.commands")
           : kind === "$"
-            ? "Skills"
+            ? tr("composer.menu.skills")
             : kind === "snippet"
-              ? "Snippets"
-              : "Send to"
+              ? tr("composer.menu.snippets")
+              : tr("composer.menu.sendTo")
       }
       // The tooltip is placed for where the row was.
       onScroll={() => setTip(null)}
@@ -64,14 +66,14 @@ export function CommandMenu({
       {!items.length && (
         <div className="command-empty">
           {loading
-            ? "Loading…"
+            ? tr("composer.menu.loading")
             : kind === "/"
-              ? "No matching command"
+              ? tr("composer.menu.noCommand")
               : kind === "$"
-                ? "No matching skill"
+                ? tr("composer.menu.noSkill")
                 : kind === "snippet"
-                  ? "No matching snippet · /snippets adds one"
-                  : "No matching assistant or session"}
+                  ? tr("composer.menu.noSnippet")
+                  : tr("composer.menu.noTarget")}
         </div>
       )}
       {items.map((it, i) => (

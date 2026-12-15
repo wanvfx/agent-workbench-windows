@@ -26,6 +26,8 @@ import { Choices } from "./Choices";
 import { ElicitationForm } from "./ElicitationForm";
 import { parseElicitation, type Elicitation } from "./elicitation";
 import { claudeAnswers, codexAnswers } from "./answers";
+import { useI18n } from "../i18n";
+import { liveT, type Translate } from "../transcript/liveI18n";
 
 // allowStanding: approve, and add the exact rule to the standing approvals
 // (docs/architecture.md#standing-approvals).
@@ -38,7 +40,10 @@ export type PlanMode = "auto" | "acceptEdits" | "default";
 // then on, and says so (auto-accepting edits still asks before commands). A
 // session that ran in auto mode before planning is offered auto mode again,
 // first, as Claude Code does (docs/architecture.md#engines).
-export function planChoices(resumeAuto: boolean): {
+export function planChoices(
+  resumeAuto: boolean,
+  tr: Translate = liveT(),
+): {
   modes: PlanMode[];
   options: { label: string; hint?: string }[];
 } {
@@ -50,17 +55,20 @@ export function planChoices(resumeAuto: boolean): {
       ...(resumeAuto
         ? [
             {
-              label: "Yes, and use auto mode",
-              hint: "Claude decides what is safe to run",
+              label: tr("approval.plan.auto"),
+              hint: tr("approval.plan.autoHint"),
             },
           ]
         : []),
       {
-        label: "Yes, auto-accept edits",
-        hint: "edits apply; commands still ask",
+        label: tr("approval.plan.acceptEdits"),
+        hint: tr("approval.plan.acceptEditsHint"),
       },
-      { label: "Yes, manually approve edits", hint: "every edit asks" },
-      { label: "No, keep planning", hint: "tell Claude what to change" },
+      {
+        label: tr("approval.plan.manual"),
+        hint: tr("approval.plan.manualHint"),
+      },
+      { label: tr("approval.plan.no"), hint: tr("approval.plan.noHint") },
     ],
   };
 }
@@ -95,10 +103,14 @@ type Parsed =
   | { kind: "unknown" };
 
 // What a Codex permission request asks for, one line each.
-export function permissionItems(permissions: unknown): string[] {
+export function permissionItems(
+  permissions: unknown,
+  tr: Translate = liveT(),
+): string[] {
   const p = record(permissions);
   const out: string[] = [];
-  if (record(p.network).enabled === true) out.push("Network access");
+  if (record(p.network).enabled === true)
+    out.push(tr("approval.permissions.network"));
   const fs = record(p.fileSystem);
   const where = (path: unknown) => {
     const x = record(path);
@@ -108,23 +120,31 @@ export function permissionItems(permissions: unknown): string[] {
       const v = record(x.value);
       const kind = text(v.kind);
       const names: Record<string, string> = {
-        root: "the whole file system",
-        minimal: "system files",
-        project_roots: "the project",
-        tmpdir: "the temporary directory",
+        root: "approval.permissions.root",
+        minimal: "approval.permissions.minimal",
+        project_roots: "approval.permissions.projectRoots",
+        tmpdir: "approval.permissions.tmpdir",
       };
-      return (names[kind] ?? kind) + (v.subpath ? ` (${text(v.subpath)})` : "");
+      const label = names[kind] ? tr(names[kind]) : kind;
+      return label + (v.subpath ? ` (${text(v.subpath)})` : "");
     }
     return text(path);
   };
   for (const e of list(fs.entries).map(record)) {
     const access = text(e.access);
+    const place = where(e.path);
     out.push(
-      `${access === "write" ? "Write" : access === "read" ? "Read" : "No access to"} ${where(e.path)}`,
+      access === "write"
+        ? tr("approval.permissions.writeWhere", { where: place })
+        : access === "read"
+          ? tr("approval.permissions.readWhere", { where: place })
+          : tr("approval.permissions.noAccessWhere", { where: place }),
     );
   }
-  for (const r of list(fs.read)) out.push(`Read ${text(r)}`);
-  for (const w of list(fs.write)) out.push(`Write ${text(w)}`);
+  for (const r of list(fs.read))
+    out.push(tr("approval.permissions.readWhere", { where: text(r) }));
+  for (const w of list(fs.write))
+    out.push(tr("approval.permissions.writeWhere", { where: text(w) }));
   return out;
 }
 
@@ -133,6 +153,7 @@ export function parseRequest(
   agent: Agent,
   request: unknown,
   lookup: (id: string) => Block | undefined,
+  tr: Translate = liveT(),
 ): Parsed {
   const v = record(request);
   const elicitation = parseElicitation(agent, request);
@@ -217,7 +238,7 @@ export function parseRequest(
   if (method === "item/permissions/requestApproval")
     return {
       kind: "permissions",
-      items: permissionItems(p.permissions),
+      items: permissionItems(p.permissions, tr),
       reason: text(p.reason) || undefined,
     };
   if (method === "item/commandExecution/requestApproval")
@@ -269,7 +290,8 @@ export function parseRequest(
 
 function ToolPreview({ tool }: { tool: Tool }) {
   const env = useEnv();
-  const { name, arg } = toolTitle(tool, env.cwd);
+  const { t: tr } = useI18n();
+  const { name, arg } = toolTitle(tool, env.cwd, tr);
   const diff = useMemo(() => toolDiff(tool), [tool]);
   const input = record(tool.input);
   const command =
@@ -302,6 +324,7 @@ function QuestionForm({
   onDecline: () => void;
   declineLabel: string;
 }) {
+  const { t: tr } = useI18n();
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   // A note on the picked option(s), as the CLIs' own clients allow.
@@ -368,9 +391,15 @@ function QuestionForm({
           })}
           {q.other && (
             <input
-              aria-label={`Other answer for ${q.question}`}
+              aria-label={tr("approval.question.otherAria", {
+                question: q.question,
+              })}
               type={q.secret ? "password" : "text"}
-              placeholder={q.options.length ? "Other…" : "Your answer"}
+              placeholder={
+                q.options.length
+                  ? tr("approval.question.other")
+                  : tr("approval.question.yourAnswer")
+              }
               value={other[q.id] ?? ""}
               onChange={(e) =>
                 setOther((o) => ({ ...o, [q.id]: e.target.value }))
@@ -380,11 +409,13 @@ function QuestionForm({
           {q.options.length > 0 && !q.secret && (
             <input
               className="question-note"
-              aria-label={`Note for your answer to ${q.question}`}
+              aria-label={tr("approval.question.noteFor", {
+                question: q.question,
+              })}
               placeholder={
                 chosen(q).length
-                  ? "Add a note (optional)"
-                  : "Pick an option to add a note"
+                  ? tr("approval.question.addNote")
+                  : tr("approval.question.pickToNote")
               }
               disabled={!chosen(q).length}
               value={chosen(q).length ? (notes[q.id] ?? "") : ""}
@@ -397,7 +428,7 @@ function QuestionForm({
       ))}
       <div className="approval-actions">
         <Button type="submit" size="sm" disabled={busy || !complete}>
-          Submit answers
+          {tr("approval.question.submit")}
         </Button>
         <Button
           type="button"
@@ -417,6 +448,7 @@ function QuestionForm({
 // it: Claude's agent_id, a Codex request from the subagent's thread).
 function SubagentSource({ subagent }: { subagent: unknown }) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   const sub = record(subagent);
   const session = text(sub.session);
   if (!session) return null;
@@ -425,7 +457,7 @@ function SubagentSource({ subagent }: { subagent: unknown }) {
     <p className="approval-source">
       <Bot size={13} aria-hidden />
       <span>
-        From subagent
+        {tr("approval.subagent.from")}
         {description && (
           <>
             {" · "}
@@ -437,10 +469,10 @@ function SubagentSource({ subagent }: { subagent: unknown }) {
         <button
           type="button"
           className="subagent-link"
-          title="Open the subagent's transcript"
+          title={tr("transcript.openSubagentTitle")}
           onClick={() => env.openSession!(session)}
         >
-          Transcript
+          {tr("transcript.transcriptLink")}
           <ArrowUpRight size={11} aria-hidden />
         </button>
       )}
@@ -464,10 +496,11 @@ export function ApprovalCard({
   // The workbench may add a standing approval from this card.
   canStand?: boolean;
 }) {
+  const { t: tr } = useI18n();
   const id = text(event.data.id);
   const parsed = useMemo(
-    () => parseRequest(agent, event.data.request, lookup),
-    [agent, event, lookup],
+    () => parseRequest(agent, event.data.request, lookup, tr),
+    [agent, event, lookup, tr],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -505,31 +538,37 @@ export function ApprovalCard({
 
   const standing =
     canStand && parsed.kind === "tool" && event.data.standing === true;
-  const plan = planChoices(event.data.planResume === "auto");
+  const plan = planChoices(event.data.planResume === "auto", tr);
   const planModes = plan.modes;
   const toolOptions =
     parsed.kind === "plan"
       ? plan.options
       : parsed.kind === "permissions"
         ? [
-            { label: "Yes, for this turn" },
-            { label: "Yes, for this session" },
-            { label: "No", hint: "Codex continues without it" },
+            { label: tr("approval.option.yesThisTurn") },
+            { label: tr("approval.option.yesThisSession") },
+            {
+              label: tr("approval.option.no"),
+              hint: tr("approval.option.noPermissionsHint"),
+            },
           ]
         : [
-            { label: "Yes" },
+            { label: tr("approval.option.yes") },
             ...(parsed.kind === "tool" && parsed.always
-              ? [{ label: "Yes, and don't ask again this session" }]
+              ? [{ label: tr("approval.option.yesSession") }]
               : []),
             ...(standing
               ? [
                   {
-                    label: "Yes, and always allow this",
-                    hint: "adds this exact request to your standing approvals",
+                    label: tr("approval.option.alwaysAllow"),
+                    hint: tr("approval.option.alwaysAllowHint"),
                   },
                 ]
               : []),
-            { label: "No", hint: "tell the agent what to do instead" },
+            {
+              label: tr("approval.option.no"),
+              hint: tr("approval.option.noHint"),
+            },
           ];
   const denyIndex = toolOptions.length - 1;
   const choose = (i: number) => {
@@ -592,16 +631,21 @@ export function ApprovalCard({
 
   const title =
     parsed.kind === "questions"
-      ? "The agent has questions"
+      ? tr("approval.title.questions")
       : parsed.kind === "plan"
-        ? "Ready to code?"
+        ? tr("approval.title.plan")
         : parsed.kind === "tool"
-          ? `Allow ${toolTitle(parsed.tool).name}?`
+          ? tr("approval.title.allowTool", {
+              tool: toolTitle(parsed.tool, undefined, tr).name,
+            })
           : parsed.kind === "permissions"
-            ? "Allow more access?"
+            ? tr("approval.title.permissions")
             : parsed.kind === "elicitation"
-              ? `${parsed.elicitation.server || "An MCP server"} needs input`
-              : "The agent needs a response";
+              ? tr("approval.title.elicitation", {
+                  server:
+                    parsed.elicitation.server || tr("approval.mcpServer"),
+                })
+              : tr("approval.title.unknown");
   const Icon =
     parsed.kind === "questions" || parsed.kind === "elicitation"
       ? MessageCircleQuestion
@@ -630,11 +674,12 @@ export function ApprovalCard({
       {parsed.kind === "permissions" && (
         <>
           <ul className="approval-permissions">
-            {(parsed.items.length ? parsed.items : ["More access"]).map(
-              (item) => (
-                <li key={item}>{item}</li>
-              ),
-            )}
+            {(parsed.items.length
+              ? parsed.items
+              : [tr("approval.permissions.more")]
+            ).map((item) => (
+              <li key={item}>{item}</li>
+            ))}
           </ul>
           {parsed.reason && <p className="approval-reason">{parsed.reason}</p>}
         </>
@@ -659,12 +704,14 @@ export function ApprovalCard({
           questions={parsed.questions}
           busy={busy}
           declineLabel={
-            parsed.format === "codex" ? "Interrupt turn" : "Decline"
+            parsed.format === "codex"
+              ? tr("approval.option.interruptTurn")
+              : tr("approval.option.decline")
           }
           onDecline={() =>
             parsed.format === "codex"
               ? onInterrupt()
-              : void send("deny", "User declined to answer")
+              : void send("deny", tr("approval.declineMessage"))
           }
           onSubmit={(answers, notes) => {
             if (parsed.format === "codex")
@@ -695,7 +742,7 @@ export function ApprovalCard({
               disabled={busy}
               onClick={() => void send("deny")}
             >
-              Deny
+              {tr("approval.option.deny")}
             </Button>
             <Button
               size="sm"
@@ -703,7 +750,7 @@ export function ApprovalCard({
               disabled={busy}
               onClick={onInterrupt}
             >
-              Interrupt turn
+              {tr("approval.option.interruptTurn")}
             </Button>
           </div>
         </>
@@ -718,24 +765,24 @@ export function ApprovalCard({
             <Textarea
               ref={feedbackRef}
               className="approval-feedback"
-              aria-label="Feedback for the agent"
+              aria-label={tr("approval.feedback.aria")}
               placeholder={
                 parsed.kind === "plan"
-                  ? "Optional: what should change in the plan? Enter to send"
-                  : "Optional: what should the agent do instead? Enter to send"
+                  ? tr("approval.feedback.planPlaceholder")
+                  : tr("approval.feedback.placeholder")
               }
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
             />
           )}
           <p className="approval-keys">
-            ↑↓ select · 1–{toolOptions.length} choose · Enter confirm · Esc deny
+            {tr("approval.keys", { count: toolOptions.length })}
           </p>
         </>
       )}
       {parsed.kind !== "unknown" && (
         <details className="raw">
-          <summary>Native request</summary>
+          <summary>{tr("approval.nativeRequest")}</summary>
           <pre>{JSON.stringify(event.data.request, null, 2)}</pre>
         </details>
       )}

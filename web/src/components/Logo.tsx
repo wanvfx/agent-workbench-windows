@@ -1,4 +1,5 @@
 import { Pixels, PixelSvg } from "./pixel";
+import { useI18n } from "../i18n";
 
 // The workbench's mark: three agents on a bench, 16×9 pixels. Claude's
 // figure (C: eyes and legs, the sidebar's mascot shrunk to 5 wide), Codex's
@@ -91,6 +92,7 @@ function MarkParts({
 // Mark and wordmark, "workbench." with a coral full stop: the sidebar's
 // header. 2 CSS pixels per pixel.
 export function LogoLockup({ scale = 2 }: { scale?: number }) {
+  const { t: tr } = useI18n();
   const letters = wordmark("workbench");
   const last = letters[letters.length - 1];
   const textX = MARK_W + 3;
@@ -100,7 +102,7 @@ export function LogoLockup({ scale = 2 }: { scale?: number }) {
       w={width}
       h={MARK_H}
       scale={scale}
-      label="Agent Workbench"
+      label={tr("logo.label")}
       className="logo"
     >
       <MarkParts />
@@ -126,13 +128,20 @@ export function LogoLockup({ scale = 2 }: { scale?: number }) {
 // The mark alone, in a square (16×16 at scale 1): the sign-in page.
 export function LogoMark({
   scale = 2,
-  label = "Agent Workbench",
+  label,
 }: {
   scale?: number;
   label?: string;
 }) {
+  const { t: tr } = useI18n();
   return (
-    <PixelSvg w={16} h={16} scale={scale} label={label} className="logo">
+    <PixelSvg
+      w={16}
+      h={16}
+      scale={scale}
+      label={label ?? tr("logo.label")}
+      className="logo"
+    >
       <MarkParts x={0} y={3} />
     </PixelSvg>
   );

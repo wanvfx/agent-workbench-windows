@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Markdown } from "../transcript/Markdown";
 import { BaseContext, MARKDOWN, useEnv } from "../transcript/media";
+import { useI18n } from "../i18n";
 import { loadText } from "./text";
 
 // Highlighter names for extensions it does not know as they are; the rest
@@ -72,12 +73,13 @@ export function TextView({
   jump?: number;
   onError: (message: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const env = useEnv();
   const [text, setText] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
-    loadText(session, path)
+    loadText(session, path, tr)
       .then((r) => live && setText(r.text))
       .catch(
         (e) => live && onError(e instanceof Error ? e.message : String(e)),
@@ -95,7 +97,8 @@ export function TextView({
       ?.querySelector(`[data-line="${n}"]`)
       ?.scrollIntoView({ block: "center" });
   }, [text, line, jump, count]);
-  if (text === null) return <p className="preview-note">Loading…</p>;
+  if (text === null)
+    return <p className="preview-note">{tr("preview.loading")}</p>;
   const dir = path.split("/").slice(0, -1).join("/");
   const base = env.cwd
     ? env.cwd.replace(/\/$/, "") + (dir ? "/" + dir : "")

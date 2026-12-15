@@ -3,9 +3,9 @@ import { ArrowUpRight, Check, Copy, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
 import {
   AGENT_NAMES,
-  ENGINES,
   bytes,
   diagnostics,
+  engineText,
   newer,
   uptime,
   type About,
@@ -19,19 +19,20 @@ import {
   updateUnderWay,
 } from "../../lib/update";
 import { Button } from "../ui/button";
+import { useI18n, type StringKey } from "../../i18n";
 
-const HOME_SOURCES: Record<string, string> = {
-  setting: " (chosen in Settings)",
-  environment: " (from the environment)",
-  default: "",
+const HOME_SOURCES: Record<string, StringKey> = {
+  setting: "about.homeSourceSetting",
+  environment: "about.homeSourceEnvironment",
 };
 
-const FEATURES: Record<string, string> = {
-  "--prompt-suggestions": "Prompt suggestions",
-  "--include-hook-events": "Hook events",
+const FEATURES: Record<string, StringKey> = {
+  "--prompt-suggestions": "about.featurePromptSuggestions",
+  "--include-hook-events": "about.featureHookEvents",
 };
 
 export function CopyValue({ id, value }: { id: string; value: string }) {
+  const { t: tr } = useI18n();
   const [done, setDone] = useState(false);
   return (
     <span className="about-copy">
@@ -39,8 +40,8 @@ export function CopyValue({ id, value }: { id: string; value: string }) {
       <button
         type="button"
         className="about-copy-button"
-        aria-label="Copy"
-        title={done ? "Copied" : "Copy"}
+        aria-label={tr("about.copy")}
+        title={done ? tr("about.copied") : tr("about.copy")}
         onClick={() =>
           copyField(id, value, () => {
             setDone(true);
@@ -56,15 +57,19 @@ export function CopyValue({ id, value }: { id: string; value: string }) {
 
 // Exported for tests.
 export function AgentRow({ agent }: { agent: AboutAgent }) {
+  const { t: tr } = useI18n();
   const name = AGENT_NAMES[agent.name] ?? agent.name;
+  const homeSource = HOME_SOURCES[agent.homeSource ?? ""];
   return (
     <div className="about-agent">
       <div className="about-agent-head">
         <strong>{name}</strong>
         {agent.path ? (
-          <span>{agent.version || agent.error || "version unknown"}</span>
+          <span>
+            {agent.version || agent.error || tr("about.versionUnknown")}
+          </span>
         ) : (
-          <span className="warn">{agent.error || "Not found"}</span>
+          <span className="warn">{agent.error || tr("about.notFound")}</span>
         )}
       </div>
       {agent.path && (
@@ -72,21 +77,27 @@ export function AgentRow({ agent }: { agent: AboutAgent }) {
       )}
       {(agent.source === "setting" || agent.home) && (
         <p className="subtle about-agent-home">
-          {agent.source === "setting" && "Program chosen in Settings. "}
+          {agent.source === "setting" && `${tr("about.programChosen")} `}
           {agent.home &&
-            `Home: ${agent.home}${HOME_SOURCES[agent.homeSource ?? "default"]}`}
+            `${tr("about.homeLabel", { path: agent.home })}${homeSource ? tr(homeSource) : ""}`}
         </p>
       )}
       {(agent.features?.length || agent.missing?.length) && (
-        <ul className="about-features" aria-label={`${name} features`}>
+        <ul
+          className="about-features"
+          aria-label={tr("about.featuresAria", { name })}
+        >
           {agent.features?.map((f) => (
             <li key={f}>
-              <Check size={12} aria-hidden /> {FEATURES[f] ?? f}
+              <Check size={12} aria-hidden /> {tr(FEATURES[f] ?? f)}
             </li>
           ))}
           {agent.missing?.map((f) => (
             <li key={f} className="warn">
-              {FEATURES[f] ?? f}: needs a newer {name}
+              {tr("about.needsNewer", {
+                feature: tr(FEATURES[f] ?? f),
+                name,
+              })}
             </li>
           ))}
         </ul>
@@ -101,6 +112,7 @@ type Busy = { id: string; title?: string; nativeId?: string };
 // About: this workbench, the agents it runs, its data; read when the tab
 // is shown, and gone with the dialog.
 export function AboutTab({ active }: { active: boolean }) {
+  const { t: tr } = useI18n();
   const [about, setAbout] = useState<About | null>(null);
   const [error, setError] = useState("");
   const [update, setUpdate] = useState<Update | null>(null);
@@ -145,7 +157,7 @@ export function AboutTab({ active }: { active: boolean }) {
         {error}
       </p>
     );
-  if (!about) return <p className="subtle">Loading…</p>;
+  if (!about) return <p className="subtle">{tr("about.loading")}</p>;
   const w = about.workbench;
   // A release build prints its version without the tag's v (0.7.24);
   // a build of the repository says how far past a tag it is.
@@ -182,15 +194,15 @@ export function AboutTab({ active }: { active: boolean }) {
     if (busy.length) setConfirm(busy);
     else await install(to);
   };
-  const last = lastUpdate(about.update?.last, w.version);
-  const report = diagnostics(about);
+  const last = lastUpdate(about.update?.last, w.version, tr);
+  const report = diagnostics(about, undefined, tr);
   const sessions = about.data.sessions ?? {};
   return (
     <>
       <section className="settings-section">
         <h3>Agent Workbench</h3>
         <dl className="about-list">
-          <dt>Version</dt>
+          <dt>{tr("about.version")}</dt>
           <dd>
             {w.version}
             {release && w.repo && (
@@ -200,13 +212,14 @@ export function AboutTab({ active }: { active: boolean }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                Release notes <ArrowUpRight size={12} aria-hidden />
+                {tr("about.releaseNotes")}{" "}
+                <ArrowUpRight size={12} aria-hidden />
               </a>
             )}
           </dd>
           {w.build && (
             <>
-              <dt>Web build</dt>
+              <dt>{tr("about.webBuild")}</dt>
               <dd>
                 <code>{w.build}</code>
               </dd>
@@ -214,25 +227,25 @@ export function AboutTab({ active }: { active: boolean }) {
           )}
           {w.started && (
             <>
-              <dt>Running for</dt>
+              <dt>{tr("about.runningFor")}</dt>
               <dd title={new Date(w.started).toLocaleString()}>
-                {uptime(w.started)}
+                {uptime(w.started, undefined, tr)}
               </dd>
             </>
           )}
           {w.engines && (
             <>
-              <dt>Engines</dt>
-              <dd>{ENGINES[w.engines] ?? w.engines}</dd>
+              <dt>{tr("about.engines")}</dt>
+              <dd>{engineText(w.engines, tr)}</dd>
             </>
           )}
-          <dt>Platform</dt>
+          <dt>{tr("about.platform")}</dt>
           <dd>
             {w.platform} · {w.go}
           </dd>
           {w.instance && w.instance !== "agent-workbench" && (
             <>
-              <dt>Instance</dt>
+              <dt>{tr("about.instance")}</dt>
               <dd>
                 <code>{w.instance}</code>
               </dd>
@@ -240,7 +253,7 @@ export function AboutTab({ active }: { active: boolean }) {
           )}
           {w.listen && (
             <>
-              <dt>Address</dt>
+              <dt>{tr("about.address")}</dt>
               <dd>
                 <code>{w.listen}</code>
               </dd>
@@ -248,7 +261,7 @@ export function AboutTab({ active }: { active: boolean }) {
           )}
           {w.dataDir && (
             <>
-              <dt>Data directory</dt>
+              <dt>{tr("about.dataDirectory")}</dt>
               <dd>
                 <CopyValue id="about-data-dir" value={w.dataDir} />
               </dd>
@@ -256,7 +269,7 @@ export function AboutTab({ active }: { active: boolean }) {
           )}
           {w.autostart && (
             <>
-              <dt>Start at login</dt>
+              <dt>{tr("about.startAtLogin")}</dt>
               <dd>{w.autostart}</dd>
             </>
           )}
@@ -270,13 +283,13 @@ export function AboutTab({ active }: { active: boolean }) {
             onClick={() => void check()}
           >
             <RefreshCw size={14} className={checking ? "spin" : undefined} />
-            Check for updates
+            {tr("about.checkUpdates")}
           </Button>
           {update &&
             (newer(w.version, update.latest) ? (
               <>
                 <a href={update.url} target="_blank" rel="noreferrer">
-                  {update.latest} is available{" "}
+                  {tr("about.updateAvailable", { version: update.latest })}{" "}
                   <ArrowUpRight size={12} aria-hidden />
                 </a>
                 {about.update?.can ? (
@@ -286,21 +299,23 @@ export function AboutTab({ active }: { active: boolean }) {
                     disabled={!!installing || !!confirm}
                     onClick={() => void begin(update.latest)}
                   >
-                    Install and restart
+                    {tr("about.installAndRestart")}
                   </Button>
                 ) : (
                   about.update?.blocked && (
                     <span className="subtle">
-                      Not from here: {about.update.blocked}.
+                      {tr("about.notFromHere", {
+                        reason: about.update.blocked,
+                      })}
                     </span>
                   )
                 )}
               </>
             ) : release ? (
-              <span className="subtle">You have the latest release.</span>
+              <span className="subtle">{tr("about.latestRelease")}</span>
             ) : (
               <span className="subtle">
-                A development build; the latest release is {update.latest}.
+                {tr("about.devBuild", { version: update.latest })}
               </span>
             ))}
           {updateError && <span className="warn">{updateError}</span>}
@@ -308,23 +323,26 @@ export function AboutTab({ active }: { active: boolean }) {
         {confirm && update && (
           <div
             role="alertdialog"
-            aria-label={`Install ${update.latest} and restart?`}
+            aria-label={tr("about.installConfirm", { version: update.latest })}
             className="about-update-confirm"
           >
             <p>
-              Install {update.latest} and restart? {confirm.length}{" "}
-              {confirm.length === 1
-                ? "session is working or waiting"
-                : "sessions are working or waiting"}{" "}
-              for you:
+              {tr(
+                confirm.length === 1
+                  ? "about.installConfirmBusyOne"
+                  : "about.installConfirmBusyMany",
+                { version: update.latest, count: confirm.length },
+              )}
             </p>
             <ul>
               {confirm.slice(0, 5).map((s) => (
                 <li key={s.id}>{s.title || s.nativeId || s.id}</li>
               ))}
-              {confirm.length > 5 && <li>+{confirm.length - 5} more</li>}
+              {confirm.length > 5 && (
+                <li>{tr("about.more", { count: confirm.length - 5 })}</li>
+              )}
             </ul>
-            <p className="subtle">{restartEffect(w.engines)}</p>
+            <p className="subtle">{restartEffect(w.engines, tr)}</p>
             <div className="confirm-actions">
               <Button
                 type="button"
@@ -332,21 +350,21 @@ export function AboutTab({ active }: { active: boolean }) {
                 size="sm"
                 onClick={() => setConfirm(null)}
               >
-                Cancel
+                {tr("common.cancel")}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 onClick={() => void install(update.latest)}
               >
-                Restart now
+                {tr("about.restartNow")}
               </Button>
             </div>
           </div>
         )}
         {installing && !updateUnderWay(about.update?.last) ? (
           <p className="about-update-status" role="status">
-            Installing {installing}… the page reconnects when it is back.
+            {tr("about.installing", { version: installing })}
           </p>
         ) : (
           last && (
@@ -362,39 +380,38 @@ export function AboutTab({ active }: { active: boolean }) {
         )}
       </section>
       <section className="settings-section">
-        <h3>Agents</h3>
+        <h3>{tr("settings.tab.agents")}</h3>
         {about.agents.map((a) => (
           <AgentRow key={a.name} agent={a} />
         ))}
       </section>
       <section className="settings-section">
-        <h3>Data</h3>
+        <h3>{tr("about.data")}</h3>
         <dl className="about-list">
-          <dt>Local data</dt>
+          <dt>{tr("about.localData")}</dt>
           <dd>{bytes(about.data.storageBytes)}</dd>
-          <dt>Live events kept</dt>
-          <dd>{about.data.retentionDays ?? 7} days</dd>
-          <dt>Sessions</dt>
+          <dt>{tr("about.liveEventsKept")}</dt>
+          <dd>{tr("about.days", { count: about.data.retentionDays ?? 7 })}</dd>
+          <dt>{tr("about.sessions")}</dt>
           <dd>
             Claude {sessions.claude ?? 0} · Codex {sessions.codex ?? 0} ·
             Antigravity {sessions.agy ?? 0}
-            {sessions.subagents ? ` · subagents ${sessions.subagents}` : ""}
+            {sessions.subagents
+              ? ` · ${tr("about.subagents", { count: sessions.subagents })}`
+              : ""}
           </dd>
         </dl>
-        <p className="subtle">
-          Conversations stay in each CLI's own records; the workbench keeps
-          settings and a short buffer of live events.
-        </p>
+        <p className="subtle">{tr("about.dataNote")}</p>
       </section>
       <section className="settings-section">
-        <h3>Diagnostics</h3>
+        <h3>{tr("about.diagnostics")}</h3>
         <textarea
           id="about-diagnostics"
           className="about-diagnostics"
           readOnly
           rows={6}
           value={report}
-          aria-label="Diagnostics"
+          aria-label={tr("about.diagnostics")}
         />
         <div className="about-update">
           <Button
@@ -409,14 +426,18 @@ export function AboutTab({ active }: { active: boolean }) {
             }
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
-            Copy diagnostics
+            {tr("about.copyDiagnostics")}
           </Button>
           {w.repo && (
             <a href={w.repo} target="_blank" rel="noreferrer">
               GitHub <ArrowUpRight size={12} aria-hidden />
             </a>
           )}
-          {w.license && <span className="subtle">{w.license} license</span>}
+          {w.license && (
+            <span className="subtle">
+              {tr("about.license", { license: w.license })}
+            </span>
+          )}
         </div>
       </section>
     </>

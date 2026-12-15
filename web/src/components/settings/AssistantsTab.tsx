@@ -32,6 +32,7 @@ import { Button } from "../ui/button";
 import { AGENT_IDS, type AgentId } from "../../lib/agents";
 import { Input } from "../ui/input";
 import { SettingsDisclosure } from "./SettingsDisclosure";
+import { useI18n } from "../../i18n";
 
 type Agent = AgentId;
 const SHORT_NAME: Record<AgentId, string> = {
@@ -47,8 +48,13 @@ function AgentChoice({
   value: Agent;
   onChange: (a: Agent) => void;
 }) {
+  const { t: tr } = useI18n();
   return (
-    <div className="agent-switch" role="radiogroup" aria-label="Agent">
+    <div
+      className="agent-switch"
+      role="radiogroup"
+      aria-label={tr("assistantsTab.agent")}
+    >
       {AGENT_IDS.map((a) => (
         <button
           type="button"
@@ -75,6 +81,7 @@ export function AssistantsTab({
   value: Assistants;
   onOpen: (dir: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [agent, setAgent] = useState<Agent>(value.defaultAgent || "claude");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
@@ -100,31 +107,28 @@ export function AssistantsTab({
   if (!value.root)
     return (
       <section className="settings-section">
-        <h3>Assistants</h3>
+        <h3>{tr("settings.tab.assistants")}</h3>
         <p className="subtle">
-          {MAIN_NAME}, your personal assistant, keeps one ongoing conversation
-          with you and remembers what matters. Ask it for an assistant for any
-          job you repeat. Everything lives as plain files in a git repository on
-          this computer.
+          {tr("assistantsTab.setupIntro", { name: MAIN_NAME })}
         </p>
         <div>
-          <Button onClick={setUpAssistants}>Set up…</Button>
+          <Button onClick={setUpAssistants}>{tr("assistantsTab.setUp")}</Button>
         </div>
       </section>
     );
   return (
     <>
       <section className="settings-section">
-        <h3>Assistants</h3>
+        <h3>{tr("settings.tab.assistants")}</h3>
         {!adding && (
           <div className="assistants-actions">
             <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
               <Plus size={14} />
-              New assistant
+              {tr("assistantsTab.newAssistant")}
             </Button>
             <Button variant="outline" size="sm" onClick={browseCatalog}>
               <PackagePlus size={14} />
-              Add from a catalog
+              {tr("assistantsTab.addFromCatalog")}
             </Button>
           </div>
         )}
@@ -152,16 +156,18 @@ export function AssistantsTab({
             }}
           >
             <label className="routine-field">
-              <span className="routine-label">Name</span>
+              <span className="routine-label">{tr("assistantsTab.name")}</span>
               <Input
                 value={name}
                 autoFocus
-                placeholder="Weekly report"
+                placeholder={tr("assistantsTab.namePlaceholder")}
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
             <label className="routine-field">
-              <span className="routine-label">Folder</span>
+              <span className="routine-label">
+                {tr("assistantsTab.folder")}
+              </span>
               <Input
                 className="routine-mono"
                 value={folder}
@@ -170,20 +176,24 @@ export function AssistantsTab({
               />
             </label>
             <div className="routine-row">
-              <span className="routine-label">Default agent</span>
+              <span className="routine-label">
+                {tr("assistantsTab.defaultAgent")}
+              </span>
               <AgentChoice value={agent} onChange={setAgent} />
             </div>
             <div className="routine-row">
-              <span className="routine-label">Topics</span>
+              <span className="routine-label">
+                {tr("assistantsTab.topics")}
+              </span>
               <div
                 className="agent-switch"
                 role="radiogroup"
-                aria-label="Topics"
+                aria-label={tr("assistantsTab.topics")}
               >
                 {(
                   [
-                    ["per-task", "A session per request"],
-                    ["continuous", "One ongoing conversation"],
+                    ["per-task", tr("assistantsTab.sessionPerRequest")],
+                    ["continuous", tr("assistantsTab.continuous")],
                   ] as [Assistant["sessions"], string][]
                 ).map(([v, label]) => (
                   <button
@@ -213,11 +223,11 @@ export function AssistantsTab({
                   setError("");
                 }}
               >
-                Cancel
+                {tr("common.cancel")}
               </Button>
               <Button type="submit" disabled={busy || !name.trim()}>
                 {busy && <Loader2 size={14} className="spin" />}
-                Create
+                {tr("assistantsTab.create")}
               </Button>
             </div>
           </form>
@@ -230,24 +240,29 @@ export function AssistantsTab({
         <SettingsDisclosure
           id="assistant-files"
           small
-          title="About these files"
+          title={tr("assistantsTab.aboutFiles")}
         >
           <p className="subtle">
-            In <code>{value.root}</code>. Each folder's <code>AGENTS.md</code>{" "}
-            is its procedure and <code>assistant.toml</code> its settings and
-            routines, from its author; your own choices, routines and card text
-            are in <code>settings.toml</code>, and your additions to the
-            procedure in <code>AGENTS.local.md</code>. Edit them there, or ask
-            the assistant to.
+            {tr("assistantsTab.filesP1")}
+            <code>{value.root}</code>
+            {tr("assistantsTab.filesP2")}
+            <code>AGENTS.md</code>
+            {tr("assistantsTab.filesP3")}
+            <code>assistant.toml</code>
+            {tr("assistantsTab.filesP4")}
+            <code>settings.toml</code>
+            {tr("assistantsTab.filesP5")}
+            <code>AGENTS.local.md</code>
+            {tr("assistantsTab.filesP6")}
           </p>
           <div>
             <Button
               variant="ghost"
               size="sm"
-              title="Read the assistant.toml files again, after editing them by hand"
+              title={tr("assistantsTab.reloadTitle")}
               onClick={() => void reloadAssistants()}
             >
-              Reload assistants
+              {tr("assistantsTab.reload")}
             </Button>
           </div>
         </SettingsDisclosure>
@@ -255,10 +270,12 @@ export function AssistantsTab({
       <CatalogSection />
       {!!value.mossUpdates?.length && (
         <section className="settings-section" role="status">
-          <h3>A newer Moss</h3>
+          <h3>{tr("assistantsTab.newerMoss")}</h3>
           <p className="subtle">
-            This version of Agent Workbench brings a newer {MAIN_NAME} for files
-            you changed: {value.mossUpdates.map((f) => f).join(", ")}.
+            {tr("assistantsTab.newerMossBody", {
+              name: MAIN_NAME,
+              files: value.mossUpdates.map((f) => f).join(", "),
+            })}
           </p>
           <div className="confirm-actions">
             <Button
@@ -270,7 +287,7 @@ export function AssistantsTab({
                 )
               }
             >
-              Keep mine
+              {tr("assistantsTab.keepMine")}
             </Button>
             <Button
               size="sm"
@@ -280,7 +297,7 @@ export function AssistantsTab({
                 )
               }
             >
-              Use the new version
+              {tr("assistantsTab.useNewVersion")}
             </Button>
           </div>
         </section>
@@ -290,7 +307,7 @@ export function AssistantsTab({
       {changes.length > 0 && (
         <SettingsDisclosure
           id="assistant-changes"
-          title="Recent changes"
+          title={tr("assistantsTab.recentChanges")}
           note={String(changes.length)}
         >
           <ChangeList list={changes} inside />
@@ -309,6 +326,7 @@ function AssistantItem({
   assistant: Assistant;
   onOpen: (dir: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [naming, setNaming] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -348,7 +366,10 @@ function AssistantItem({
             <span className="routine-name">
               {a.name}
               {a.dir === "main" && (
-                <span className="subtle"> · your personal assistant</span>
+                <span className="subtle">
+                  {" "}
+                  · {tr("assistantsTab.personalAssistant")}
+                </span>
               )}
             </span>
             {agentOK && (
@@ -369,12 +390,12 @@ function AssistantItem({
               value={naming}
               autoFocus
               maxLength={60}
-              aria-label="Name"
+              aria-label={tr("assistantsTab.name")}
               onChange={(e) => setNaming(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setNaming(null)}
             />
             <Button type="submit" size="sm" disabled={busy || !naming.trim()}>
-              Save
+              {tr("assistantsTab.save")}
             </Button>
           </form>
         )}
@@ -384,12 +405,14 @@ function AssistantItem({
               type="button"
               role="switch"
               aria-checked={a.enabled !== false}
-              aria-label={`${a.name} on`}
+              aria-label={tr("assistantsTab.toggleAria", { name: a.name })}
               className="routine-switch"
               disabled={busy}
               onClick={() => void update({ enabled: a.enabled === false })}
             >
-              {a.enabled === false ? "Off" : "On"}
+              {a.enabled === false
+                ? tr("assistantsTab.off")
+                : tr("assistantsTab.on")}
             </button>
           )}
           {!a.error && (
@@ -398,7 +421,7 @@ function AssistantItem({
               size="sm"
               onClick={() => openAssistantSettings(a.dir)}
             >
-              Settings
+              {tr("assistantsTab.settings")}
             </Button>
           )}
           <Button
@@ -407,7 +430,7 @@ function AssistantItem({
             disabled={!!a.error}
             onClick={() => onOpen(a.dir)}
           >
-            Open
+            {tr("assistantsTab.open")}
           </Button>
         </span>
       </div>
@@ -422,20 +445,28 @@ function AssistantItem({
           <span className="routine-meta">
             <code>{a.dir}/</code>
             {a.sessions &&
-              ` · ${a.sessions === "continuous" ? "one ongoing conversation" : "a session per request"}`}
-            {a.memory === "wiki" && " · keeps the shared wiki"}
+              ` · ${
+                a.sessions === "continuous"
+                  ? tr("assistantsTab.metaContinuous")
+                  : tr("assistantsTab.metaPerRequest")
+              }`}
+            {a.memory === "wiki" && ` · ${tr("assistantsTab.keepsWiki")}`}
             {a.routines > 0 &&
-              ` · ${a.routines} routine${a.routines === 1 ? "" : "s"}`}
+              ` · ${
+                a.routines === 1
+                  ? tr("assistantsTab.routineOne")
+                  : tr("assistantsTab.routineMany", { count: a.routines })
+              }`}
           </span>
           {naming === null && !a.error && (
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`Rename ${a.name}`}
+              aria-label={tr("assistantsTab.renameAria", { name: a.name })}
               onClick={() => setNaming(a.name)}
             >
               <Pencil size={14} />
-              Rename
+              {tr("assistantsTab.rename")}
             </Button>
           )}
           {a.dir === "main" && !a.error && (
@@ -443,7 +474,7 @@ function AssistantItem({
               variant="ghost"
               size="sm"
               disabled={busy}
-              title="Send the welcome again"
+              title={tr("assistantsTab.welcomeTitle")}
               onClick={() => {
                 setBusy(true);
                 setError("");
@@ -455,7 +486,7 @@ function AssistantItem({
                   .finally(() => setBusy(false));
               }}
             >
-              Welcome
+              {tr("assistantsTab.welcome")}
             </Button>
           )}
         </div>
@@ -470,14 +501,15 @@ function AssistantItem({
 
 // The language assistants write to the user in (PATCH settings).
 function LanguageSection({ value }: { value: Language }) {
+  const { t: tr } = useI18n();
   const [error, setError] = useState("");
   return (
     <section className="settings-section language-row">
-      <h3>Language</h3>
+      <h3>{tr("assistantsTab.language")}</h3>
       <div
         className="agent-switch"
         role="radiogroup"
-        aria-label="Language"
+        aria-label={tr("assistantsTab.language")}
         aria-describedby="language-note"
       >
         {LANGUAGES.map(([v, label]) => (
@@ -503,7 +535,7 @@ function LanguageSection({ value }: { value: Language }) {
         ))}
       </div>
       <span id="language-note" className="subtle">
-        What assistants write to you in, and the welcome
+        {tr("assistantsTab.languageNote")}
       </span>
       {error && <p className="error-text">{error}</p>}
     </section>
@@ -513,6 +545,7 @@ function LanguageSection({ value }: { value: Language }) {
 // Where the repository of assistants is backed up: its remote, what is not
 // pushed yet; a private GitHub repository made with gh when there is none.
 function BackupSection({ root, sync }: { root: string; sync?: SyncState }) {
+  const { t: tr } = useI18n();
   const [name, setName] = useState(() => root.split("/").pop() || "assistants");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -527,18 +560,18 @@ function BackupSection({ root, sync }: { root: string; sync?: SyncState }) {
   const note = !sync
     ? undefined
     : !sync.remote
-      ? "Not backed up"
+      ? tr("assistantsTab.notBackedUp")
       : sync.error
-        ? "Push failed"
+        ? tr("assistantsTab.pushFailed")
         : sync.ahead > 0
-          ? `${sync.ahead} not pushed`
+          ? tr("assistantsTab.aheadCount", { count: sync.ahead })
           : sync.ahead === 0
-            ? "Up to date"
-            : "Not pushed yet";
+            ? tr("assistantsTab.upToDate")
+            : tr("assistantsTab.notPushedYet");
   return (
     <SettingsDisclosure
       id="assistant-backup"
-      title="Backup"
+      title={tr("assistantsTab.backup")}
       note={note}
       // What needs the user shows by itself.
       force={!!sync?.remote && (!!sync.error || sync.ahead !== 0)}
@@ -546,14 +579,22 @@ function BackupSection({ root, sync }: { root: string; sync?: SyncState }) {
       {sync?.remote ? (
         <>
           <p className="subtle">
-            Changes are pushed to <code>{sync.remote}</code> within a few
-            minutes of each commit.{" "}
+            {tr("assistantsTab.backupPushedPrefix")}
+            <code>{sync.remote}</code>
+            {tr("assistantsTab.backupPushedSuffix")}
             {sync.ahead > 0
-              ? `${sync.ahead} commit${sync.ahead === 1 ? "" : "s"} not pushed yet.`
+              ? sync.ahead === 1
+                ? tr("assistantsTab.commitsNotPushedOne")
+                : tr("assistantsTab.commitsNotPushedMany", {
+                    count: sync.ahead,
+                  })
               : sync.ahead === 0
-                ? "Up to date."
-                : "Not pushed yet."}
-            {sync.pushed && ` Last push ${shortTime(sync.pushed)}.`}
+                ? tr("assistantsTab.upToDateSentence")
+                : tr("assistantsTab.notPushedYetSentence")}
+            {sync.pushed &&
+              tr("assistantsTab.lastPush", {
+                time: shortTime(sync.pushed, undefined, tr),
+              })}
           </p>
           {sync.error && <p className="error-text">{sync.error}</p>}
           <div>
@@ -564,17 +605,13 @@ function BackupSection({ root, sync }: { root: string; sync?: SyncState }) {
               onClick={() => act("assistants/sync")}
             >
               {busy && <Loader2 size={14} className="spin" />}
-              Push now
+              {tr("assistantsTab.pushNow")}
             </Button>
           </div>
         </>
       ) : (
         <>
-          <p className="subtle">
-            Back the repository up to a private GitHub repository, to keep it
-            safe and use it on other computers. Uses the GitHub CLI (gh), signed
-            in as you.
-          </p>
+          <p className="subtle">{tr("assistantsTab.backupIntro")}</p>
           <form
             className="assistant-rename"
             onSubmit={(e) => {
@@ -584,12 +621,12 @@ function BackupSection({ root, sync }: { root: string; sync?: SyncState }) {
           >
             <Input
               value={name}
-              aria-label="Repository name"
+              aria-label={tr("assistantsTab.repoName")}
               onChange={(e) => setName(e.target.value)}
             />
             <Button type="submit" size="sm" disabled={busy || !name.trim()}>
               {busy && <Loader2 size={14} className="spin" />}
-              Create private repository
+              {tr("assistantsTab.createPrivateRepo")}
             </Button>
           </form>
         </>

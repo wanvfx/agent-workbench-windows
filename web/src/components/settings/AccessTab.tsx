@@ -15,6 +15,7 @@ import { connection } from "../../lib/about";
 import { copyField } from "../../lib/copy";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { useI18n } from "../../i18n";
 
 type Settings = {
   remoteAccess: RemoteAccess;
@@ -37,6 +38,7 @@ export function AccessTab({
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
 }) {
+  const { t: tr } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<Settings>();
@@ -84,14 +86,17 @@ export function AccessTab({
     username !== (secrets.username ?? "") ||
     password !== (secrets.password ?? "");
   const warning = saved
-    ? accessWarning({
-        thisComputer: saved.thisComputer,
-        savedLocalSignin: saved.localSignin,
-        localSignin,
-        saved: saved.remoteAccess,
-        draft,
-        credentialsChanged: draft === "password" && credentialsChanged,
-      })
+    ? accessWarning(
+        {
+          thisComputer: saved.thisComputer,
+          savedLocalSignin: saved.localSignin,
+          localSignin,
+          saved: saved.remoteAccess,
+          draft,
+          credentialsChanged: draft === "password" && credentialsChanged,
+        },
+        tr,
+      )
     : "";
 
   const dirty =
@@ -108,12 +113,7 @@ export function AccessTab({
     originBlocked(location.origin, location.host, saved.allowedOrigins);
 
   const signOutOthers = async () => {
-    if (
-      !confirm(
-        "Sign out every other device? They will need the pairing code again.",
-      )
-    )
-      return;
+    if (!confirm(tr("access.signOutConfirm"))) return;
     setBusy(true);
     setError("");
     try {
@@ -124,8 +124,8 @@ export function AccessTab({
       setSaved(v.settings);
       setSignedOut(
         v.ended === 1
-          ? "Signed out 1 device."
-          : `Signed out ${v.ended} devices.`,
+          ? tr("access.signedOutOne")
+          : tr("access.signedOutMany", { count: v.ended }),
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -155,9 +155,7 @@ export function AccessTab({
       );
       await load();
       setStatus(
-        draft === "off"
-          ? "Saved. Only this computer can use the workbench."
-          : "Saved.",
+        draft === "off" ? tr("access.savedLocalOnly") : tr("access.saved"),
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -175,15 +173,21 @@ export function AccessTab({
   return (
     <>
       {saved && (
-        <ul className="connection-card" aria-label="This connection">
-          {connection({
-            thisComputer: saved.thisComputer,
-            localSignin: saved.localSignin,
-            remoteAccess: saved.remoteAccess,
-            signedIn: saved.signedIn,
-            protocol: location.protocol,
-            originRefused,
-          }).map((l) => (
+        <ul
+          className="connection-card"
+          aria-label={tr("access.thisConnection")}
+        >
+          {connection(
+            {
+              thisComputer: saved.thisComputer,
+              localSignin: saved.localSignin,
+              remoteAccess: saved.remoteAccess,
+              signedIn: saved.signedIn,
+              protocol: location.protocol,
+              originRefused,
+            },
+            tr,
+          ).map((l) => (
             <li key={l.text} className={l.warn ? "warn" : undefined}>
               {l.text}
             </li>
@@ -197,7 +201,7 @@ export function AccessTab({
         }}
       >
         <fieldset className="access-setting" disabled={busy || !saved}>
-          <legend>Access from other devices</legend>
+          <legend>{tr("access.fromOtherDevices")}</legend>
           {ACCESS_OPTIONS.map((o) => (
             <label key={o.id} className="access-option">
               <input
@@ -212,8 +216,8 @@ export function AccessTab({
                 }}
               />
               <span>
-                <strong>{o.label}</strong>
-                <small>{o.hint}</small>
+                <strong>{tr(o.labelKey)}</strong>
+                <small>{tr(o.hintKey)}</small>
               </span>
             </label>
           ))}
@@ -226,24 +230,26 @@ export function AccessTab({
             onChange={(e) => setLocalSignin(e.target.checked)}
           />
           <span>
-            <strong>Sign in on this computer too</strong>
+            <strong>{tr("access.signInLocal")}</strong>
             <small>
               {draft === "off"
-                ? "Needs a pairing code or a password."
-                : "Turn on when a tunnel or reverse proxy on this computer (ssh -R, frp, ngrok, nginx…) makes the workbench reachable from elsewhere: its visitors arrive from this computer. If you lose the code or password, they are in the data directory (pairing-code, access-password.json)."}
+                ? tr("access.localNeedsAuth")
+                : tr("access.localHint")}
             </small>
           </span>
         </label>
         <p className="subtle access-note">
           {localSignin
-            ? "This computer signs in too."
-            : "This computer (localhost, 127.0.0.1) never signs in."}
+            ? tr("access.localSignsIn")
+            : tr("access.localNeverSignsIn")}
         </p>
         {draft === "pairing" &&
           saved?.remoteAccess === "pairing" &&
           secrets.pairingCode && (
             <div className="access-secret">
-              <label htmlFor="settings-pairing-code">Pairing code</label>
+              <label htmlFor="settings-pairing-code">
+                {tr("access.pairingCode")}
+              </label>
               <div className="secret-row">
                 <Input
                   id="settings-pairing-code"
@@ -255,8 +261,12 @@ export function AccessTab({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Copy pairing code"
-                  title={copied === "settings-pairing-code" ? "Copied" : "Copy"}
+                  aria-label={tr("access.copyPairingCode")}
+                  title={
+                    copied === "settings-pairing-code"
+                      ? tr("access.copied")
+                      : tr("access.copy")
+                  }
                   onClick={() =>
                     copy("settings-pairing-code", secrets.pairingCode!)
                   }
@@ -268,7 +278,7 @@ export function AccessTab({
           )}
         {draft === "password" && (
           <div className="access-secret">
-            <label htmlFor="settings-username">Username</label>
+            <label htmlFor="settings-username">{tr("access.username")}</label>
             <Input
               id="settings-username"
               autoComplete="off"
@@ -277,7 +287,7 @@ export function AccessTab({
               onChange={(e) => setUsername(e.target.value)}
               required
             />
-            <label htmlFor="settings-password">Password</label>
+            <label htmlFor="settings-password">{tr("access.password")}</label>
             <div className="secret-row">
               <Input
                 id="settings-password"
@@ -293,8 +303,10 @@ export function AccessTab({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={reveal ? "Hide password" : "Show password"}
-                title={reveal ? "Hide" : "Show"}
+                aria-label={
+                  reveal ? tr("access.hidePassword") : tr("access.showPassword")
+                }
+                title={reveal ? tr("access.hide") : tr("access.show")}
                 onClick={() => setReveal(!reveal)}
               >
                 {reveal ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -303,8 +315,12 @@ export function AccessTab({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Copy password"
-                title={copied === "settings-password" ? "Copied" : "Copy"}
+                aria-label={tr("access.copyPassword")}
+                title={
+                  copied === "settings-password"
+                    ? tr("access.copied")
+                    : tr("access.copy")
+                }
                 onClick={() => {
                   setReveal(true);
                   copy("settings-password", password);
@@ -316,8 +332,8 @@ export function AccessTab({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Generate a new password"
-                title="Generate"
+                aria-label={tr("access.generatePasswordAria")}
+                title={tr("access.generate")}
                 onClick={() => {
                   setPassword(newPassword());
                   setReveal(true);
@@ -326,15 +342,14 @@ export function AccessTab({
                 <RefreshCw size={15} />
               </Button>
             </div>
-            <p className="subtle">
-              On plain HTTP the password crosses your network unencrypted; on
-              networks you don't trust, use a VPN such as Tailscale.
-            </p>
+            <p className="subtle">{tr("access.httpPasswordWarning")}</p>
           </div>
         )}
         {draft !== "off" && (
           <div className="access-secret">
-            <label htmlFor="settings-origins">Allowed origins</label>
+            <label htmlFor="settings-origins">
+              {tr("access.allowedOrigins")}
+            </label>
             <textarea
               id="settings-origins"
               className="origins-input"
@@ -345,13 +360,7 @@ export function AccessTab({
               value={origins}
               onChange={(e) => setOrigins(e.target.value)}
             />
-            <p className="subtle">
-              Other addresses you open this workbench from, one per line, for
-              example an HTTPS tunnel or reverse proxy. Pages there may make
-              changes once signed in; pages on any other site may not. List only
-              addresses that lead to this workbench. This computer, while it
-              skips sign-in, never takes changes from them.
-            </p>
+            <p className="subtle">{tr("access.originsHint")}</p>
           </div>
         )}
         {warning && (
@@ -370,17 +379,21 @@ export function AccessTab({
           </p>
         )}
         <Button type="submit" disabled={busy || !saved || !dirty}>
-          {busy ? (saved ? "Saving…" : "Loading…") : "Save access settings"}
+          {busy
+            ? saved
+              ? tr("access.saving")
+              : tr("access.loading")
+            : tr("access.save")}
         </Button>
       </form>
       {saved?.remoteAccess === "pairing" && (
         <section className="settings-section signed-in">
-          <h3>Signed-in devices</h3>
+          <h3>{tr("access.signedInDevices")}</h3>
           <div className="signed-in-row">
             <span>
               {saved.signedIn === 1
-                ? "1 device is signed in with the pairing code."
-                : `${saved.signedIn ?? 0} devices are signed in with the pairing code.`}
+                ? tr("access.signedInOne")
+                : tr("access.signedInMany", { count: saved.signedIn ?? 0 })}
             </span>
             <Button
               type="button"
@@ -390,7 +403,7 @@ export function AccessTab({
               onClick={() => void signOutOthers()}
             >
               <LogOut size={14} />
-              Sign out other devices
+              {tr("access.signOutOthers")}
             </Button>
           </div>
           {signedOut && (
@@ -401,10 +414,7 @@ export function AccessTab({
         </section>
       )}
       {saved?.remoteAccess === "password" && (
-        <p className="subtle">
-          Browsers remember the password for each device; a new password signs
-          every device out.
-        </p>
+        <p className="subtle">{tr("access.passwordNote")}</p>
       )}
       <TerminalActivity />
     </>

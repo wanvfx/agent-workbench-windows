@@ -4,6 +4,7 @@
 import { lineDiff, parseUnified, type DiffLine } from "./diff";
 import { list, record, text, type Tool } from "./model";
 import { stripAnsi } from "./ansi";
+import { liveT, type Translate } from "./liveI18n";
 
 const SALIENT = [
   "command",
@@ -57,7 +58,10 @@ const oneLine = (s: string, max = 120) => {
   return t.length > max ? t.slice(0, max - 1) + "…" : t + more;
 };
 
-function codexAction(t: Tool): { name: string; arg: string } | undefined {
+function codexAction(
+  t: Tool,
+  tr: Translate,
+): { name: string; arg: string } | undefined {
   const actions = list(record(t.input).actions).map(record);
   if (!actions.length || t.nativeType !== "commandExecution") return undefined;
   const kinds = new Set(actions.map((a) => text(a.type)));
@@ -72,10 +76,17 @@ function codexAction(t: Tool): { name: string; arg: string } | undefined {
     case "listFiles":
       return { name: "List", arg: text(a.path) || "." };
     case "search":
-      return {
-        name: "Search",
-        arg: [text(a.query), text(a.path)].filter(Boolean).join(" in "),
-      };
+      {
+        const query = text(a.query);
+        const path = text(a.path);
+        return {
+          name: "Search",
+          arg:
+            query && path
+              ? tr("transcript.tool.searchIn", { query, path })
+              : query || path,
+        };
+      }
   }
   return undefined;
 }
@@ -83,14 +94,16 @@ function codexAction(t: Tool): { name: string; arg: string } | undefined {
 export function toolTitle(
   t: Tool,
   cwd?: string,
+  tr: Translate = liveT(),
 ): { name: string; arg: string } {
-  const action = codexAction(t);
+  const action = codexAction(t, tr);
   if (action)
     return { name: action.name, arg: oneLine(relative(action.arg, cwd)) };
   let name = t.name;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) name = `${mcp[1]} · ${mcp[2]}`;
-  if (/^todowrite$/i.test(name)) return { name: "Update Todos", arg: "" };
+  if (/^todowrite$/i.test(name))
+    return { name: tr("transcript.tool.updateTodos"), arg: "" };
   let arg = salient(t.input);
   if (t.nativeType === "commandExecution" || /^(bash|shell)$/i.test(name))
     arg = unwrapShell(arg);
@@ -127,7 +140,11 @@ export type Summary = {
   more?: number;
 };
 
-export function toolSummary(t: Tool, diff?: DiffLine[]): Summary {
+export function toolSummary(
+  t: Tool,
+  diff?: DiffLine[],
+  tr: Translate = liveT(),
+): Summary {
   switch (t.status) {
     case "running":
       return {
@@ -135,20 +152,26 @@ export function toolSummary(t: Tool, diff?: DiffLine[]): Summary {
           t.progress
             ? oneLine(t.progress, 160)
             : /^(bash|shell)$/i.test(t.name)
-              ? "Running…"
+              ? tr("transcript.tool.running")
               : "…",
         ],
         tone: "muted",
       };
     case "declined":
-      return { lines: [t.note ?? "Declined"], tone: "muted" };
+      return {
+        lines: [t.note ?? tr("transcript.tool.declined")],
+        tone: "muted",
+      };
     case "interrupted":
-      return { lines: ["Interrupted"], tone: "muted" };
+      return { lines: [tr("transcript.tool.interrupted")], tone: "muted" };
   }
   const out = stripAnsi(t.output ?? "").replace(/\s+$/, "");
   if (t.status === "failed") {
     const head = out.split("\n").filter((l) => l.trim());
-    const prefix = t.exitCode !== undefined ? [`Exit ${t.exitCode}`] : [];
+    const prefix =
+      t.exitCode !== undefined
+        ? [tr("transcript.tool.exit", { code: t.exitCode })]
+        : [];
     return {
       lines: [...prefix, ...head.slice(0, 2)].map((l) => oneLine(l, 160)),
       tone: "error",
@@ -164,16 +187,42 @@ export function toolSummary(t: Tool, diff?: DiffLine[]): Summary {
     }
     return { lines: [`+${add} −${del}`] };
   }
-  const name = toolTitle(t).name;
+  const name = toolTitle(t, undefined, tr).name;
   const n = lineCount(out);
   if (/^read$/i.test(name) && n)
-    return { lines: [`Read ${n} line${n === 1 ? "" : "s"}`] };
+    return {
+      lines: [
+        tr(n === 1 ? "transcript.tool.readOne" : "transcript.tool.readMany", {
+          count: n,
+        }),
+      ],
+    };
   if (/^(grep|glob|list|search|ls)$/i.test(name))
-    return { lines: [n ? `${n} result${n === 1 ? "" : "s"}` : "No results"] };
+    return {
+      lines: [
+        n
+          ? tr(
+              n === 1
+                ? "transcript.tool.resultOne"
+                : "transcript.tool.resultMany",
+              { count: n },
+            )
+          : tr("transcript.tool.noResults"),
+      ],
+    };
   const images = t.media?.length ?? 0;
   if (!out)
     return {
-      lines: [images ? `${images} image${images > 1 ? "s" : ""}` : "Done"],
+      lines: [
+        images
+          ? tr(
+              images === 1
+                ? "transcript.tool.imageOne"
+                : "transcript.tool.imageMany",
+              { count: images },
+            )
+          : tr("transcript.tool.done"),
+      ],
       tone: "muted",
     };
   const shown = out.split("\n").filter((l) => l.trim());

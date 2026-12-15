@@ -26,11 +26,17 @@ export const ICON_COLORS = {
   t: "#2fa39a", // teal
 };
 
-type Drawing = { label: string; g16: string[]; g32: string[] };
+type Drawing = {
+  label: string;
+  labelKey: string;
+  g16: string[];
+  g32: string[];
+};
 
 export const ICON_DRAWINGS: Record<string, Drawing> = {
   mail: {
     label: "Mail",
+    labelKey: "assistants.icon.mail",
     g16: [
       "................",
       "................",
@@ -86,6 +92,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   review: {
     label: "Code review",
+    labelKey: "assistants.icon.review",
     g16: [
       "................",
       ".KKKKKKKKKK.....",
@@ -141,6 +148,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   video: {
     label: "Video",
+    labelKey: "assistants.icon.video",
     g16: [
       "................",
       ".....K....K.....",
@@ -196,6 +204,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   calendar: {
     label: "Calendar",
+    labelKey: "assistants.icon.calendar",
     g16: [
       "................",
       "....K......K....",
@@ -251,6 +260,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   bell: {
     label: "Alerts",
+    labelKey: "assistants.icon.bell",
     g16: [
       "................",
       ".......KK.......",
@@ -306,6 +316,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   globe: {
     label: "Web",
+    labelKey: "assistants.icon.globe",
     g16: [
       "................",
       ".....KKKKKK.....",
@@ -361,6 +372,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   chart: {
     label: "Reports",
+    labelKey: "assistants.icon.chart",
     g16: [
       "................",
       ".KKKKKKKKKKKKKK.",
@@ -416,6 +428,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   book: {
     label: "Wiki and notes",
+    labelKey: "assistants.icon.book",
     g16: [
       "................",
       "..KKKKKKKKKKKK..",
@@ -471,6 +484,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   chat: {
     label: "Chat",
+    labelKey: "assistants.icon.chat",
     g16: [
       "................",
       "................",
@@ -526,6 +540,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   doc: {
     label: "Writing",
+    labelKey: "assistants.icon.doc",
     g16: [
       "................",
       "..KKKKKKKKK.....",
@@ -581,6 +596,7 @@ export const ICON_DRAWINGS: Record<string, Drawing> = {
   },
   toolbox: {
     label: "Tools",
+    labelKey: "assistants.icon.toolbox",
     g16: [
       "................",
       "................",

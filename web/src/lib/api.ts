@@ -3,6 +3,8 @@
 // the password changed, or too many attempts failed: reloading shows that
 // page, or the browser's sign-in prompt. Any other 401 means the pairing
 // session ended.
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 export function refusal(
   status: number,
   headers: Headers,
@@ -12,16 +14,24 @@ export function refusal(
 }
 
 // Throws for a refused call after starting what the refusal needs.
-export function checkAccess(r: Response, path: string) {
+export function checkAccess(r: Response, path: string, tr?: Tr) {
   switch (refusal(r.status, r.headers)) {
     case "reload":
       location.reload();
-      throw new Error("Signing in again…");
+      throw new Error(tr ? tr("lib.api.signingIn") : "Signing in again…");
     case "pair":
       if (path === "login")
-        throw new Error("Incorrect pairing code. Try again.");
+        throw new Error(
+          tr
+            ? tr("lib.api.badPairing")
+            : "Incorrect pairing code. Try again.",
+        );
       window.dispatchEvent(new CustomEvent("workbench:unauthorized"));
-      throw new Error("Session expired. Enter your pairing code again.");
+      throw new Error(
+        tr
+          ? tr("lib.api.sessionExpired")
+          : "Session expired. Enter your pairing code again.",
+      );
   }
 }
 
@@ -32,13 +42,14 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  tr?: Tr,
 ): Promise<T> {
   const r = await fetch("/api/" + path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  checkAccess(r, path);
+  checkAccess(r, path, tr);
   if (!r.ok) throw new Error(await r.text());
   const text = await r.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -56,15 +67,24 @@ export function downloadUrl(session: string, path: string, base?: string) {
 // Downloads it with the browser's own download, which streams it to disk
 // (nothing is held in the page). It is checked first, so a missing or
 // refused path is reported here rather than as a failed download.
-export async function download(session: string, path: string, base?: string) {
+export async function download(
+  session: string,
+  path: string,
+  base?: string,
+  tr?: Tr,
+) {
   const url = downloadUrl(session, path, base);
   const r = await fetch(url, { method: "HEAD" });
-  checkAccess(r, "download");
+  checkAccess(r, "download", tr);
   if (!r.ok)
     throw new Error(
       r.status === 404
-        ? `${path} no longer exists.`
-        : `Couldn't download ${path}.`,
+        ? tr
+          ? tr("lib.api.gone", { path })
+          : `${path} no longer exists.`
+        : tr
+          ? tr("lib.api.downloadFailed", { path })
+          : `Couldn't download ${path}.`,
     );
   const a = document.createElement("a");
   a.href = url;

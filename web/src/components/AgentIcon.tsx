@@ -1,4 +1,4 @@
-import { ATTENTION_LABEL } from "../attention";
+import { useI18n } from "../i18n";
 import {
   ALERT,
   DOT,
@@ -111,13 +111,19 @@ export function AgentIcon({
 }
 
 export const statusLabel: Record<string, string> = {
-  running: "Running",
-  starting: "Connecting",
-  waiting: "Awaiting approval",
-  external: "Active elsewhere",
-  external_running: "Running in another client",
-  error: "Error",
-  idle: "Engine loaded",
+  running: "side.status.running",
+  starting: "sidebar.status.starting",
+  waiting: "sidebar.status.waiting",
+  external: "sidebar.agentStatus.external",
+  external_running: "sidebar.agentStatus.external_running",
+  error: "sidebar.status.error",
+  idle: "sidebar.agentStatus.idle",
+};
+
+const ATTENTION_KEYS: Record<string, string> = {
+  approval: "sidebar.attention.approval",
+  question: "sidebar.attention.question",
+  plan: "sidebar.attention.plan",
 };
 
 // What a session is doing right now; null when it is asleep or stopped. A
@@ -134,12 +140,15 @@ export function StatusIcon({
   // Tasks or processes running outside the turns.
   background?: number;
 }) {
+  const { t: tr } = useI18n();
   // A pending request always comes with its kind; "waiting" alone is the
   // moment before the kind arrives.
   const wants = attention
-    ? ATTENTION_LABEL[attention]
+    ? ATTENTION_KEYS[attention]
+      ? tr(ATTENTION_KEYS[attention])
+      : undefined
     : status === "waiting"
-      ? statusLabel.waiting
+      ? tr(statusLabel.waiting)
       : undefined;
   if (wants)
     return (
@@ -151,7 +160,9 @@ export function StatusIcon({
   // Work in the background: how much, then a pulse. Alone (between turns)
   // it names itself; next to a turn's mark the pair does.
   const bgLabel =
-    background === 1 ? "1 background task" : `${background} background tasks`;
+    background === 1
+      ? tr("sidebar.bg.one")
+      : tr("sidebar.bg.other", { n: background ?? 0 });
   const bgMark = (alone: boolean) => (
     <span
       className="status-icon background"
@@ -166,8 +177,9 @@ export function StatusIcon({
   // icon (it implies a loaded engine).
   if (background && !["running", "starting"].includes(status))
     return bgMark(true);
-  const label = statusLabel[status];
-  if (!label) return null;
+  const labelKey = statusLabel[status];
+  if (!labelKey) return null;
+  const label = tr(labelKey);
   const icon =
     status === "running" ? (
       <PixelChase label={label} />

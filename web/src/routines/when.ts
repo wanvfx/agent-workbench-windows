@@ -2,6 +2,24 @@
 // (internal/workbench/routine.go, docs/architecture.md#routines). Types and the pure parts of
 // the form.
 import type { Options } from "../AgentControls";
+import { routinesPart } from "../i18n/parts/routines";
+
+// A translator: useI18n()'s t, or the English fallback below.
+export type Translate = (
+  key: string,
+  vars?: Record<string, string | number>,
+) => string;
+
+const fillVars = (s: string, v?: Record<string, string | number>) =>
+  v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : s;
+
+// English fallback for pure helpers called without a translator (tests, and
+// callers that do not render UI).
+export const englishT: Translate = (key, vars) =>
+  fillVars(
+    (routinesPart.en as unknown as Record<string, string>)[key] ?? key,
+    vars,
+  );
 
 export type When =
   | { kind: "once"; at: string }
@@ -88,56 +106,109 @@ export type Routine = {
   report?: RoutineRun;
 };
 
-export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// Keys: the names are shown in the routine dialog and its schedule text.
+export const DAYS = [
+  "routines.day.sun",
+  "routines.day.mon",
+  "routines.day.tue",
+  "routines.day.wed",
+  "routines.day.thu",
+  "routines.day.fri",
+  "routines.day.sat",
+];
 
 const two = (n: number) => String(n).padStart(2, "0");
 
 // "Every 2 hours", "Daily at 09:00", "Mon, Fri at 17:00", "Once on …".
-export function describeWhen(w: When): string {
+export function describeWhen(w: When, t: Translate = englishT): string {
   switch (w.kind) {
     case "once":
-      return "Once, " + shortTime(w.at);
+      return t("routines.when.once", {
+        time: shortTime(w.at, undefined, t),
+      });
     case "daily": {
       const days = [...(w.days ?? [])].sort((a, b) => a - b);
-      if (!days.length || days.length === 7) return `Daily at ${w.time}`;
-      if (days.join() === "1,2,3,4,5") return `Weekdays at ${w.time}`;
-      return `${days.map((d) => DAYS[d]).join(", ")} at ${w.time}`;
+      if (!days.length || days.length === 7)
+        return t("routines.when.daily", { time: w.time });
+      if (days.join() === "1,2,3,4,5")
+        return t("routines.when.weekdays", { time: w.time });
+      return t("routines.when.days", {
+        days: days
+          .map((d) => t(DAYS[d]))
+          .join(t("routines.when.daySeparator")),
+        time: w.time,
+      });
     }
     case "interval": {
       const m = w.minutes;
-      if (m % (24 * 60) === 0) return plural(m / (24 * 60), "day");
-      if (m % 60 === 0) return plural(m / 60, "hour");
-      return plural(m, "minute");
+      if (m % (24 * 60) === 0) return every(m / (24 * 60), "day", t);
+      if (m % 60 === 0) return every(m / 60, "hour", t);
+      return every(m, "minute", t);
     }
     case "cron":
-      return `Cron ${w.cron}`;
+      return t("routines.when.cron", { cron: w.cron });
   }
 }
 
-const plural = (n: number, unit: string) =>
-  n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
+function every(
+  n: number,
+  unit: "day" | "hour" | "minute",
+  t: Translate,
+): string {
+  if (n === 1)
+    return t(
+      unit === "day"
+        ? "routines.when.everyDay"
+        : unit === "hour"
+          ? "routines.when.everyHour"
+          : "routines.when.everyMinute",
+    );
+  return t(
+    unit === "day"
+      ? "routines.when.everyDays"
+      : unit === "hour"
+        ? "routines.when.everyHours"
+        : "routines.when.everyMinutes",
+    { n },
+  );
+}
 
 // A time as the list shows it: today's by the clock, others with the date.
-export function shortTime(iso: string, now = new Date()): string {
+export function shortTime(
+  iso: string,
+  now = new Date(),
+  t: Translate = englishT,
+): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
-  if (d.toDateString() === now.toDateString()) return `today ${clock}`;
+  if (d.toDateString() === now.toDateString())
+    return t("routines.time.today", { time: clock });
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === tomorrow.toDateString()) return `tomorrow ${clock}`;
+  if (d.toDateString() === tomorrow.toDateString())
+    return t("routines.time.tomorrow", { time: clock });
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${clock}`;
 }
 
 // Whether a routine runs, and when next, as every list says it
 // (routines/RoutineLine.tsx). An on routine with no next time (a once
 // routine that ran) says nothing.
-export function routineState(r: Routine, now = new Date()): string {
-  if (r.assistantOff) return "Waiting: its assistant is turned off";
+export function routineState(
+  r: Routine,
+  now = new Date(),
+  t: Translate = englishT,
+): string {
+  if (r.assistantOff) return t("routines.state.assistantOff");
   const run = underWay(r);
-  if (run) return `Running · ${since(run.started, now.getTime())}`;
-  if (!r.enabled) return "Off";
-  return r.next ? `Next ${shortTime(r.next, now)}` : "";
+  if (run)
+    return t("routines.state.running", {
+      time: since(run.started, now.getTime(), t),
+    });
+  if (!r.enabled) return t("routines.state.off");
+  return r.next
+    ? t("routines.state.next", { time: shortTime(r.next, now, t) })
+    : "";
 }
 
 // The value of a datetime-local input for a time, and back.
@@ -252,44 +323,46 @@ const UNIT = { minutes: 1, hours: 60, days: 24 * 60 };
 // What the server takes, or why the form cannot be sent yet.
 export function routineOf(
   d: Draft,
+  t: Translate = englishT,
 ): { routine: Partial<Routine> } | { error: string } {
   let when: When;
   if (d.whenKind === "once") {
     const at = fromLocalInput(d.at);
-    if (!at) return { error: "Choose when to run it." };
+    if (!at) return { error: t("routines.error.chooseWhen") };
     when = { kind: "once", at };
   } else if (d.whenKind === "daily") {
-    if (!/^\d\d:\d\d$/.test(d.time)) return { error: "Choose a time." };
+    if (!/^\d\d:\d\d$/.test(d.time))
+      return { error: t("routines.error.chooseTime") };
     when = { kind: "daily", time: d.time, days: d.days };
   } else if (d.whenKind === "cron") {
     const cron = d.cron.trim();
-    if (!cron) return { error: "Write the cron expression, like 0 9 1 * *." };
+    if (!cron) return { error: t("routines.error.cron") };
     when = { kind: "cron", cron };
   } else {
     const minutes = Math.round(d.every * UNIT[d.unit]);
-    if (!(minutes >= 5)) return { error: "Run it at most every 5 minutes." };
+    if (!(minutes >= 5)) return { error: t("routines.error.minInterval") };
     when = { kind: "interval", minutes };
   }
   const sends = d.what === "message" || d.handOff;
   let target: RoutineTarget | undefined;
   if (sends) {
     if (d.target === "session") {
-      if (!d.session) return { error: "Choose a session." };
+      if (!d.session) return { error: t("routines.error.chooseSession") };
       target = { kind: "session", session: d.session };
     } else if (d.target === "assistant") {
-      if (!d.assistant) return { error: "Choose an assistant." };
+      if (!d.assistant) return { error: t("routines.error.chooseAssistant") };
       target = { kind: "assistant", assistant: d.assistant };
     } else {
-      if (!d.cwd.trim()) return { error: "Choose a folder for the session." };
+      if (!d.cwd.trim()) return { error: t("routines.error.chooseFolder") };
       target = { kind: "new", agent: d.agent, cwd: d.cwd };
     }
   }
   if (d.what === "message" && !d.message.trim())
-    return { error: "Write the message to send." };
+    return { error: t("routines.error.writeMessage") };
   let command: RoutineCommand | undefined;
   if (d.what === "command") {
-    if (!d.run.trim()) return { error: "Write the command to run." };
-    if (!d.dir.trim()) return { error: "Choose the folder it runs in." };
+    if (!d.run.trim()) return { error: t("routines.error.writeCommand") };
+    if (!d.dir.trim()) return { error: t("routines.error.chooseRunFolder") };
     command = {
       run: d.run.trim(),
       dir: d.dir,
@@ -331,35 +404,47 @@ const REPORT_NOTE =
   /\n\n\(Workbench: your last reply is shown to the user as this routine's report\.[^\n]*\)$/;
 
 // What a run did, in a few words.
-export function runSummary(run: RoutineRun): string {
+export function runSummary(run: RoutineRun, t: Translate = englishT): string {
   switch (run.status) {
     case "running":
-      return "Running…";
+      return t("routines.summary.running");
     case "waiting":
-      return "Waiting for your approval";
+      return t("routines.summary.waiting");
     case "held":
       return (
-        "Waiting for its turn" + (run.behind ? `, after ${run.behind}` : "")
+        t("routines.summary.held") +
+        (run.behind
+          ? t("routines.summary.heldAfter", { behind: run.behind })
+          : "")
       );
     case "merged":
-      return "Sent together with a later run";
+      return t("routines.summary.merged");
     case "sent":
       return (
-        "Sent; the agent is working" +
+        t("routines.summary.sent") +
         (run.merged
-          ? ` (with ${run.merged} more ${run.merged === 1 ? "run" : "runs"})`
+          ? t(
+              run.merged === 1
+                ? "routines.summary.sentWithOne"
+                : "routines.summary.sentWithMany",
+              { n: run.merged },
+            )
           : "")
       );
     case "queued":
-      return "Waiting for the session";
+      return t("routines.summary.queued");
     case "done":
       return run.exit !== undefined && !run.session
-        ? "Finished"
-        : "Finished; the agent answered";
+        ? t("routines.summary.finished")
+        : t("routines.summary.answered");
     case "failed":
-      return "Failed" + (run.error ? `: ${run.error}` : "");
+      return run.error
+        ? t("routines.summary.failedWith", { error: run.error })
+        : t("routines.summary.failed");
     case "skipped":
-      return "Skipped" + (run.error ? `: ${run.error}` : "");
+      return run.error
+        ? t("routines.summary.skippedWith", { error: run.error })
+        : t("routines.summary.skipped");
   }
 }
 
@@ -385,12 +470,15 @@ export function underWay(r: Routine): RoutineRun | undefined {
 }
 
 // Where a run under way is: "running its command", "in the background", …
-export function whereRuns(run: RoutineRun): string {
-  if (run.status === "running") return "running its command";
-  if (run.status === "queued") return "waiting in its conversation's queue";
+export function whereRuns(
+  run: RoutineRun,
+  t: Translate = englishT,
+): string {
+  if (run.status === "running") return t("routines.where.runningCommand");
+  if (run.status === "queued") return t("routines.where.queued");
   return run.session
-    ? "working in a conversation"
-    : "working in the background";
+    ? t("routines.where.conversation")
+    : t("routines.where.background");
 }
 
 export function runKind(run: RoutineRun): RunKind {
@@ -419,37 +507,55 @@ export function runKind(run: RoutineRun): RunKind {
 }
 
 // How long a run took: "4.9 s", "2 min", "1 h 5 min"; "" while it runs.
-export function runDuration(run: RoutineRun): string {
+export function runDuration(
+  run: RoutineRun,
+  t: Translate = englishT,
+): string {
   if (!run.finished) return "";
-  return span(Date.parse(run.finished) - Date.parse(run.started));
+  return span(Date.parse(run.finished) - Date.parse(run.started), true, t);
 }
 
 // How long since a run started, in the same words.
-export function since(started: string, now = Date.now()): string {
-  return span(Math.max(0, now - Date.parse(started)), false);
+export function since(
+  started: string,
+  now = Date.now(),
+  t: Translate = englishT,
+): string {
+  return span(Math.max(0, now - Date.parse(started)), false, t);
 }
 
-function span(ms: number, tenths = true): string {
+function span(ms: number, tenths = true, t: Translate = englishT): string {
   if (!(ms >= 0)) return "";
-  if (!tenths && ms < 60_000) return `${Math.floor(ms / 1000)} s`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+  if (!tenths && ms < 60_000)
+    return t("routines.duration.seconds", { n: Math.floor(ms / 1000) });
+  if (ms < 60_000)
+    return t("routines.duration.seconds", {
+      n: (ms / 1000).toFixed(ms < 10_000 ? 1 : 0),
+    });
   const min = Math.round(ms / 60_000);
-  if (min < 60) return `${min} min`;
-  return `${Math.floor(min / 60)} h` + (min % 60 ? ` ${min % 60} min` : "");
+  if (min < 60) return t("routines.duration.minutes", { n: min });
+  const h = Math.floor(min / 60);
+  const rest = min % 60;
+  return rest
+    ? t("routines.duration.hoursMinutes", { h, m: rest })
+    : t("routines.duration.hours", { h });
 }
 
 const KIND_WORD: Record<RunKind, string> = {
-  delivered: "sent",
-  failed: "failed",
-  quiet: "quiet",
-  missed: "missed",
-  active: "running",
-  waiting: "waiting for you",
+  delivered: "routines.heartbeat.word.delivered",
+  failed: "routines.heartbeat.word.failed",
+  quiet: "routines.heartbeat.word.quiet",
+  missed: "routines.heartbeat.word.missed",
+  active: "routines.heartbeat.word.active",
+  waiting: "routines.heartbeat.word.waiting",
 };
 
 // The heartbeat in words: "24 runs: 22 quiet, 1 sent, 1 failed".
-export function heartbeatSummary(runs: RoutineRun[]): string {
-  if (!runs.length) return "No runs yet";
+export function heartbeatSummary(
+  runs: RoutineRun[],
+  t: Translate = englishT,
+): string {
+  if (!runs.length) return t("routines.heartbeat.none");
   const count = new Map<RunKind, number>();
   for (const r of runs) count.set(runKind(r), (count.get(runKind(r)) ?? 0) + 1);
   const order: RunKind[] = [
@@ -462,25 +568,40 @@ export function heartbeatSummary(runs: RoutineRun[]): string {
   ];
   const parts = order
     .filter((k) => count.get(k))
-    .map((k) => `${count.get(k)} ${KIND_WORD[k]}`);
-  return `${runs.length} ${runs.length === 1 ? "run" : "runs"}: ${parts.join(", ")}`;
+    .map((k) =>
+      t("routines.heartbeat.part", {
+        n: count.get(k) ?? 0,
+        word: t(KIND_WORD[k]),
+      }),
+    );
+  return t(
+    runs.length === 1
+      ? "routines.heartbeat.summary"
+      : "routines.heartbeat.summaryMany",
+    {
+      n: runs.length,
+      parts: parts.join(t("routines.heartbeat.separator")),
+    },
+  );
 }
 
 // What a quiet run did, in a few words; others say it with runSummary.
-export function runResult(run: RoutineRun): string {
-  if (run.status === "merged") return "Merged: sent with a later run";
+export function runResult(run: RoutineRun, t: Translate = englishT): string {
+  if (run.status === "merged") return t("routines.result.merged");
   if (runKind(run) === "quiet")
     return run.status !== "skipped"
-      ? "Quiet: finished, nothing to show"
+      ? t("routines.result.quietFinished")
       : run.error?.startsWith("dismissed")
-        ? "Dismissed: nothing was sent"
-        : "Quiet: printed nothing, nothing sent";
+        ? t("routines.result.dismissed")
+        : t("routines.result.printedNothing");
   if (run.status === "skipped")
-    return "Missed" + (run.error ? `: ${run.error}` : "");
+    return run.error
+      ? t("routines.result.missedWith", { error: run.error })
+      : t("routines.result.missed");
   const printed = firstLine(run.output);
   if (run.status === "done" && !run.session && printed)
-    return "Printed: " + printed;
-  return runSummary(run);
+    return t("routines.result.printed", { text: printed });
+  return runSummary(run, t);
 }
 
 // The first line of an output that has text, cut short.

@@ -34,7 +34,6 @@ import {
   type Session,
 } from "./sidebar/tree";
 import { api, download } from "./lib/api";
-import { useLanguage } from "./i18n";
 import { randomUUID } from "./lib/uuid";
 import { coalesced } from "./lib/coalesce";
 import {
@@ -168,12 +167,15 @@ import { Input } from "./components/ui/input";
 
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { SnippetsDialog } from "./snippets/SnippetsDialog";
+import { useI18n } from "./i18n";
 
 type Event = WorkbenchEvent;
 export default function App() {
-  // The page's language (i18n/index.ts): every component below reads its
-  // text through useT(language), and Settings → General switches it.
-  const { language, setLanguage } = useLanguage();
+  const { t: tr } = useI18n();
+  const statusLabel = (status: string) => {
+    const key = labels[status];
+    return key ? tr(key) : status;
+  };
   const [workspaces, setWorkspaces] = useState<string[]>([]);
   const [left, setLeft] = useState(
     () =>
@@ -330,7 +332,7 @@ export default function App() {
     setSideOpen((xs) => (!!xs[id] === shown ? xs : { ...xs, [id]: shown }));
     if (shown && narrow()) setLeft(false);
   };
-  const hideOutputs = () => mayLeave() && setPanel(false);
+  const hideOutputs = () => mayLeave(undefined, tr) && setPanel(false);
   const showOutputs = () => {
     setPanel(true);
     if (selected.current) setSide(selected.current, false);
@@ -702,7 +704,7 @@ export default function App() {
         if (live.length) {
           if (
             !window.confirm(
-              "This will close the active side chat and release its resources. Its transcript will remain read-only. Continue?",
+              tr("app.confirm.closeSideChat"),
             )
           )
             return;
@@ -717,7 +719,7 @@ export default function App() {
               );
               if (["closed", "interrupted"].includes(sc.status)) break;
               if (sc.status === "cleanup_failed" || Date.now() > deadline)
-                throw Error(sc.error || "Side chat cleanup did not finish");
+                throw Error(sc.error || tr("app.error.sideChatCleanup"));
               await new Promise((resolve) => setTimeout(resolve, 200));
             }
           }
@@ -739,7 +741,7 @@ export default function App() {
   };
   const selectSession = (id: string) => {
     // A file being edited in the preview panel goes with the session.
-    if (id !== selected.current && !mayLeave()) return;
+    if (id !== selected.current && !mayLeave(undefined, tr)) return;
     routeSeq.current++;
     // Pushed only for a change of screen: a flag left set would make the
     // next change nobody asked for an entry of its own.
@@ -799,7 +801,9 @@ export default function App() {
   );
   const sessionTitle = (id: string) => {
     const s = sessions.find((x) => x.id === id);
-    return s ? displayTitle(s, sidebarPrefs.prefs) : "a session that is gone";
+    return s
+      ? displayTitle(s, sidebarPrefs.prefs)
+      : tr("app.session.gone");
   };
   const scheduleFor = (s: Session) => setRoutineDraft(newDraft(s.id, s.cwd));
   const assistantList = useAssistants(paired);
@@ -816,8 +820,8 @@ export default function App() {
           id: a.dir,
           detail:
             a.sessions === "continuous"
-              ? "Assistant · one ongoing conversation"
-              : "Assistant · a new session each time",
+              ? tr("app.target.assistantContinuous")
+              : tr("app.target.assistantNew"),
           aliases: [
             ...(a.dir === "main" ? ["moss"] : []),
             ...(/^[\w-]+$/.test(a.name) ? [a.name.toLowerCase()] : []),
@@ -866,13 +870,19 @@ export default function App() {
           ]
         : [],
     );
-    if (!ok.length) throw new Error("Not sent: " + failed.join("; "));
+    if (!ok.length)
+      throw new Error(tr("app.send.notSent", { list: failed.join("; ") }));
     const queued = ok.some((o) => o.queued);
     const first = ok[0].session;
+    const names = ok.map((o) => o.target.name).join(", ");
     return {
       text:
-        `${queued ? "Queued for" : "Sent to"} ${ok.map((o) => o.target.name).join(", ")}` +
-        (failed.length ? `. Not sent to ${failed.join("; ")}` : ""),
+        (queued
+          ? tr("app.send.queuedFor", { names })
+          : tr("app.send.sentTo", { names })) +
+        (failed.length
+          ? tr("app.send.notSentTo", { list: failed.join("; ") })
+          : ""),
       open: () => selectSession(first),
     };
   };
@@ -999,7 +1009,7 @@ export default function App() {
     const moved = () => {
       const r = parseRoute(location.pathname);
       // An unsaved edit in the preview panel keeps the page where it was.
-      if (location.pathname !== shownPath.current && !mayLeave()) {
+      if (location.pathname !== shownPath.current && !mayLeave(undefined, tr)) {
         history.pushState(null, "", shownPath.current);
         return;
       }
@@ -1192,7 +1202,7 @@ export default function App() {
         (base ? `&base=${encodeURIComponent(base)}` : ""),
     )
       .then((r) => {
-        if (previewTabs.state.active !== -1 && !mayLeave()) return;
+        if (previewTabs.state.active !== -1 && !mayLeave(undefined, tr)) return;
         showOutputs();
         previewTabs.show(-1);
         setPath(r.path.split("/").slice(0, -1).join("/"));
@@ -1394,7 +1404,7 @@ export default function App() {
                 path,
                 base,
               })
-            : download(active, path, base)
+            : download(active, path, base, tr)
         ).catch(catchError),
       locate: (path, base) => locateRef.current(path, base),
       view: (items, index) => items.length && setViewer({ items, index }),
@@ -1546,10 +1556,12 @@ export default function App() {
             {connectionError ? <LogoMark scale={4} /> : <LogoConnecting />}
           </div>
           <p role={connectionError ? "alert" : "status"}>
-            {connectionError || "Connecting to Workbench…"}
+            {connectionError || tr("app.connecting")}
           </p>
           {connectionError && (
-            <Button onClick={() => void bootstrap()}>Reconnect</Button>
+            <Button onClick={() => void bootstrap()}>
+              {tr("app.reconnect")}
+            </Button>
           )}
         </div>
       </main>
@@ -1561,16 +1573,14 @@ export default function App() {
           <div className="brand-mark">
             <LogoMark scale={3} />
           </div>
-          <p className="eyebrow">LOCAL AGENT CONTROL</p>
+          <p className="eyebrow">{tr("app.pair.eyebrow")}</p>
           <h1>
-            Your agents,
+            {tr("app.pair.headline1")}
             <br />
-            one workbench.
+            {tr("app.pair.headline2")}
           </h1>
           <p className="subtle">
-            Enter the pairing code shown in Settings on the computer that runs
-            the workbench (it is also in the pairing-code file in its data
-            directory).
+            {tr("app.pair.hint")}
           </p>
           <form
             onSubmit={(e) => {
@@ -1586,7 +1596,7 @@ export default function App() {
                 .catch(catchError);
             }}
           >
-            <label htmlFor="pair-code">Pairing code</label>
+            <label htmlFor="pair-code">{tr("app.pair.code")}</label>
             <Input
               id="pair-code"
               autoComplete="off"
@@ -1596,7 +1606,7 @@ export default function App() {
               required
             />
             <Button className="w-full mt-4" type="submit">
-              Connect <ChevronRight size={16} />
+              {tr("app.pair.connect")} <ChevronRight size={16} />
             </Button>
           </form>
           {error && (
@@ -1606,7 +1616,7 @@ export default function App() {
           )}
           <div className="pair-foot">
             <span className="dot" />
-            LOCAL FIRST · LINUX
+            {tr("app.pair.foot")}
           </div>
         </div>
       </main>
@@ -1643,7 +1653,7 @@ export default function App() {
             onResize={(w) => resizePanel("right", w, false)}
             onCommit={(w) => resizePanel("right", w, true)}
             {...(rightView === "side"
-              ? { label: "Resize side chat", reset: DEFAULT_SIDE }
+              ? { label: tr("app.resize.sideChat"), reset: DEFAULT_SIDE }
               : {})}
           />
         )}
@@ -1668,13 +1678,16 @@ export default function App() {
             assistantRoot={assistantList.root}
             assistantsReady={!!assistantList.loaded}
             onOpenAssistant={openAssistant}
-            connection={footerConnection({
-              here,
-              open: signin.open,
-              method: signin.method,
-              protocol: location.protocol,
-              live,
-            })}
+            connection={footerConnection(
+              {
+                here,
+                open: signin.open,
+                method: signin.method,
+                protocol: location.protocol,
+                live,
+              },
+              tr,
+            )}
             onReconnect={renewStream}
           />
         )}
@@ -1684,12 +1697,14 @@ export default function App() {
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Toggle sessions"
-              title={left ? "Hide sessions" : "Show sessions"}
+              aria-label={tr("app.sessions.toggle")}
+              title={
+                left ? tr("app.sessions.hide") : tr("app.sessions.show")
+              }
               onClick={() => {
                 // A drawer on a narrow screen: the right one makes way.
                 if (!left && narrow()) {
-                  if (panel && !mayLeave()) return;
+                if (panel && !mayLeave(undefined, tr)) return;
                   setPanel(false);
                   if (current) setSide(current.id, false);
                 }
@@ -1702,8 +1717,8 @@ export default function App() {
                   className="toggle-dot"
                   aria-label={
                     waitingElsewhere
-                      ? "A session needs you"
-                      : "Runs wait for your approval"
+                      ? tr("app.sessions.needsYou")
+                      : tr("app.sessions.runsWaiting")
                   }
                 />
               )}
@@ -1711,12 +1726,12 @@ export default function App() {
             <div className="conversation-title" title={current?.cwd}>
               <h2>
                 {notFound
-                  ? "Not found"
+                  ? tr("app.notFound")
                   : current && !composing
                     ? displayTitle(current, sidebarPrefs.prefs)
                     : composing?.assistant
                       ? composing.assistant.name
-                      : "New session"}
+                      : tr("app.newSession")}
               </h2>
               {current && !composing && (
                 <>
@@ -1731,12 +1746,17 @@ export default function App() {
                     <AgentIcon agent={current.agent} size={16} />
                   )}
                   <span className={"status-pill " + current.status}>
-                    {labels[current.status] ?? current.status}
+                    {statusLabel(current.status)}
                     {(current.background ?? 0) > 0 &&
-                      ` · ${current.background} in background`}
+                      tr("app.background", {
+                        count: current.background ?? 0,
+                      })}
                   </span>
                   {(current.related?.length ?? 0) > 0 && (
-                    <span className="header-related" title="Also worked in">
+                    <span
+                      className="header-related"
+                      title={tr("app.related.title")}
+                    >
                       {current.related!.map((r) => (
                         <span key={r} className="related-chip">
                           {r}
@@ -1761,15 +1781,18 @@ export default function App() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={`About ${topicOf.name}`}
-                title={`About ${topicOf.name}`}
+                aria-label={tr("app.about", { name: topicOf.name })}
+                title={tr("app.about", { name: topicOf.name })}
                 onClick={() => setAboutOpen(true)}
               >
                 <Info size={17} />
               </Button>
             )}
             <details className="conversation-menu">
-              <summary aria-label="More actions" title="More actions">
+              <summary
+                aria-label={tr("app.moreActions")}
+                title={tr("app.moreActions")}
+              >
                 <MoreHorizontal size={18} />
               </summary>
               <div className="conversation-menu-content">
@@ -1779,12 +1802,12 @@ export default function App() {
                   <div
                     className="menu-group"
                     role="group"
-                    aria-label="This conversation"
+                    aria-label={tr("app.thisConversation")}
                   >
                     <div className="menu-group-title">
-                      <span>This conversation</span>
+                      <span>{tr("app.thisConversation")}</span>
                       <span className="menu-status">
-                        {labels[current.status] ?? current.status}
+                        {statusLabel(current.status)}
                       </span>
                     </div>
                     {current && !current.readOnly && !current.archived && (
@@ -1799,7 +1822,7 @@ export default function App() {
                         }}
                       >
                         <AlarmClock size={14} />
-                        Schedule message…
+                        {tr("app.scheduleMessage")}
                       </Button>
                     )}
                     {ongoing && !composing && (
@@ -1812,10 +1835,10 @@ export default function App() {
                             ?.removeAttribute("open");
                           startFresh(ongoing.dir);
                         }}
-                        title="Starts a new conversation. What matters is kept in memory and open items carry over; do this when you change to an unrelated subject."
+                        title={tr("app.startFreshTitle")}
                       >
                         <MessageSquarePlus size={14} />
-                        Start fresh
+                        {tr("app.startFresh")}
                       </Button>
                     )}
                     {topicOf?.memory === "wiki" && current && !composing && (
@@ -1833,32 +1856,40 @@ export default function App() {
                             .then((o) =>
                               setMemoryNote(
                                 o.started
-                                  ? "Updating memory from this conversation…"
-                                  : "Nothing new to remember since the last update.",
+                                  ? tr("app.memoryUpdating")
+                                  : tr("app.memoryNothing"),
                               ),
                             )
                             .catch(catchError);
                         }}
                       >
                         <BookOpen size={14} />
-                        Update memory now
+                        {tr("app.updateMemory")}
                       </Button>
                     )}
                     {current && (
                       <>
                         {[
                           {
-                            label: "Resume engine",
+                            label: "app.action.resume",
                             action: "resume",
                             icon: Play,
                           },
                           {
-                            label: "Interrupt turn",
+                            label: "app.action.interrupt",
                             action: "interrupt",
                             icon: Square,
                           },
-                          { label: "Sleep", action: "sleep", icon: Moon },
-                          { label: "End session", action: "stop", icon: X },
+                          {
+                            label: "app.action.sleep",
+                            action: "sleep",
+                            icon: Moon,
+                          },
+                          {
+                            label: "app.action.end",
+                            action: "stop",
+                            icon: X,
+                          },
                         ].map(({ label, action, icon: Icon }) => (
                           <Button
                             key={action}
@@ -1885,7 +1916,7 @@ export default function App() {
                             }}
                           >
                             <Icon size={14} />
-                            {label}
+                            {tr(label)}
                           </Button>
                         ))}
                       </>
@@ -1893,9 +1924,13 @@ export default function App() {
                     <span className="menu-path">{current.cwd}</span>
                   </div>
                 )}
-                <div className="menu-group" role="group" aria-label="Workbench">
+                <div
+                  className="menu-group"
+                  role="group"
+                  aria-label={tr("app.workbench")}
+                >
                   <div className="menu-group-title">
-                    <span>Workbench</span>
+                    <span>{tr("app.workbench")}</span>
                   </div>
                   <Button
                     variant="ghost"
@@ -1908,7 +1943,7 @@ export default function App() {
                     }}
                   >
                     <AlarmClock size={14} />
-                    New routine…
+                    {tr("app.menu.newRoutine")}
                   </Button>
                   <Button
                     variant="ghost"
@@ -1921,7 +1956,7 @@ export default function App() {
                     }}
                   >
                     <ListChecks size={14} />
-                    Routines
+                    {tr("app.menu.routines")}
                   </Button>
                   <Button
                     variant="ghost"
@@ -1934,7 +1969,7 @@ export default function App() {
                     }}
                   >
                     <Settings size={14} />
-                    Settings
+                    {tr("settings.title")}
                   </Button>
                   <Appearance />
                   <NotifyToggle />
@@ -1947,8 +1982,12 @@ export default function App() {
                 const shown = rightView === "side";
                 const live = sideLive[current.id];
                 const label = live
-                  ? `Side chat (${live === "running" ? "working" : "open"})`
-                  : "Side chat";
+                  ? tr(
+                      live === "running"
+                        ? "app.sideChat.working"
+                        : "app.sideChat.open",
+                    )
+                  : tr("side.title");
                 return (
                   <Button
                     variant="ghost"
@@ -1956,7 +1995,11 @@ export default function App() {
                     className="panel-toggle"
                     aria-label={label}
                     aria-pressed={shown}
-                    title={(shown ? "Hide " : "Show ") + label}
+                    title={
+                      shown
+                        ? tr("app.sideChat.hide", { label })
+                        : tr("app.sideChat.show", { label })
+                    }
                     onClick={() => setSide(current.id, !shown)}
                   >
                     <MessagesSquare size={17} />
@@ -1976,9 +2019,13 @@ export default function App() {
               variant="ghost"
               size="icon"
               className="panel-toggle"
-              aria-label="Outputs"
+              aria-label={tr("app.outputs")}
               aria-pressed={rightView === "outputs"}
-              title={rightView === "outputs" ? "Hide Outputs" : "Show Outputs"}
+              title={
+                rightView === "outputs"
+                  ? tr("app.outputs.hide")
+                  : tr("app.outputs.show")
+              }
               onClick={() =>
                 rightView === "outputs" ? hideOutputs() : showOutputs()
               }
@@ -1996,34 +2043,41 @@ export default function App() {
               if (!w?.count) return null;
               return (
                 <div className="update-banner" role="status">
-                  {w.routines.join(", ")}: {w.count} run
-                  {w.count === 1 ? " waits" : "s wait"} for your approval.
+                  {tr(
+                    w.count === 1
+                      ? "app.waitingRuns.one"
+                      : "app.waitingRuns.many",
+                    { routines: w.routines.join(", "), count: w.count },
+                  )}
                   <Button size="sm" onClick={() => setAboutOpen(true)}>
-                    Review
+                    {tr("app.review")}
                   </Button>
                 </div>
               );
             })()}
           {paired && liveDown && (
             <div className="update-banner" role="status">
-              Live updates interrupted — reconnecting…
+              {tr("app.live.interrupted")}
               <Button size="sm" onClick={renewStream}>
-                Retry
+                {tr("app.retry")}
               </Button>
             </div>
           )}
           {outdated && (
             <div className="update-banner" role="status">
-              Workbench was updated. Reload to use the new version.
+              {tr("app.updated")}
               <Button size="sm" onClick={() => location.reload()}>
-                Reload
+                {tr("app.reload")}
               </Button>
             </div>
           )}
           {error && (
             <div className="error-banner" role="alert">
               {error}
-              <button aria-label="Dismiss error" onClick={() => setError("")}>
+              <button
+                aria-label={tr("app.dismissError")}
+                onClick={() => setError("")}
+              >
                 <X size={14} />
               </button>
             </div>
@@ -2054,17 +2108,18 @@ export default function App() {
               ) : (
                 <div className="empty-conversation">
                   <AgentIcon agent={current.agent} size={48} />
-                  <h1>Start here.</h1>
+                  <h1>{tr("app.startHere")}</h1>
                   <p>
-                    Send a task to start{" "}
-                    {current.agent === "claude"
-                      ? "Claude Code"
-                      : current.agent === "codex"
-                        ? "Codex"
-                        : "Antigravity"}
-                    .
+                    {tr("app.startTask", {
+                      agent:
+                        current.agent === "claude"
+                          ? "Claude Code"
+                          : current.agent === "codex"
+                            ? "Codex"
+                            : "Antigravity",
+                    })}
                     <br />
-                    Context and settings are managed by the local CLI.
+                    {tr("app.startTaskNote")}
                   </p>
                 </div>
               )}
@@ -2157,14 +2212,21 @@ export default function App() {
                   verb={
                     starting
                       ? current.status === "idle"
-                        ? "Sending"
-                        : `Starting ${current.agent === "codex" ? "Codex" : current.agent === "agy" ? "Antigravity" : "Claude"}`
+                        ? tr("app.status.sending")
+                        : tr("app.status.starting", {
+                            agent:
+                              current.agent === "codex"
+                                ? "Codex"
+                                : current.agent === "agy"
+                                  ? "Antigravity"
+                                  : "Claude",
+                          })
                       : activity(transcript.state, current.status)
                   }
                   onBackground={moveToBackground}
                   onRetry={
                     current.agent === "codex" && !current.readOnly
-                      ? () => void sendMessage("Continue.", "steer")
+                      ? () => void sendMessage(tr("app.continue"), "steer")
                       : undefined
                   }
                 />
@@ -2173,16 +2235,16 @@ export default function App() {
                 <div className="archived-banner" role="note">
                   <MessageSquarePlus size={14} />
                   <span>
-                    This conversation is getting long (
-                    {Math.round(topicFull * 100)}% of its context). A fresh one
-                    keeps what matters.
+                    {tr("app.longConversation", {
+                      percent: Math.round(topicFull * 100),
+                    })}
                   </span>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => startFresh(ongoing.dir)}
                   >
-                    Start fresh
+                    {tr("app.startFresh")}
                   </Button>
                 </div>
               )}
@@ -2197,7 +2259,7 @@ export default function App() {
                 <div className="archived-banner parent-banner" role="note">
                   <CornerLeftUp size={14} />
                   <span>
-                    Subagent of{" "}
+                    {tr("app.subagentOf")}{" "}
                     <strong>
                       {displayTitle(parentSession, sidebarPrefs.prefs)}
                     </strong>
@@ -2207,20 +2269,20 @@ export default function App() {
                     variant="ghost"
                     onClick={() => selectSession(parentSession.id)}
                   >
-                    Open parent
+                    {tr("app.openParent")}
                   </Button>
                 </div>
               )}
               {current.archived && (
                 <div className="archived-banner" role="status">
                   <Archive size={14} />
-                  <span>Archived in Codex. Unarchive it to continue.</span>
+                  <span>{tr("app.archivedBanner")}</span>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => archiveSession(current, false)}
                   >
-                    Unarchive
+                    {tr("app.unarchive")}
                   </Button>
                 </div>
               )}
@@ -2230,7 +2292,7 @@ export default function App() {
                 // the built-in starts only when Moss has none.
                 starters={
                   topicOf?.dir === "main"
-                    ? mainStarters(topicOf.examples)
+                    ? mainStarters(topicOf.examples, tr)
                     : topicOf?.examples?.length
                       ? topicOf.examples.map((e) => ({ label: e, text: e }))
                       : undefined
@@ -2306,16 +2368,16 @@ export default function App() {
         {panel && (
           <aside
             className={"artifacts" + (rightView === "outputs" ? "" : " hidden")}
-            aria-label="Outputs"
+            aria-label={tr("app.outputs")}
           >
             <header className="panel-header">
               <PanelRight size={15} aria-hidden />
-              <h3>Outputs</h3>
+              <h3>{tr("app.outputs")}</h3>
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="New web preview"
-                title="New web preview"
+                aria-label={tr("app.preview.new")}
+                title={tr("app.preview.new")}
                 disabled={!current}
                 onClick={() => setServiceOpen(true)}
               >
@@ -2324,8 +2386,8 @@ export default function App() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Hide Outputs"
-                title="Hide Outputs"
+                aria-label={tr("app.outputs.hide")}
+                title={tr("app.outputs.hide")}
                 onClick={hideOutputs}
               >
                 <ChevronsRight size={17} />
@@ -2358,7 +2420,9 @@ export default function App() {
                       }
                       onReveal={(e) => env.reveal(e.path)}
                       onDownload={(e) =>
-                        void download(active, e.path).catch(catchError)
+                        void download(active, e.path, undefined, tr).catch(
+                          catchError,
+                        )
                       }
                       onOpen={(e) => {
                         if (e.directory) return goTo(e.path);
@@ -2391,12 +2455,14 @@ export default function App() {
                               }
                             >
                               {p.owned ? "●" : "○"}{" "}
-                              {p.entry === "/" ? "Web service" : p.entry}
+                              {p.entry === "/"
+                                ? tr("app.webService")
+                                : p.entry}
                             </button>
                             <Button
                               variant="ghost"
                               size="icon"
-                              aria-label="Stop preview service"
+                              aria-label={tr("app.stopPreviewService")}
                               disabled={working.has("stop:" + p.id)}
                               onClick={() =>
                                 void busyWhile("stop:" + p.id, () =>
@@ -2416,9 +2482,9 @@ export default function App() {
                         ))}
                     </div>
                     <div className="artifact-foot">
-                      Images / Video / HTML / Markdown / Text / Dev servers
+                      {tr("app.artifact.types")}
                       <br />
-                      <span>Loaded on demand. Original files stay intact.</span>
+                      <span>{tr("app.artifact.note")}</span>
                     </div>
                   </>
                 }
@@ -2435,8 +2501,6 @@ export default function App() {
           onOpenAssistant={openAssistant}
           openTab={settingsTab}
           openRoutine={settingsRoutine}
-          language={language}
-          onLanguage={setLanguage}
         />
         {settingsFor &&
           (() => {
@@ -2463,10 +2527,12 @@ export default function App() {
         {aboutOpen && topicOf && current && (
           <AboutDialog open onOpenChange={(o) => !o && setAboutOpen(false)}>
             <AboutContent className="modal modal-content setup-dialog">
-              <AboutTitle className="sr-only">About {topicOf.name}</AboutTitle>
+              <AboutTitle className="sr-only">
+                {tr("app.about", { name: topicOf.name })}
+              </AboutTitle>
               <button
                 className="modal-close"
-                aria-label="Close"
+                aria-label={tr("common.close")}
                 onClick={() => setAboutOpen(false)}
               >
                 <X size={18} />
@@ -2571,20 +2637,25 @@ export default function App() {
           <Dialog open onOpenChange={(open) => !open && setSleepAsk(false)}>
             <DialogContent className="modal modal-content confirm-dialog">
               <DialogTitle asChild>
-                <h2>Stop the background work?</h2>
+                <h2>{tr("app.sleep.title")}</h2>
               </DialogTitle>
               <p>
-                {(current.background ?? 0) === 1
-                  ? "A task runs"
-                  : `${current.background} tasks run`}{" "}
-                in the background of{" "}
-                <strong>{displayTitle(current, sidebarPrefs.prefs)}</strong>.
-                Sleeping stops {(current.background ?? 0) === 1 ? "it" : "them"}
-                ; the session resumes with your next message.
+                {tr(
+                  (current.background ?? 0) === 1
+                    ? "app.sleep.oneBefore"
+                    : "app.sleep.manyBefore",
+                  { count: current.background ?? 0 },
+                )}
+                <strong>{displayTitle(current, sidebarPrefs.prefs)}</strong>
+                {tr(
+                  (current.background ?? 0) === 1
+                    ? "app.sleep.oneAfter"
+                    : "app.sleep.manyAfter",
+                )}
               </p>
               <div className="confirm-actions">
                 <Button variant="ghost" onClick={() => setSleepAsk(false)}>
-                  Keep running
+                  {tr("app.sleep.keepRunning")}
                 </Button>
                 <Button
                   className="danger-button"
@@ -2594,7 +2665,7 @@ export default function App() {
                   }}
                 >
                   <Moon size={14} />
-                  Stop and sleep
+                  {tr("app.sleep.stopAndSleep")}
                 </Button>
               </div>
             </DialogContent>
@@ -2609,17 +2680,17 @@ export default function App() {
           >
             <DialogContent className="modal modal-content confirm-dialog">
               <DialogTitle asChild>
-                <h2>Delete session?</h2>
+                <h2>{tr("app.delete.title")}</h2>
               </DialogTitle>
               <p>
                 <strong>{displayTitle(deleting, sidebarPrefs.prefs)}</strong>{" "}
                 {deleting.agent === "agy"
-                  ? "will be deleted from Antigravity. This cannot be undone."
-                  : "will be deleted from Codex, including the Codex app and CLI. This cannot be undone."}
+                  ? tr("app.delete.agy")
+                  : tr("app.delete.codex")}
               </p>
               {!deleting.archived && (
                 <p className="subtle">
-                  To keep it out of the way instead, archive it.
+                  {tr("app.delete.archiveHint")}
                 </p>
               )}
               <div className="confirm-actions">
@@ -2628,7 +2699,7 @@ export default function App() {
                   disabled={deleteBusy}
                   onClick={() => setDeleting(null)}
                 >
-                  Cancel
+                  {tr("common.cancel")}
                 </Button>
                 {!deleting.archived && (
                   <Button
@@ -2641,7 +2712,7 @@ export default function App() {
                     }}
                   >
                     <Archive size={14} />
-                    Archive
+                    {tr("folder.archive")}
                   </Button>
                 )}
                 <Button
@@ -2650,7 +2721,7 @@ export default function App() {
                   onClick={() => void deleteSession(deleting)}
                 >
                   <Trash2 size={14} />
-                  {deleteBusy ? "Deleting…" : "Delete"}
+                  {deleteBusy ? tr("folder.deleting") : tr("folder.delete")}
                 </Button>
               </div>
             </DialogContent>
@@ -2671,16 +2742,18 @@ export default function App() {
             }}
           >
             <DialogContent>
-              <DialogTitle className="sr-only">New web preview</DialogTitle>
+              <DialogTitle className="sr-only">
+                {tr("app.preview.new")}
+              </DialogTitle>
               <button
                 className="modal-close"
-                aria-label="Close dialog"
+                aria-label={tr("app.closeDialog")}
                 onClick={() => setServiceOpen(false)}
               >
                 <X size={18} />
               </button>
-              <p className="eyebrow">LIVE PREVIEW</p>
-              <h2>Connect a web preview</h2>
+              <p className="eyebrow">{tr("app.preview.eyebrow")}</p>
+              <h2>{tr("app.preview.connect")}</h2>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -2696,22 +2769,22 @@ export default function App() {
                   );
                 }}
               >
-                <label htmlFor="target">Existing server URL</label>
+                <label htmlFor="target">{tr("app.preview.serverUrl")}</label>
                 <Input
                   id="target"
                   value={target}
                   onChange={(e) => setTarget(e.target.value)}
                   placeholder="http://127.0.0.1:5173"
                 />
-                <div className="divider">Or start from Workbench</div>
-                <label htmlFor="command">Start command</label>
+                <div className="divider">{tr("app.preview.orStart")}</div>
+                <label htmlFor="command">{tr("app.preview.command")}</label>
                 <Input
                   id="command"
                   value={command}
                   onChange={(e) => setCommand(e.target.value)}
                   placeholder="npm run dev -- --host 127.0.0.1 --port 5173 --strictPort"
                 />
-                <label htmlFor="port">Server port</label>
+                <label htmlFor="port">{tr("app.preview.port")}</label>
                 <Input
                   id="port"
                   type="number"
@@ -2721,8 +2794,7 @@ export default function App() {
                   onChange={(e) => setPort(e.target.value)}
                 />
                 <p className="subtle text-xs">
-                  Commands run in this working directory. Managed servers stop
-                  with the session; existing servers are only disconnected.
+                  {tr("app.preview.note")}
                 </p>
                 <Button
                   className="w-full"
@@ -2731,12 +2803,14 @@ export default function App() {
                 >
                   {working.has("service") ? (
                     <>
-                      {command ? "Starting…" : "Connecting…"}{" "}
+                      {command
+                        ? tr("app.preview.starting")
+                        : tr("app.preview.connecting")}{" "}
                       <RefreshCw size={15} className="spin" />
                     </>
                   ) : (
                     <>
-                      Open preview <Globe size={15} />
+                      {tr("app.preview.open")} <Globe size={15} />
                     </>
                   )}
                 </Button>

@@ -21,6 +21,7 @@ import { agentLabel, type AgentLabel } from "./agentMessage";
 import { api } from "../lib/api";
 import { openSessionLater } from "../lib/assistants";
 import { PixelChase } from "../components/pixel";
+import { useI18n } from "../i18n";
 import {
   formatDuration,
   record,
@@ -146,6 +147,7 @@ export function AnsiText({ text }: { text: string }) {
 
 function Lines({ text, limit = 200 }: { text: string; limit?: number }) {
   const [all, setAll] = useState(false);
+  const { t: tr } = useI18n();
   const lines = text.replace(/\n$/, "").split("\n");
   const shown = all ? lines : lines.slice(0, limit);
   return (
@@ -155,7 +157,9 @@ function Lines({ text, limit = 200 }: { text: string; limit?: number }) {
       </pre>
       {lines.length > limit && (
         <button type="button" className="more" onClick={() => setAll(!all)}>
-          {all ? "Show less" : `Show all ${lines.length} lines`}
+          {all
+            ? tr("transcript.showLess")
+            : tr("transcript.showAllLines", { count: lines.length })}
         </button>
       )}
     </>
@@ -170,11 +174,12 @@ export function DiffView({
   limit?: number;
 }) {
   const [all, setAll] = useState(false);
-  const trimmed = useMemo(() => withContext(lines), [lines]);
+  const { t: tr } = useI18n();
+  const trimmed = useMemo(() => withContext(lines, 3, tr), [lines, tr]);
   const shown = all ? trimmed : trimmed.slice(0, limit);
   return (
     <>
-      <div className="diff" role="table" aria-label="Changes">
+      <div className="diff" role="table" aria-label={tr("transcript.changes")}>
         {shown.map((l, i) => (
           <div
             key={i}
@@ -196,7 +201,9 @@ export function DiffView({
       </div>
       {trimmed.length > limit && (
         <button type="button" className="more" onClick={() => setAll(!all)}>
-          {all ? "Show less" : `Show all ${trimmed.length} lines`}
+          {all
+            ? tr("transcript.showLess")
+            : tr("transcript.showAllLines", { count: trimmed.length })}
         </button>
       )}
     </>
@@ -238,11 +245,15 @@ function InputView({ input }: { input: unknown }) {
 }
 
 function Steps({ steps }: { steps: Step[] }) {
+  const { t: tr } = useI18n();
   return (
     <ul className="steps">
       {steps.map((s, i) => (
         <li key={i} className={"step " + s.status}>
-          <span className="step-box" aria-label={s.status}>
+          <span
+            className="step-box"
+            aria-label={tr("transcript.step." + s.status)}
+          >
             {s.status === "completed"
               ? "☒"
               : s.status === "in_progress"
@@ -257,6 +268,7 @@ function Steps({ steps }: { steps: Step[] }) {
 }
 
 function ToolDetails({ tool, diff }: { tool: Tool; diff?: DiffLine[] }) {
+  const { t: tr } = useI18n();
   const input = record(tool.input);
   const command =
     typeof input.command === "string" ? unwrapShell(input.command) : undefined;
@@ -271,7 +283,7 @@ function ToolDetails({ tool, diff }: { tool: Tool; diff?: DiffLine[] }) {
       {tool.output && <Lines text={tool.output} />}
       <Mentions text={tool.output} />
       <details className="raw">
-        <summary>Native record</summary>
+        <summary>{tr("transcript.nativeRecord")}</summary>
         <pre>{JSON.stringify(tool.raw ?? tool, null, 2).slice(0, 50000)}</pre>
       </details>
     </div>
@@ -280,8 +292,9 @@ function ToolDetails({ tool, diff }: { tool: Tool; diff?: DiffLine[] }) {
 
 function ChildLine({ block }: { block: Block }) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   if (!block.tool) return null;
-  const { name, arg } = toolTitle(block.tool, env.cwd);
+  const { name, arg } = toolTitle(block.tool, env.cwd, tr);
   return (
     <div className={"child-line status-" + block.tool.status}>
       <span className="tool-dot">●</span>
@@ -322,10 +335,11 @@ export function ToolRow(props: RowProps) {
 
 function ToolRowBody({ block, kids, open, onToggle }: RowProps) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   const t = block.tool!;
-  const { name, arg } = toolTitle(t, env.cwd);
+  const { name, arg } = toolTitle(t, env.cwd, tr);
   const diff = useMemo(() => toolDiff(t), [t]);
-  const summary = toolSummary(t, diff);
+  const summary = toolSummary(t, diff, tr);
   const tools = (kids ?? []).filter((k) => k.kind === "tool");
   const shownKids = open ? tools : tools.slice(-3);
   // Lines not shown: older ones while folded, and those not kept at all.
@@ -362,10 +376,10 @@ function ToolRowBody({ block, kids, open, onToggle }: RowProps) {
             <button
               type="button"
               className="subagent-link"
-              title="Open the subagent's transcript"
+              title={tr("transcript.openSubagentTitle")}
               onClick={() => env.openSession!(child)}
             >
-              Transcript
+              {tr("transcript.transcriptLink")}
               <ArrowUpRight size={11} aria-hidden />
             </button>
           </div>
@@ -389,7 +403,7 @@ function ToolRowBody({ block, kids, open, onToggle }: RowProps) {
                   className="more"
                   onClick={() => onToggle(block.key)}
                 >
-                  … +{summary.more} lines
+                  {tr("transcript.moreLines", { count: summary.more })}
                 </button>
               ) : null}
             </div>
@@ -401,7 +415,9 @@ function ToolRowBody({ block, kids, open, onToggle }: RowProps) {
               <div className="child-more">
                 +{hidden}
                 {block.earlierMore ? "+" : ""}{" "}
-                {open ? "earlier tool uses not kept" : "more tool uses"}
+                {open
+                  ? tr("transcript.earlierToolUsesNotKept")
+                  : tr("transcript.moreToolUses")}
               </div>
             )}
             {shownKids.map((k) => (
@@ -417,6 +433,7 @@ function ToolRowBody({ block, kids, open, onToggle }: RowProps) {
 }
 
 function UserRow({ block, open, onToggle }: RowProps) {
+  const { t: tr } = useI18n();
   // Files added to it are lines that say where they are: shown as the files.
   // A routine's message is labeled with its name, not its first line.
   const routine = useMemo(() => routineLabel(block.text ?? ""), [block.text]);
@@ -441,7 +458,10 @@ function UserRow({ block, open, onToggle }: RowProps) {
       <span className="mark">›</span>
       <div className="body">
         {routine && (
-          <span className="user-routine" title="Sent by a routine">
+          <span
+            className="user-routine"
+            title={tr("transcript.sentByRoutine")}
+          >
             <AlarmClock size={12} aria-hidden />
             {routine.kind} · {routine.name}
           </span>
@@ -472,19 +492,24 @@ function UserRow({ block, open, onToggle }: RowProps) {
             ))}
           </div>
         )}
-        {block.sending && <div className="user-sending">Sending…</div>}
+        {block.sending && (
+          <div className="user-sending">{tr("transcript.sending")}</div>
+        )}
         {block.steered && (
           <div className="user-steered-line">
-            <span className="user-steered" title="Sent into the running turn">
-              Steered
+            <span
+              className="user-steered"
+              title={tr("transcript.steeredTitle")}
+            >
+              {tr("transcript.steered")}
             </span>
             {block.waiting && (
               <span className="user-waiting">
-                Claude reads it at its next step
+                {tr("transcript.steerWaiting")}
                 {block.canSendNow && (
                   <button
                     type="button"
-                    title="Take it in now, as Ctrl+X Ctrl+S in Claude Code: a running tool moves to the background, or the reply in progress stops"
+                    title={tr("transcript.sendNowTitle")}
                     onClick={() =>
                       window.dispatchEvent(
                         new CustomEvent("workbench:send-now", {
@@ -493,7 +518,7 @@ function UserRow({ block, open, onToggle }: RowProps) {
                       )
                     }
                   >
-                    Send now
+                    {tr("transcript.sendNow")}
                   </button>
                 )}
               </span>
@@ -506,7 +531,9 @@ function UserRow({ block, open, onToggle }: RowProps) {
             className="more"
             onClick={() => onToggle(block.key)}
           >
-            {open ? "Show less" : `Show ${lines.length - 12} more lines`}
+            {open
+              ? tr("transcript.showLess")
+              : tr("transcript.showMoreLines", { count: lines.length - 12 })}
           </button>
         )}
         <MediaList media={block.media} />
@@ -516,6 +543,7 @@ function UserRow({ block, open, onToggle }: RowProps) {
 }
 
 function AssistantRow({ block, ask }: RowProps) {
+  const { t: tr } = useI18n();
   if (block.questions?.length && ask)
     return (
       <div className="row assistant">
@@ -544,14 +572,12 @@ function AssistantRow({ block, ask }: RowProps) {
         {block.streaming && <span className="caret" aria-hidden />}
         {/* Codex dropped it half written: its paths may be cut too. */}
         {block.cutOff && (
-          <p className="cut-off-note">
-            Cut off: a new message came in and Codex dropped this reply.
-          </p>
+          <p className="cut-off-note">{tr("transcript.cutOff")}</p>
         )}
         {!block.streaming && !block.cutOff && <Mentions text={block.text} />}
         {!block.streaming && block.text && (
           <div className="row-actions">
-            <CopyButton text={block.text} label="Copy message" />
+            <CopyButton text={block.text} label={tr("transcript.copyMessage")} />
           </div>
         )}
       </div>
@@ -560,13 +586,16 @@ function AssistantRow({ block, ask }: RowProps) {
 }
 
 function ThinkingRow({ block, open, onToggle }: RowProps) {
+  const { t: tr } = useI18n();
   return (
     <div className={"row thinking" + (block.streaming ? " streaming" : "")}>
       <span className="mark">✻</span>
       <div className="body">
         <Fold
           open={open}
-          label={block.streaming ? "Thinking…" : "Thought"}
+          label={
+            block.streaming ? tr("transcript.thinking") : tr("transcript.thought")
+          }
           onClick={() => onToggle(block.key)}
         />
         {open && <div className="thinking-text">{block.text}</div>}
@@ -576,13 +605,14 @@ function ThinkingRow({ block, open, onToggle }: RowProps) {
 }
 
 function PlanRow({ block, planPrompt }: RowProps) {
+  const { t: tr } = useI18n();
   return (
     <div className="row plan">
       <span className="mark">●</span>
       <div className="body">
         <div className="tool-head static">
           <span className="tool-name">
-            {block.steps ? "Update Plan" : "Plan"}
+            {block.steps ? tr("transcript.updatePlan") : tr("transcript.plan")}
           </span>
         </div>
         {block.steps && block.text && (
@@ -600,6 +630,7 @@ function PlanRow({ block, planPrompt }: RowProps) {
 }
 
 function NoticeRow({ block, open, onToggle }: RowProps) {
+  const { t: tr } = useI18n();
   const lines = (block.text ?? "").split("\n");
   const long = lines.length > 6;
   if (block.detail !== undefined)
@@ -667,7 +698,9 @@ function NoticeRow({ block, open, onToggle }: RowProps) {
             className="more"
             onClick={() => onToggle(block.key)}
           >
-            {open ? "Show less" : `… +${lines.length - 6} lines`}
+            {open
+              ? tr("transcript.showLess")
+              : tr("transcript.moreLines", { count: lines.length - 6 })}
           </button>
         )}
       </div>
@@ -687,6 +720,7 @@ const Row = memo(function Row(props: RowProps) {
 });
 
 function RowBody(props: RowProps) {
+  const { t: tr } = useI18n();
   switch (props.block.kind) {
     case "user":
       return <UserRow {...props} />;
@@ -708,7 +742,11 @@ function RowBody(props: RowProps) {
     case "turn":
       return (
         <div className="turn-divider">
-          <span>Worked for {formatDuration(props.block.durationMs ?? 0)}</span>
+          <span>
+            {tr("transcript.workedFor", {
+              duration: formatDuration(props.block.durationMs ?? 0),
+            })}
+          </span>
         </div>
       );
     default:
@@ -734,6 +772,7 @@ export function Timeline({
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
 }) {
+  const { t: tr } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   // Diagrams this session's view drew; dropped with it (Timeline is keyed
   // by session).
@@ -821,8 +860,8 @@ export function Timeline({
                 onClick={onLoadEarlier}
               >
                 {loadingEarlier
-                  ? "Loading earlier messages…"
-                  : "Load earlier messages"}
+                  ? tr("transcript.loadingEarlier")
+                  : tr("transcript.loadEarlier")}
               </button>
             </div>
           )}
@@ -863,7 +902,7 @@ export function Timeline({
               if (el) el.scrollTop = el.scrollHeight;
             }}
           >
-            <ArrowDown size={13} /> New output
+            <ArrowDown size={13} /> {tr("transcript.newOutput")}
           </button>
         )}
       </div>
@@ -873,6 +912,7 @@ export function Timeline({
 
 // Who sent another agent's message, and its session (GET /api/messages).
 function AgentHead({ label }: { label: AgentLabel }) {
+  const { t: tr } = useI18n();
   const [gone, setGone] = useState("");
   const open = () =>
     api<{ from?: string; toSession?: string }>(`messages/${label.message}`)
@@ -880,27 +920,29 @@ function AgentHead({ label }: { label: AgentLabel }) {
         const id = label.kind === "from" ? v.from : v.toSession;
         if (id) openSessionLater(id);
         else
-          setGone("it came from no session (a terminal or a background run)");
+          setGone(tr("transcript.noSessionOrigin"));
       })
       .catch((e) => setGone(e instanceof Error ? e.message : String(e)));
   return (
     <span className="user-routine user-agent">
       <MessagesSquare size={12} aria-hidden />
       {label.kind === "from"
-        ? `From ${label.who}${label.now ? " · now" : ""}`
+        ? label.now
+          ? tr("transcript.fromWhoNow", { who: label.who })
+          : tr("transcript.fromWho", { who: label.who })
         : label.auto
-          ? `From ${label.who} · automatic: it did not reply`
-          : `Reply from ${label.who}`}
+          ? tr("transcript.fromWhoAuto", { who: label.who })
+          : tr("transcript.replyFromWho", { who: label.who })}
       {gone ? (
         <span className="subtle"> · {gone}</span>
       ) : (
         <button
           type="button"
           className="user-agent-open"
-          aria-label={`Open the session of ${label.who}`}
+          aria-label={tr("transcript.openSessionOf", { who: label.who })}
           onClick={() => void open()}
         >
-          Open
+          {tr("transcript.open")}
         </button>
       )}
     </span>

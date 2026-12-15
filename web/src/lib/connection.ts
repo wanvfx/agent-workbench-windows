@@ -7,6 +7,8 @@
 // (docs/architecture.md#store-and-events).
 export type Live = "connecting" | "open" | "reconnecting";
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 export type FooterConnection = {
   label: string;
   tone: "ok" | "wait";
@@ -14,40 +16,78 @@ export type FooterConnection = {
   title: string;
 };
 
-export function footerConnection(o: {
-  here: boolean;
-  // Uses the workbench without signing in (this computer, sign-in off there).
-  open: boolean;
-  method?: string;
-  protocol: string;
-  live: Live;
-}): FooterConnection {
+export function footerConnection(
+  o: {
+    here: boolean;
+    // Uses the workbench without signing in (this computer, sign-in off there).
+    open: boolean;
+    method?: string;
+    protocol: string;
+    live: Live;
+  },
+  tr?: Tr,
+): FooterConnection {
   const how = o.open
-    ? "no sign-in needed"
+    ? tr
+      ? tr("lib.connection.how.open")
+      : "no sign-in needed"
     : o.method === "password"
-      ? "signed in with a password"
+      ? tr
+        ? tr("lib.connection.how.password")
+        : "signed in with a password"
       : o.method === "pairing"
-        ? "signed in with the pairing code"
-        : "signed in";
+        ? tr
+          ? tr("lib.connection.how.pairing")
+          : "signed in with the pairing code"
+        : tr
+          ? tr("lib.connection.how.signedIn")
+          : "signed in";
   const transport =
     o.protocol === "https:"
-      ? "encrypted (HTTPS)"
+      ? tr
+        ? tr("lib.connection.transport.https")
+        : "encrypted (HTTPS)"
       : o.here
-        ? "plain HTTP within this computer"
-        : "plain HTTP across the network";
-  const title = `${o.here ? "This computer" : "Another device"}, ${how}; ${transport}`;
+        ? tr
+          ? tr("lib.connection.transport.local")
+          : "plain HTTP within this computer"
+        : tr
+          ? tr("lib.connection.transport.remote")
+          : "plain HTTP across the network";
+  const where = o.here
+    ? tr
+      ? tr("lib.connection.where.local")
+      : "This computer"
+    : tr
+      ? tr("lib.connection.where.remote")
+      : "Another device";
+  const title = tr
+    ? tr("lib.connection.title", { where, how, transport })
+    : `${where}, ${how}; ${transport}`;
   switch (o.live) {
     case "connecting":
-      return { label: "Connecting…", tone: "wait", title };
+      return {
+        label: tr ? tr("lib.connection.connecting") : "Connecting…",
+        tone: "wait",
+        title,
+      };
     case "reconnecting":
       return {
-        label: "Reconnecting…",
+        label: tr ? tr("lib.connection.reconnecting") : "Reconnecting…",
         tone: "wait",
-        title: `Live updates stopped; trying again. ${title}`,
+        title: tr
+          ? tr("lib.connection.reconnectingTitle", { title })
+          : `Live updates stopped; trying again. ${title}`,
       };
   }
   return {
-    label: o.here ? "Connected locally" : "Connected remotely",
+    label: o.here
+      ? tr
+        ? tr("lib.connection.connectedLocal")
+        : "Connected locally"
+      : tr
+        ? tr("lib.connection.connectedRemote")
+        : "Connected remotely",
     tone: "ok",
     title,
   };

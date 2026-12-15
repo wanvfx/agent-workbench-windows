@@ -8,6 +8,7 @@ import { AgentIcon } from "../components/AgentIcon";
 import { ProjectPicker } from "../newsession/ProjectPicker";
 import type { RecentProject } from "../newsession/recent";
 import { api } from "../lib/api";
+import { useI18n } from "../i18n";
 import { DAYS, routineOf, type Draft, type Routine } from "./when";
 import { setUpAssistants, type Assistant } from "../lib/assistants";
 
@@ -57,6 +58,7 @@ export function RoutineDialog({
   onClose: () => void;
   onSaved?: (r: Routine) => void;
 }) {
+  const { t: tr } = useI18n();
   const [d, setD] = useState<Draft>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -66,7 +68,7 @@ export function RoutineDialog({
   };
   const sends = d.what === "message" || d.handOff;
   const save = async () => {
-    const out = routineOf(d);
+    const out = routineOf(d, tr);
     if ("error" in out) return setError(out.error);
     setBusy(true);
     try {
@@ -85,11 +87,11 @@ export function RoutineDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="modal modal-content routine-dialog">
         <DialogTitle asChild>
-          <h2>{d.id ? "Edit routine" : "New routine"}</h2>
+          <h2>{tr(d.id ? "routines.dialog.edit" : "routines.dialog.new")}</h2>
         </DialogTitle>
         <button
           className="modal-close"
-          aria-label="Close"
+          aria-label={tr("common.close")}
           disabled={busy}
           onClick={onClose}
         >
@@ -103,13 +105,13 @@ export function RoutineDialog({
           }}
         >
           <div className="routine-row">
-            <span className="routine-label">Does</span>
+            <span className="routine-label">{tr("routines.dialog.does")}</span>
             <Choice
-              label="What it does"
+              label={tr("routines.dialog.whatItDoes")}
               value={d.what}
               options={[
-                ["message", "Send a message"],
-                ["command", "Run a command"],
+                ["message", tr("routines.dialog.sendMessage")],
+                ["command", tr("routines.dialog.runCommand")],
               ]}
               onChange={(what) => set({ what })}
             />
@@ -118,7 +120,9 @@ export function RoutineDialog({
           {d.what === "command" && (
             <>
               <label className="routine-field">
-                <span className="routine-label">Command</span>
+                <span className="routine-label">
+                  {tr("routines.dialog.command")}
+                </span>
                 <Input
                   className="routine-mono"
                   value={d.run}
@@ -127,7 +131,9 @@ export function RoutineDialog({
                 />
               </label>
               <div className="routine-field">
-                <span className="routine-label">Runs in</span>
+                <span className="routine-label">
+                  {tr("routines.dialog.runsIn")}
+                </span>
                 <ProjectPicker
                   value={d.dir}
                   recent={recent}
@@ -135,21 +141,25 @@ export function RoutineDialog({
                 />
               </div>
               <div className="routine-row">
-                <span className="routine-label">Then</span>
+                <span className="routine-label">
+                  {tr("routines.dialog.then")}
+                </span>
                 <Choice
-                  label="What happens to its output"
+                  label={tr("routines.dialog.whatHappensToOutput")}
                   value={d.handOff ? "send" : "keep"}
                   options={[
-                    ["keep", "Keep the output"],
-                    ["send", "Send it to an agent"],
+                    ["keep", tr("routines.dialog.keepOutput")],
+                    ["send", tr("routines.dialog.sendToAgent")],
                   ]}
                   onChange={(v) => set({ handOff: v === "send" })}
                 />
               </div>
               <p className="subtle routine-hint">
-                {d.handOff
-                  ? "Only when it prints something; it is added to the message below."
-                  : "See each run's output in Settings → Routines. A failed run always notifies you."}
+                {tr(
+                  d.handOff
+                    ? "routines.dialog.handOffHint"
+                    : "routines.dialog.keepHint",
+                )}
               </p>
               {!d.handOff && (
                 <label className="routine-check">
@@ -158,7 +168,7 @@ export function RoutineDialog({
                     checked={d.notifyOnOutput}
                     onChange={(e) => set({ notifyOnOutput: e.target.checked })}
                   />
-                  Notify me when it prints something
+                  {tr("routines.dialog.notifyOnOutput")}
                 </label>
               )}
             </>
@@ -167,9 +177,9 @@ export function RoutineDialog({
           {sends && (
             <>
               <div className="routine-row">
-                <span className="routine-label">To</span>
+                <span className="routine-label">{tr("routines.dialog.to")}</span>
                 <Choice
-                  label="Where the message goes"
+                  label={tr("routines.dialog.whereMessageGoes")}
                   value={d.target}
                   options={[
                     ...(d.session
@@ -179,12 +189,14 @@ export function RoutineDialog({
                         ][])
                       : []),
                     ...(assistants.length
-                      ? ([["assistant", "An assistant"]] as [
+                      ? ([
+                          ["assistant", tr("routines.dialog.anAssistant")],
+                        ] as [
                           "assistant",
                           string,
                         ][])
                       : []),
-                    ["new", "A new session each time"],
+                    ["new", tr("routines.dialog.newSessionEachTime")],
                   ]}
                   onChange={(target) =>
                     set({
@@ -199,7 +211,7 @@ export function RoutineDialog({
               </div>
               {!assistants.length && (
                 <div className="routine-row">
-                  <span className="subtle">No assistants yet.</span>
+                  <span className="subtle">{tr("assistants.none")}</span>
                   <Button
                     type="button"
                     variant="outline"
@@ -209,13 +221,15 @@ export function RoutineDialog({
                       setUpAssistants();
                     }}
                   >
-                    Set up assistants…
+                    {tr("routines.dialog.setUpAssistants")}
                   </Button>
                 </div>
               )}
               {d.target === "assistant" && (
                 <label className="routine-field">
-                  <span className="routine-label">Assistant</span>
+                  <span className="routine-label">
+                    {tr("routines.dialog.assistant")}
+                  </span>
                   <select
                     className="routine-select"
                     value={d.assistant}
@@ -225,8 +239,8 @@ export function RoutineDialog({
                       <option key={a.dir} value={a.dir}>
                         {a.name}
                         {a.sessions === "continuous"
-                          ? " (its ongoing topic)"
-                          : " (a new session each time)"}
+                          ? tr("routines.dialog.ongoingTopic")
+                          : tr("routines.dialog.newSessionSuffix")}
                       </option>
                     ))}
                   </select>
@@ -234,7 +248,9 @@ export function RoutineDialog({
               )}
               {d.target === "new" && (
                 <div className="routine-field">
-                  <span className="routine-label">In</span>
+                  <span className="routine-label">
+                    {tr("routines.dialog.in")}
+                  </span>
                   <div className="routine-inline">
                     <div className="routine-grow">
                       <ProjectPicker
@@ -244,7 +260,7 @@ export function RoutineDialog({
                       />
                     </div>
                     <Choice
-                      label="Agent"
+                      label={tr("routines.dialog.agent")}
                       value={d.agent}
                       options={[
                         ["claude", "Claude"],
@@ -258,14 +274,16 @@ export function RoutineDialog({
                 </div>
               )}
               <label className="routine-field">
-                <span className="routine-label">Message</span>
+                <span className="routine-label">
+                  {tr("routines.dialog.message")}
+                </span>
                 <Textarea
                   value={d.message}
                   rows={3}
                   placeholder={
                     d.what === "command"
-                      ? "What to do with the output"
-                      : "What the agent should do"
+                      ? tr("routines.dialog.outputPlaceholder")
+                      : tr("routines.dialog.messagePlaceholder")
                   }
                   onChange={(e) => set({ message: e.target.value })}
                 />
@@ -274,15 +292,17 @@ export function RoutineDialog({
           )}
 
           <div className="routine-row">
-            <span className="routine-label">When</span>
+            <span className="routine-label">
+              {tr("routines.dialog.when")}
+            </span>
             <Choice
-              label="When it runs"
+              label={tr("routines.dialog.whenItRuns")}
               value={d.whenKind}
               options={[
-                ["daily", "Daily"],
-                ["interval", "Every"],
-                ["once", "Once"],
-                ["cron", "Cron"],
+                ["daily", tr("routines.dialog.daily")],
+                ["interval", tr("routines.dialog.every")],
+                ["once", tr("routines.dialog.once")],
+                ["cron", tr("routines.dialog.cron")],
               ]}
               onChange={(whenKind) => set({ whenKind })}
             />
@@ -298,7 +318,7 @@ export function RoutineDialog({
               <div
                 className="routine-days"
                 role="group"
-                aria-label="Days (none: every day)"
+                aria-label={tr("routines.dialog.daysAria")}
               >
                 {DAYS.map((name, i) => (
                   <button
@@ -313,7 +333,7 @@ export function RoutineDialog({
                       })
                     }
                   >
-                    {name}
+                    {tr(name)}
                   </button>
                 ))}
               </div>
@@ -329,12 +349,12 @@ export function RoutineDialog({
                 onChange={(e) => set({ every: Number(e.target.value) })}
               />
               <Choice
-                label="Unit"
+                label={tr("routines.dialog.unit")}
                 value={d.unit}
                 options={[
-                  ["minutes", "minutes"],
-                  ["hours", "hours"],
-                  ["days", "days"],
+                  ["minutes", tr("routines.dialog.unit.minutes")],
+                  ["hours", tr("routines.dialog.unit.hours")],
+                  ["days", tr("routines.dialog.unit.days")],
                 ]}
                 onChange={(unit) => set({ unit })}
               />
@@ -344,13 +364,13 @@ export function RoutineDialog({
             <div className="routine-inline routine-indent">
               <Input
                 className="routine-mono"
-                aria-label="Cron expression"
+                aria-label={tr("routines.dialog.cronAria")}
                 placeholder="0 9 1 * *"
                 value={d.cron}
                 onChange={(e) => set({ cron: e.target.value })}
               />
               <span className="subtle">
-                minute hour day month weekday, local time; or @daily, @weekly
+                {tr("routines.dialog.cronHint")}
               </span>
             </div>
           )}
@@ -366,10 +386,10 @@ export function RoutineDialog({
           )}
 
           <label className="routine-field">
-            <span className="routine-label">Name</span>
+            <span className="routine-label">{tr("routines.dialog.name")}</span>
             <Input
               value={d.name}
-              placeholder="Optional; the message or command names it"
+              placeholder={tr("routines.dialog.namePlaceholder")}
               onChange={(e) => set({ name: e.target.value })}
             />
           </label>
@@ -381,11 +401,11 @@ export function RoutineDialog({
           )}
           <div className="confirm-actions">
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {tr("common.cancel")}
             </Button>
             <Button type="submit" disabled={busy}>
               {busy && <Loader2 size={14} className="spin" />}
-              {d.id ? "Save" : "Create routine"}
+              {tr(d.id ? "routines.dialog.save" : "routines.dialog.create")}
             </Button>
           </div>
         </form>

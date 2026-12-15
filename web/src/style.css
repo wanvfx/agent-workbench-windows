@@ -2468,6 +2468,9 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
+.language-toggle {
+  grid-template-columns: repeat(2, 1fr);
+}
 .conversation-menu-content .mode-toggle button {
   justify-content: center;
   height: 24px;

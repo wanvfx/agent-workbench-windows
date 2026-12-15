@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { checkAccess } from "../lib/api";
+import { useI18n } from "../i18n";
+import {
+  composerEnglish,
+  type ComposerTranslate,
+} from "../i18n/parts/composer";
 
 // Images and files added to a message: images pasted, dropped or picked;
 // other files dropped or picked. Each is uploaded as it is added (an image
@@ -99,12 +104,15 @@ const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
 // The image as the agents take it: as it is when it fits, else redrawn
 // within 2000 px as PNG, or JPEG when the PNG is still too large. The
 // bitmap and canvas are let go at once.
-export async function normalize(file: Blob): Promise<Blob> {
+export async function normalize(
+  file: Blob,
+  t: ComposerTranslate = composerEnglish,
+): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error("This image could not be read");
+    throw new Error(t("composer.attachments.cannotReadImage"));
   }
   const canvas = document.createElement("canvas");
   try {
@@ -124,7 +132,8 @@ export async function normalize(file: Blob): Promise<Blob> {
       ctx.fillRect(0, 0, size.width, size.height);
       out = await toBlob(canvas, "image/jpeg", 0.9);
     }
-    if (out.size > MAX_BYTES) throw new Error("This image is too large");
+    if (out.size > MAX_BYTES)
+      throw new Error(t("composer.attachments.imageTooLarge"));
     return out;
   } finally {
     bitmap.close();
@@ -151,9 +160,12 @@ export async function uploadImage(
 export async function uploadFile(
   file: File,
   signal?: AbortSignal,
+  t: ComposerTranslate = composerEnglish,
 ): Promise<{ id: string; name: string; bytes: number }> {
   if (file.size > MAX_FILE_BYTES)
-    throw new Error(`A file can be at most ${MAX_FILE_BYTES >> 20} MB`);
+    throw new Error(
+      t("composer.attachments.fileTooLarge", { mb: MAX_FILE_BYTES >> 20 }),
+    );
   const r = await fetch(
     "/api/uploads/files?name=" + encodeURIComponent(file.name || "file"),
     {
@@ -170,21 +182,26 @@ export async function uploadFile(
 
 // Uploads one added file: an image the agents can see, made fit; anything
 // else (or an image the browser cannot read, such as SVG) as a file.
-async function send(file: File, signal: AbortSignal) {
+async function send(
+  file: File,
+  signal: AbortSignal,
+  t: ComposerTranslate,
+) {
   if (file.type.startsWith("image/")) {
-    const blob = await normalize(file).catch(() => null);
+    const blob = await normalize(file, t).catch(() => null);
     if (blob) {
       const { id, url } = await uploadImage(blob, signal);
       return { kind: "image" as const, id, url, bytes: blob.size };
     }
   }
-  const { id, bytes } = await uploadFile(file, signal);
+  const { id, bytes } = await uploadFile(file, signal, t);
   return { kind: "file" as const, id, bytes };
 }
 
 // The images of the message being written. Uploads still running when the
 // composer goes away are stopped; what was uploaded can be kept as a draft.
 export function useAttachments(initial: Attachment[] = []) {
+  const { t: tr } = useI18n();
   const [items, setItems] = useState<Attachment[]>(initial);
   const [notice, setNotice] = useState("");
   const live = useRef(new Map<string, AbortController>());
@@ -213,7 +230,7 @@ export function useAttachments(initial: Attachment[] = []) {
     const key = "a" + ++seq.current;
     const control = new AbortController();
     live.current.set(key, control);
-    void send(file, control.signal)
+    void send(file, control.signal, tr)
       .then((up) => update(key, { state: "ready", ...up }))
       .catch((e: unknown) => {
         if (control.signal.aborted) return;
@@ -225,7 +242,7 @@ export function useAttachments(initial: Attachment[] = []) {
       .finally(() => live.current.delete(key));
     return {
       key,
-      name: file.name || "Image",
+      name: file.name || tr("composer.attachments.imageName"),
       kind: file.type.startsWith("image/") ? "image" : "file",
       bytes: file.size,
       state: "uploading",
@@ -235,7 +252,7 @@ export function useAttachments(initial: Attachment[] = []) {
     const room = Math.max(0, MAX_ATTACHMENTS - shown.current.length);
     setNotice(
       files.length > room
-        ? `A message can have at most ${MAX_ATTACHMENTS} images and files`
+        ? tr("composer.attachments.tooMany", { max: MAX_ATTACHMENTS })
         : "",
     );
     const added = files.slice(0, room).map(start);

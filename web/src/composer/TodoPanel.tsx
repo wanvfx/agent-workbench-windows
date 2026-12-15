@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight, ListTodo } from "lucide-react";
 import type { State } from "../transcript/reducer";
 import type { Step } from "../transcript/model";
+import { useI18n } from "../i18n";
 
 // The newest plan in the transcript (Claude TodoWrite or Codex plan updates).
 export function latestPlan(state: State): Step[] | undefined {
@@ -13,6 +14,7 @@ export function latestPlan(state: State): Step[] | undefined {
 }
 
 export function TodoPanel({ steps, busy }: { steps?: Step[]; busy: boolean }) {
+  const { t: tr } = useI18n();
   const [open, setOpen] = useState(true);
   if (!steps?.length) return null;
   const done = steps.filter((s) => s.status === "completed").length;
@@ -28,7 +30,7 @@ export function TodoPanel({ steps, busy }: { steps?: Step[]; busy: boolean }) {
       >
         <ListTodo size={13} />
         <span>
-          Todos {done}/{steps.length}
+          {tr("composer.todo.title", { done, total: steps.length })}
         </span>
         {!open && current && (
           <span className="todo-current">· {current.text}</span>

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Button } from "../components/ui/button";
 import { sizeText } from "../composer/AttachmentStrip";
+import { useI18n } from "../i18n";
 import {
   Conflict,
   asLines,
@@ -85,6 +86,7 @@ export function TextEditor({
   onSaved: (stamp: string) => void;
   onError: (e: unknown) => void;
 }) {
+  const { t: tr } = useI18n();
   const name = path.split("/").pop() || path;
   const own = useRef(Symbol("editor")).current;
   const editor = guard ?? own;
@@ -107,7 +109,7 @@ export function TextEditor({
   useEffect(() => {
     let live = true;
     setMeta(null);
-    (io ? io.load() : loadText(session, path))
+    (io ? io.load() : loadText(session, path, tr))
       .then(({ text, stamp }) => {
         if (!live) return;
         original.current = asLines(text);
@@ -184,7 +186,7 @@ export function TextEditor({
       const stamp = overwrite ? undefined : meta.stamp;
       const next = await (io
         ? io.save(text, stamp)
-        : saveText(session, path, text, stamp));
+        : saveText(session, path, text, stamp, tr));
       original.current = value;
       setMeta((m) => m && { ...m, stamp: next });
       // Typed while it saved: still unsaved.
@@ -207,7 +209,7 @@ export function TextEditor({
   };
 
   const done = () => {
-    if (dirty && !mayLeave(editor)) return;
+    if (dirty && !mayLeave(editor, tr)) return;
     onDone();
   };
 
@@ -268,7 +270,7 @@ export function TextEditor({
       <div className="preview-toolbar">
         <span title={path}>
           {dirty && (
-            <b className="text-editor-dot" title="Unsaved changes">
+            <b className="text-editor-dot" title={tr("preview.unsavedChanges")}>
               ●{" "}
             </b>
           )}
@@ -280,16 +282,16 @@ export function TextEditor({
           className="text-editor-action"
           onClick={done}
         >
-          Done
+          {tr("preview.done")}
         </Button>
         <Button
           size="sm"
           className="text-editor-action"
           disabled={(!dirty && !(io && meta?.stamp === "")) || busy}
-          title={`Save (${SAVE_KEYS})`}
+          title={tr("preview.saveWithKeys", { keys: SAVE_KEYS })}
           onClick={() => void save()}
         >
-          {busy ? "Saving…" : "Save"}
+          {busy ? tr("preview.saving") : tr("preview.save")}
         </Button>
         {controls}
       </div>
@@ -297,39 +299,38 @@ export function TextEditor({
         <div className="text-editor-bar" role="alert">
           {problem.conflict ? (
             <>
-              <span>
-                {name} changed on disk after you opened it (the agent may have
-                edited it).
-              </span>
+              <span>{tr("preview.changedOnDisk", { name })}</span>
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={() => void save(true)}
               >
-                Overwrite
+                {tr("preview.overwrite")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                title="Discards your changes"
+                title={tr("preview.discardsChanges")}
                 onClick={() => {
                   setProblem(null);
                   setReloads((n) => n + 1);
                 }}
               >
-                Load the disk version
+                {tr("preview.loadDisk")}
               </Button>
             </>
           ) : (
             <>
-              <span>Not saved: {problem.message}</span>
+              <span>
+                {tr("preview.notSaved", { message: problem.message })}
+              </span>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setProblem(null)}
               >
-                OK
+                {tr("preview.ok")}
               </Button>
             </>
           )}
@@ -339,7 +340,7 @@ export function TextEditor({
         <textarea
           ref={area}
           className={wrap ? "wrap" : undefined}
-          aria-label={`Text of ${name}`}
+          aria-label={tr("preview.textOf", { name })}
           wrap={wrap ? "soft" : "off"}
           spellCheck={false}
           autoCapitalize="off"
@@ -350,13 +351,11 @@ export function TextEditor({
           onSelect={track}
         />
       ) : (
-        <p className="preview-note">Loading…</p>
+        <p className="preview-note">{tr("preview.loading")}</p>
       )}
       <div className="text-editor-status">
-        <span>
-          Ln {pos.line}, Col {pos.col}
-        </span>
-        {saved && !dirty && <span>Saved</span>}
+        <span>{tr("preview.lineCol", { line: pos.line, col: pos.col })}</span>
+        {saved && !dirty && <span>{tr("preview.saved")}</span>}
         <span className="text-editor-meta">
           {meta
             ? `${meta.eol === "\r\n" ? "CRLF" : "LF"} · ${sizeText(stampBytes(meta.stamp))}`
@@ -368,7 +367,7 @@ export function TextEditor({
             checked={wrap}
             onChange={(e) => pickWrap(e.target.checked)}
           />
-          Wrap
+          {tr("preview.wrap")}
         </label>
       </div>
     </div>

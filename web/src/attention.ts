@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "./i18n";
+import { liveT, type Translate } from "./transcript/liveI18n";
 
 // Sessions that wait for the user (an approval, a question, a plan to decide
 // on; computed by the server, internal/workbench/attention.go): counted in
@@ -13,15 +15,28 @@ type Waiting = {
   attention?: string;
 };
 
+// Keys resolved at access time, so consumers that already render this map
+// follow the current interface language without holding stale text.
+const ATTENTION_LABEL_KEYS: Record<string, string> = {
+  approval: "attention.label.approval",
+  question: "attention.label.question",
+  plan: "attention.label.plan",
+};
 export const ATTENTION_LABEL: Record<string, string> = {
-  approval: "Needs your approval",
-  question: "Has a question for you",
-  plan: "Plan awaits your decision",
+  get approval() {
+    return liveT()(ATTENTION_LABEL_KEYS.approval);
+  },
+  get question() {
+    return liveT()(ATTENTION_LABEL_KEYS.question);
+  },
+  get plan() {
+    return liveT()(ATTENTION_LABEL_KEYS.plan);
+  },
 };
 const ATTENTION_PHRASE: Record<string, string> = {
-  approval: "needs your approval",
-  question: "has a question for you",
-  plan: "has a plan for you to decide on",
+  approval: "attention.phrase.approval",
+  question: "attention.phrase.question",
+  plan: "attention.phrase.plan",
 };
 
 export const needsYou = (s: { attention?: string }) =>
@@ -42,15 +57,24 @@ export function newlyWaiting<S extends Waiting>(
   );
 }
 
-export function notificationFor(s: Waiting): { title: string; body: string } {
+export function notificationFor(
+  s: Waiting,
+  tr: Translate = liveT(),
+): { title: string; body: string } {
   const agent =
     s.agent === "codex"
       ? "Codex"
       : s.agent === "agy"
         ? "Antigravity"
         : "Claude";
+  const phraseKey = ATTENTION_PHRASE[s.attention ?? ""];
   return {
-    title: `${agent} ${ATTENTION_PHRASE[s.attention ?? ""] ?? "needs you"}`,
+    title: tr("attention.notifyTitle", {
+      agent,
+      phrase: phraseKey
+        ? tr(phraseKey)
+        : tr("attention.phrase.default"),
+    }),
     body: s.title,
   };
 }
@@ -118,6 +142,7 @@ export function useAttention<S extends Waiting>(
   // Other things waiting for the user (runs to approve), counted in the title.
   extra = 0,
 ): S[] {
+  const { t: tr } = useI18n();
   const waiting = sessions.filter(needsYou);
   const base = useRef(document.title.replace(/^\(\d+\) /, ""));
   const known = useRef<Map<string, string> | null>(null);
@@ -134,7 +159,7 @@ export function useAttention<S extends Waiting>(
     );
     if (!fresh.length || notifyState() !== "on" || !background()) return;
     for (const s of fresh) {
-      const { title, body } = notificationFor(s);
+      const { title, body } = notificationFor(s, tr);
       try {
         const n = new Notification(title, { body, tag: "workbench:" + s.id });
         n.onclick = () => {
@@ -169,6 +194,7 @@ export function notifyRun(
     forYou?: boolean;
   },
   onOpen: (id: string) => void,
+  tr: Translate = liveT(),
 ) {
   const waiting = run.status === "waiting";
   const ended = run.status === "done" || run.status === "failed";
@@ -176,25 +202,25 @@ export function notifyRun(
   if (notifyState() !== "on" || !background()) return;
   const report = run.status === "done" && run.forYou && run.report?.trim();
   const title = waiting
-    ? `Waiting for your approval: ${run.name}`
+    ? tr("attention.run.waiting", { name: run.name })
     : run.status === "failed"
-      ? `Routine failed: ${run.name}`
+      ? tr("attention.run.failed", { name: run.name })
       : report
-        ? `Report: ${run.name}`
-        : `Routine done: ${run.name}`;
+        ? tr("attention.run.report", { name: run.name })
+        : tr("attention.run.done", { name: run.name });
   // A waiting run's output is not shown here: the user looks at it in its
   // assistant's preview first (docs/architecture.md#background-runs).
   const body = waiting
-    ? "Open its assistant to look at it and approve or dismiss it."
+    ? tr("attention.run.waitingBody")
     : run.status === "failed"
-      ? run.error || "See Settings → Routines."
+      ? run.error || tr("attention.run.seeSettings")
       : report
         ? report
         : run.session
-          ? "The agent answered."
+          ? tr("attention.run.answered")
           : run.output?.trim()
             ? run.output.trim().slice(-200)
-            : "See Settings → Routines.";
+            : tr("attention.run.seeSettings");
   try {
     const n = new Notification(title, {
       body,
@@ -224,6 +250,7 @@ export function notifyChange(
     files?: string[];
   },
   onOpen: (id: string) => void,
+  tr: Translate = liveT(),
 ) {
   if (c.kind !== "ingest") return;
   const failed = c.status === "failed";
@@ -231,7 +258,9 @@ export function notifyChange(
   if (notifyState() !== "on" || !background()) return;
   try {
     const n = new Notification(
-      failed ? "Memory update failed" : "Memory updated",
+      failed
+        ? tr("attention.memory.failed")
+        : tr("attention.memory.updated"),
       {
         body: (failed ? c.error : c.summary) || c.title,
         tag: "workbench:change:" + c.id,

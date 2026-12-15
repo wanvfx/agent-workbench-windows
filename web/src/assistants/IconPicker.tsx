@@ -10,6 +10,7 @@ import { Button } from "../components/ui/button";
 import { api } from "../lib/api";
 import { assistantsChanged, type Assistant } from "../lib/assistants";
 import { ICON_TYPES, squareIcon, uploadIcon } from "./iconUpload";
+import { useI18n } from "../i18n";
 
 // Its icon in Settings (docs/architecture.md#files-and-settings): how it looks, with its agent's badge;
 // the built-in drawings to choose from (saved with the other settings);
@@ -27,6 +28,7 @@ export function IconPicker({
   icon: string;
   onPick: (icon: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [version, setVersion] = useState(a.iconVersion ?? 0);
   const [hasFile, setHasFile] = useState(a.icon === "file");
@@ -67,21 +69,30 @@ export function IconPicker({
     icon === "file" && hasFile
       ? { src: iconURL(a.dir, version) }
       : { icon: icon === "file" ? DEFAULT_ICON : icon };
+  const iconLabel = (i: { name: string; label: string }) => {
+    const key = `assistants.icon.${i.name}`;
+    const v = tr(key);
+    return v === key ? i.label : v;
+  };
   return (
     <div className="routine-row icon-row">
-      <span className="routine-label">Icon</span>
+      <span className="routine-label">{tr("assistantSettings.icon")}</span>
       <div className="icon-picker">
         <AssistantIcon {...shown} agent={agent} size={64} name={a.name} />
         <div className="icon-choices">
-          <div className="icon-grid" role="radiogroup" aria-label="Icon">
+          <div
+            className="icon-grid"
+            role="radiogroup"
+            aria-label={tr("assistantSettings.icon")}
+          >
             {ICONS.map((i) => (
               <button
                 type="button"
                 role="radio"
                 key={i.name}
                 aria-checked={icon === i.name}
-                aria-label={i.label}
-                title={i.label}
+                aria-label={iconLabel(i)}
+                title={iconLabel(i)}
                 className={icon === i.name ? "on" : ""}
                 onClick={() => onPick(i.name)}
               >
@@ -115,7 +126,7 @@ export function IconPicker({
               ) : (
                 <Upload size={14} />
               )}
-              Upload image…
+              {tr("assistantSettings.uploadImage")}
             </Button>
             {hasFile && (
               <>
@@ -127,7 +138,7 @@ export function IconPicker({
                     disabled={busy}
                     onClick={() => onPick("file")}
                   >
-                    Use the uploaded image
+                    {tr("assistantSettings.useUploaded")}
                   </Button>
                 )}
                 <Button
@@ -138,13 +149,12 @@ export function IconPicker({
                   onClick={() => void remove()}
                 >
                   <X size={14} />
-                  Remove upload
+                  {tr("assistantSettings.removeUpload")}
                 </Button>
               </>
             )}
             <span className="subtle">
-              Square, shown at {ICON_SIDE_TEXT}; a larger picture is cut to its
-              middle.
+              {tr("assistantSettings.iconHint")}
             </span>
           </div>
           {error && <p className="error-text">{error}</p>}
@@ -153,5 +163,3 @@ export function IconPicker({
     </div>
   );
 }
-
-const ICON_SIDE_TEXT = "16, 32 and 64 pixels";

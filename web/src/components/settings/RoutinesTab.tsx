@@ -17,6 +17,7 @@ import { Heartbeat } from "../../routines/Heartbeat";
 import { RoutineLine } from "../../routines/RoutineLine";
 import { Button } from "../ui/button";
 import { groupRoutines, type Assistant } from "../../lib/assistants";
+import { useI18n } from "../../i18n";
 
 // Every routine: what it does, when it runs next and its heartbeat (its
 // latest runs as bars). A routine opens to all its kept runs: the heartbeat,
@@ -40,6 +41,7 @@ export function RoutinesTab({
   // A routine to open on its runs (routines/open.ts).
   focus?: string;
 }) {
+  const { t: tr } = useI18n();
   const [list, setList] = useState<Routine[] | null>(null);
   const [error, setError] = useState("");
   const [shown, setShown] = useState<string | null>(null);
@@ -82,21 +84,33 @@ export function RoutinesTab({
   };
   const target = (r: Routine) => {
     const t = r.target;
-    if (!t) return "Keeps the output";
-    if (t.kind === "session") return "To " + sessionTitle(t.session);
+    if (!t) return tr("routinesTab.keepsOutput");
+    if (t.kind === "session")
+      return tr("routinesTab.toSession", { title: sessionTitle(t.session) });
     if (t.kind === "assistant")
       return t.background
-        ? `In the background, as ${t.assistant}`
-        : "To the assistant " + t.assistant;
-    return `New ${t.agent === "claude" ? "Claude" : t.agent === "codex" ? "Codex" : "Antigravity"} session in ${t.cwd}`;
+        ? tr("routinesTab.inBackgroundAs", { assistant: t.assistant })
+        : tr("routinesTab.toAssistant", { assistant: t.assistant });
+    return tr("routinesTab.newSessionIn", {
+      agent:
+        t.agent === "claude"
+          ? "Claude"
+          : t.agent === "codex"
+            ? "Codex"
+            : "Antigravity",
+      cwd: t.cwd,
+    });
   };
   // Who made it, when not the user in this page.
   const made = (r: Routine) => {
     const by = r.createdBy;
-    if (by === "agent:cli") return "made from a terminal";
+    if (by === "agent:cli") return tr("routinesTab.madeTerminal");
     if (by.startsWith("agent:"))
-      return `made by the agent in ${sessionTitle(by.slice(6))}`;
-    if (by.startsWith("file:")) return `from ${by.slice(5)}/assistant.toml`;
+      return tr("routinesTab.madeAgent", {
+        session: sessionTitle(by.slice(6)),
+      });
+    if (by.startsWith("file:"))
+      return tr("routinesTab.madeFile", { path: by.slice(5) });
     return "";
   };
   const expand = (id: string) => {
@@ -118,18 +132,15 @@ export function RoutinesTab({
   return (
     <>
       <section className="settings-section">
-        <h3>Routines</h3>
-        <p className="subtle">
-          Messages and commands this computer runs on a schedule, while the
-          workbench runs. A run it misses is skipped.
-        </p>
+        <h3>{tr("settings.tab.routines")}</h3>
+        <p className="subtle">{tr("routinesTab.intro")}</p>
         <Button
           variant="outline"
           size="sm"
           onClick={() => onEdit(newDraft(undefined, ""))}
         >
           <Plus size={14} />
-          New routine
+          {tr("routinesTab.newRoutine")}
         </Button>
       </section>
       {error && (
@@ -138,10 +149,7 @@ export function RoutinesTab({
         </p>
       )}
       {list && list.length === 0 && (
-        <p className="subtle">
-          None yet. Schedule a message from a session's ⋯ menu, or make one
-          here.
-        </p>
+        <p className="subtle">{tr("routinesTab.empty")}</p>
       )}
       {groupRoutines(list ?? [], assistants).map((g) => (
         <section key={g.dir} className="routine-group" aria-label={g.name}>
@@ -201,18 +209,24 @@ export function RoutinesTab({
                             onClick={() => onEdit(draftOf(r))}
                           >
                             <Pencil size={14} />
-                            Edit
+                            {tr("routinesTab.edit")}
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => {
-                              if (confirm(`Delete the routine “${r.name}”?`))
+                              if (
+                                confirm(
+                                  tr("routinesTab.deleteConfirm", {
+                                    name: r.name,
+                                  }),
+                                )
+                              )
                                 void act(`routines/${r.id}`, "DELETE");
                             }}
                           >
                             <Trash2 size={14} />
-                            Delete
+                            {tr("routinesTab.delete")}
                           </Button>
                         </div>
                       )}
@@ -253,7 +267,8 @@ function RunHistory({
   sessionTitle: (id: string) => string;
   onOpenSession?: (id: string) => void;
 }) {
-  if (!runs.length) return <p className="subtle">No runs yet.</p>;
+  const { t: tr } = useI18n();
+  if (!runs.length) return <p className="subtle">{tr("routinesTab.noRuns")}</p>;
   const oldest = runs[runs.length - 1];
   const notable = runs
     .filter((r) => ["delivered", "failed"].includes(runKind(r)))
@@ -263,7 +278,10 @@ function RunHistory({
   return (
     <div className="run-history">
       <p className="run-history-count">
-        {heartbeatSummary(runs)} · since {shortTime(oldest.started)}
+        {heartbeatSummary(runs, tr)} ·{" "}
+        {tr("routinesTab.since", {
+          time: shortTime(oldest.started, undefined, tr),
+        })}
       </p>
       <Heartbeat
         runs={runs}
@@ -271,7 +289,7 @@ function RunHistory({
         onSelect={(r) => pick(r.id)}
       />
       {notable.length ? (
-        <ul className="run-notable" aria-label="Runs worth a look">
+        <ul className="run-notable" aria-label={tr("routinesTab.worthALook")}>
           {notable.map((r) => (
             <li key={r.id}>
               <button
@@ -281,26 +299,30 @@ function RunHistory({
                 onClick={() => pick(r.id)}
               >
                 <span className={`heartbeat-dot ${runKind(r)}`} aria-hidden />
-                <span className="run-notable-time">{shortTime(r.started)}</span>
-                <span className="run-notable-text">{runResult(r)}</span>
+                <span className="run-notable-time">
+                  {shortTime(r.started, undefined, tr)}
+                </span>
+                <span className="run-notable-text">{runResult(r, tr)}</span>
               </button>
             </li>
           ))}
         </ul>
       ) : (
         <p className="subtle run-history-quiet">
-          Nothing to report: no run sent anything or failed.
+          {tr("routinesTab.nothingToReport")}
         </p>
       )}
       {run && (
-        <div className="run-detail" aria-label="Run details">
+        <div className="run-detail" aria-label={tr("routinesTab.runDetails")}>
           <p>
-            <strong>{shortTime(run.started)}</strong>
-            {runDuration(run) && ` · took ${runDuration(run)}`}
-            {run.exit !== undefined && ` · exit ${run.exit}`}
+            <strong>{shortTime(run.started, undefined, tr)}</strong>
+            {runDuration(run, tr) &&
+              ` · ${tr("routinesTab.took", { duration: runDuration(run, tr) })}`}
+            {run.exit !== undefined &&
+              ` · ${tr("routinesTab.exit", { code: run.exit })}`}
           </p>
           <p className={runKind(run) === "failed" ? "error-text" : undefined}>
-            {runResult(run)}
+            {runResult(run, tr)}
           </p>
           {run.session && onOpenSession && (
             <Button
@@ -308,7 +330,9 @@ function RunHistory({
               size="sm"
               onClick={() => onOpenSession(run.session!)}
             >
-              Open “{sessionTitle(run.session)}”
+              {tr("routinesTab.openSession", {
+                title: sessionTitle(run.session),
+              })}
             </Button>
           )}
           {run.output ? (
@@ -316,7 +340,7 @@ function RunHistory({
           ) : (
             // A command that ran; a message has no output of its own.
             run.exit !== undefined && (
-              <p className="subtle">It printed nothing.</p>
+              <p className="subtle">{tr("routinesTab.printedNothing")}</p>
             )
           )}
         </div>

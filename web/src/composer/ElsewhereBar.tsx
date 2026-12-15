@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useI18n } from "../i18n";
+import {
+  composerEnglish,
+  type ComposerTranslate,
+} from "../i18n/parts/composer";
 
 // What holds a session in another client (docs/architecture.md#forks).
 export type Holder = {
@@ -38,18 +43,22 @@ export function heldElsewhere(s: HeldSession) {
 
 // The question asked before ending it, or null when it cannot be ended
 // here (the message says why).
-export function endQuestion(h: Holder): string | null {
+export function endQuestion(
+  h: Holder,
+  t: ComposerTranslate = composerEnglish,
+): string | null {
   if (!h.canEnd) return null;
   return (
     h.message +
     (h.running && (h.kind === "process" || h.kind === "client")
-      ? "\n\nA turn is running there; ending it interrupts that turn."
+      ? "\n\n" + t("composer.elsewhere.runningNote")
       : "") +
-    "\n\nEnd it? You can then continue here."
+    "\n\n" + t("composer.elsewhere.endConfirm")
   );
 }
 
 export function ElsewhereBar({ session }: { session: HeldSession }) {
+  const { t: tr } = useI18n();
   // Kept for the session it was about: an end may take a minute, and the
   // page may show another session by then.
   const [state, setState] = useState({ id: "", note: "", busy: false });
@@ -73,14 +82,14 @@ export function ElsewhereBar({ session }: { session: HeldSession }) {
     const path = `sessions/${encodeURIComponent(id)}/`;
     try {
       const h = await api<Holder>(path + "holder");
-      const q = endQuestion(h);
+      const q = endQuestion(h, tr);
       if (q === null) return set(h.message, false);
       if (!window.confirm(q)) return set("", false);
       // Codex lets a session go a minute after its last client.
       set(
         h.kind === "client" || h.kind === "workbench"
-          ? "Ending… Codex lets the session go in about a minute."
-          : "Ending…",
+          ? tr("composer.elsewhere.endingCodex")
+          : tr("composer.elsewhere.ending"),
         true,
       );
       // Only what was shown is ended (the server checks the PID).
@@ -95,7 +104,7 @@ export function ElsewhereBar({ session }: { session: HeldSession }) {
   return (
     <div className="elsewhere-bar" role="status">
       <span className="elsewhere-text">
-        {note || "Active in another client"}
+        {note || tr("composer.elsewhere.active")}
       </span>
       {held && (
         <button
@@ -104,7 +113,9 @@ export function ElsewhereBar({ session }: { session: HeldSession }) {
           disabled={busy}
           onClick={() => void end()}
         >
-          {busy ? "Ending…" : "End there…"}
+          {busy
+            ? tr("composer.elsewhere.ending")
+            : tr("composer.elsewhere.endThere")}
         </button>
       )}
     </div>

@@ -1,5 +1,7 @@
 import { api, checkAccess } from "../lib/api";
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 // Editing a text file a preview shows (internal/workbench/textfile.go): it
 // is read with its stamp, and saved only over that same version unless the
 // page says to overwrite.
@@ -7,8 +9,8 @@ import { api, checkAccess } from "../lib/api";
 const url = (session: string, path: string) =>
   `text?session=${encodeURIComponent(session)}&path=${encodeURIComponent(path)}`;
 
-export const loadText = (session: string, path: string) =>
-  api<{ text: string; stamp: string }>(url(session, path));
+export const loadText = (session: string, path: string, tr?: Tr) =>
+  api<{ text: string; stamp: string }>(url(session, path), "GET", undefined, tr);
 
 // The file changed on disk since it was read.
 export class Conflict extends Error {
@@ -24,6 +26,7 @@ export async function saveText(
   path: string,
   text: string,
   stamp?: string,
+  tr?: Tr,
 ): Promise<string> {
   const r = await fetch(
     "/api/" +
@@ -35,7 +38,7 @@ export async function saveText(
       body: text,
     },
   );
-  checkAccess(r, "text");
+  checkAccess(r, "text", tr);
   if (r.status === 409) throw new Conflict();
   if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
   return (await r.json()).stamp;

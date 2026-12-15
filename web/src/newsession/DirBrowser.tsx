@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUp, Eye, EyeOff, Folder, GitBranch } from "lucide-react";
 import { api } from "../lib/api";
+import { useI18n } from "../i18n";
 import { tildePath } from "./recent";
 
 export type DirListing = {
@@ -24,6 +25,7 @@ export function DirBrowser({
   onPick: (path: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const [listing, setListing] = useState<DirListing | null>(null);
   const [path, setPath] = useState(start ?? "");
   const [selected, setSelected] = useState("");
@@ -63,19 +65,19 @@ export function DirBrowser({
   );
   const target = selected || listing?.path || "";
   return (
-    <div className="dir-browser" role="dialog" aria-label="Choose a folder">
+    <div className="dir-browser" role="dialog" aria-label={t("dir.choose")}>
       <div className="dir-head">
         <button
           type="button"
           className="icon-button"
-          aria-label="Parent folder"
-          title="Parent folder"
+          aria-label={t("dir.parent")}
+          title={t("dir.parent")}
           disabled={!listing?.parent}
           onClick={() => listing?.parent && setPath(listing.parent)}
         >
           <ArrowUp size={14} />
         </button>
-        <nav className="dir-crumbs" aria-label="Folder path">
+        <nav className="dir-crumbs" aria-label={t("dir.path")}>
           {crumbs.map((c, i) => (
             <span key={c.path}>
               {i > 0 && <span className="dir-sep">/</span>}
@@ -89,16 +91,14 @@ export function DirBrowser({
           type="button"
           className="icon-button"
           aria-pressed={showHidden}
-          aria-label={
-            showHidden ? "Hide hidden folders" : "Show hidden folders"
-          }
-          title={showHidden ? "Hide hidden folders" : "Show hidden folders"}
+          aria-label={showHidden ? t("dir.hideHidden") : t("dir.showHidden")}
+          title={showHidden ? t("dir.hideHidden") : t("dir.showHidden")}
           onClick={() => setShowHidden(!showHidden)}
         >
           {showHidden ? <EyeOff size={14} /> : <Eye size={14} />}
         </button>
       </div>
-      <div className="dir-list" role="listbox" aria-label="Folders">
+      <div className="dir-list" role="listbox" aria-label={t("dir.folders")}>
         {entries.map((e) => (
           <button
             type="button"
@@ -121,13 +121,13 @@ export function DirBrowser({
               <GitBranch
                 size={12}
                 className="dir-git"
-                aria-label="Git repository"
+                aria-label={t("dir.git")}
               />
             )}
           </button>
         ))}
         {listing && !entries.length && (
-          <p className="dir-empty">No folders here</p>
+          <p className="dir-empty">{t("dir.empty")}</p>
         )}
         {error && <p className="error-text dir-empty">{error}</p>}
       </div>
@@ -136,7 +136,7 @@ export function DirBrowser({
           {tildePath(target, listing?.home)}
         </span>
         <button type="button" className="text-button" onClick={onCancel}>
-          Back
+          {t("dir.back")}
         </button>
         <button
           type="button"
@@ -144,7 +144,7 @@ export function DirBrowser({
           disabled={!target}
           onClick={() => onPick(target)}
         >
-          Use this folder
+          {t("dir.use")}
         </button>
       </div>
     </div>

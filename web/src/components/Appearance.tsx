@@ -1,11 +1,12 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useTheme } from "../theme";
 import { THEMES, type Palette } from "../themes";
+import { UI_LANGUAGES, useI18n } from "../i18n";
 
 const MODES = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
+  { id: "system", label: "mode.system" },
+  { id: "light", label: "mode.light" },
+  { id: "dark", label: "mode.dark" },
 ] as const;
 
 // A small preview drawn in the theme's own colors (current mode): its
@@ -21,15 +22,16 @@ export function ThemeSwatch({ id }: { id: Palette }) {
   );
 }
 
-// Mode and theme controls for the header's ⋯ menu. Both apply at once and are
-// remembered per browser.
+// Mode, theme and interface language for the header's ⋯ menu. All apply at
+// once and are remembered per browser.
 export function Appearance() {
   const { theme, setTheme, palette, setPalette } = useTheme();
-  const current = THEMES.find((t) => t.id === palette) ?? THEMES[0];
+  const { uiLanguage, setUiLanguage, t } = useI18n();
+  const current = THEMES.find((x) => x.id === palette) ?? THEMES[0];
   return (
     <div className="appearance">
       <span className="menu-label" id="appearance-mode">
-        Mode
+        {t("appearance.mode")}
       </span>
       <div
         className="mode-toggle"
@@ -43,29 +45,48 @@ export function Appearance() {
             aria-pressed={theme === m.id}
             onClick={() => setTheme(m.id)}
           >
-            {m.label}
+            {t(m.label)}
+          </button>
+        ))}
+      </div>
+      <span className="menu-label" id="appearance-language">
+        {t("appearance.language")}
+      </span>
+      <div
+        className="mode-toggle language-toggle"
+        role="group"
+        aria-labelledby="appearance-language"
+      >
+        {UI_LANGUAGES.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={uiLanguage === v}
+            onClick={() => setUiLanguage(v)}
+          >
+            {label}
           </button>
         ))}
       </div>
       <details className="theme-picker">
         <summary>
-          <span className="menu-label">Theme</span>
+          <span className="menu-label">{t("appearance.theme")}</span>
           <ThemeSwatch id={current.id} />
           <span className="theme-current">{current.name}</span>
           <ChevronRight size={14} className="theme-chevron" />
         </summary>
-        <div className="theme-list" role="group" aria-label="Theme">
-          {THEMES.map((t) => (
+        <div className="theme-list" role="group" aria-label={t("appearance.theme")}>
+          {THEMES.map((x) => (
             <button
-              key={t.id}
+              key={x.id}
               type="button"
-              aria-pressed={palette === t.id}
-              title={t.description}
-              onClick={() => setPalette(t.id)}
+              aria-pressed={palette === x.id}
+              title={x.description}
+              onClick={() => setPalette(x.id)}
             >
-              <ThemeSwatch id={t.id} />
-              <span className="theme-name">{t.name}</span>
-              {palette === t.id && <Check size={14} />}
+              <ThemeSwatch id={x.id} />
+              <span className="theme-name">{x.name}</span>
+              {palette === x.id && <Check size={14} />}
             </button>
           ))}
         </div>

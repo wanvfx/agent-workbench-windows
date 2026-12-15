@@ -2,6 +2,7 @@ import { AgentIcon } from "./AgentIcon";
 import { MOSS_CLAUDE_16, MOSS_CLAUDE_32, MOSS_COLORS } from "./MossIcon";
 import { ICON_COLORS, ICON_DRAWINGS } from "./assistantIcons";
 import { Pixels, PixelSvg } from "./pixel";
+import { useI18n } from "../i18n";
 
 // An assistant's icon (docs/architecture.md#files-and-settings): a built-in drawing or the image in its
 // folder, square, with the agent it runs on as a badge in the bottom-right
@@ -70,7 +71,8 @@ export function AssistantIcon({
   // Off where only the drawings are compared (Settings' choice).
   badge?: boolean;
 }) {
-  const label = `${name ?? "Assistant"} · ${AGENT_NAME[agent] ?? agent}`;
+  const { t: tr } = useI18n();
+  const label = `${name ?? tr("sidebar.assistantFallback")} · ${AGENT_NAME[agent] ?? agent}`;
   const badge = size >= 48 ? "mark" : "dot";
   return (
     <span

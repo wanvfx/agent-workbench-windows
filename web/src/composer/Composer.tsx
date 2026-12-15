@@ -43,6 +43,7 @@ import { useComposerInbox } from "./inbox";
 import { QuickStart } from "../assistants/QuickStart";
 import type { Starter } from "../lib/assistants";
 import type { ViewItem } from "../transcript/media";
+import { useI18n } from "../i18n";
 
 export type SendMode = "send" | "steer" | "queue";
 // What a message carries besides its text: images (their upload, and where
@@ -135,6 +136,7 @@ export function Composer({
   ) => Promise<{ text: string; open?: () => void }>;
 }) {
   const ctl = useAgentControls({ session });
+  const { t: tr } = useI18n();
   const [prompt, setPromptState] = useState(() => drafts.get(session.id) ?? "");
   const setPrompt = (v: string) => {
     drafts.set(session.id, v);
@@ -304,15 +306,13 @@ export function Composer({
     let r: Route = { kind: "send" };
     // "%name": the message goes there instead; "%%name": here, asking it.
     const to = targets?.length
-      ? routeTargets(text, targets, fromTitle ?? session.id)
+      ? routeTargets(text, targets, fromTitle ?? session.id, tr)
       : ({ kind: "none" } as const);
     if (to.kind === "error") return setTargetError(to.message);
     if (to.kind === "direct") {
       if (!onDirect) return;
       if (images.ready.length)
-        return setTargetError(
-          "Images and files go with a message to this session: send them without %name.",
-        );
+        return setTargetError(tr("composer.target.imageWithFilesError"));
       setPrompt("");
       return onDirect(to.targets, to.text)
         .then(setSentNote)
@@ -393,7 +393,7 @@ export function Composer({
                 setSentNote(null);
               }}
             >
-              Open
+              {tr("composer.target.open")}
             </button>
           )}
         </div>
@@ -408,15 +408,17 @@ export function Composer({
             <>
               <span className="subtle">
                 {named[0].delegate
-                  ? "Ask through this session:"
-                  : "Send there, not here:"}
+                  ? tr("composer.target.askThrough")
+                  : tr("composer.target.sendThere")}
               </span>
               {named.map((m) => (
                 <span key={m.start} className="target-chip">
                   {m.target.name}
                   <button
                     type="button"
-                    aria-label={`Remove ${m.target.name}`}
+                    aria-label={tr("composer.target.remove", {
+                      name: m.target.name,
+                    })}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       // The name and one space after it.
@@ -442,10 +444,12 @@ export function Composer({
         <div
           className="goal-replace"
           role="alertdialog"
-          aria-label="Replace goal"
+          aria-label={tr("composer.goal.replaceLabel")}
         >
           <span className="goal-replace-text">
-            Replace the current goal <q>{goal.objective}</q>?
+            {tr("composer.goal.replacePrefix")}
+            <q>{goal.objective}</q>
+            {tr("composer.goal.replaceSuffix")}
           </span>
           <span className="goal-replace-actions">
             <button
@@ -458,7 +462,7 @@ export function Composer({
                 onCommand("goal", args).catch(() => setPrompt(text));
               }}
             >
-              Replace goal
+              {tr("composer.goal.replaceConfirm")}
             </button>
             <button
               type="button"
@@ -469,7 +473,7 @@ export function Composer({
                 setReplace(null);
               }}
             >
-              Keep current
+              {tr("composer.goal.keepCurrent")}
             </button>
           </span>
         </div>
@@ -496,22 +500,22 @@ export function Composer({
         <textarea
           ref={ref}
           rows={1}
-          aria-label="Task"
+          aria-label={tr("composer.taskLabel")}
           disabled={readOnly}
           placeholder={
             suggestion
               ? suggestion
               : session.source === "subagent" || session.parentId
-                ? "Subagent transcript · read only; continue in the parent session"
+                ? tr("composer.placeholder.subagent")
                 : session.recordMissing
-                  ? "This conversation's record is gone · it cannot continue"
+                  ? tr("composer.placeholder.recordMissing")
                   : session.archived
-                    ? "Archived · unarchive to continue"
+                    ? tr("composer.placeholder.archived")
                     : readOnly
-                      ? "Active in another client · read only"
+                      ? tr("composer.placeholder.readOnly")
                       : running
-                        ? "Steer this turn — Enter sends it now"
-                        : "Describe a task or continue this conversation…"
+                        ? tr("composer.placeholder.steer")
+                        : tr("composer.placeholder.default")
           }
           className={suggestion ? "suggesting" : undefined}
           aria-describedby={suggestion ? "composer-suggestion" : undefined}
@@ -597,8 +601,8 @@ export function Composer({
           <button
             type="button"
             className="suggest-take"
-            title="Use this suggestion (Tab)"
-            aria-label="Use the suggestion"
+            title={tr("composer.suggestion.useTitle")}
+            aria-label={tr("composer.suggestion.useAria")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => startWith(suggestion)}
           >
@@ -607,7 +611,7 @@ export function Composer({
         )}
         {suggestion && (
           <span id="composer-suggestion" className="sr-only">
-            Suggested next message; Tab fills it in.
+            {tr("composer.suggestion.sr")}
           </span>
         )}
         <div className="composer-bottom">
@@ -621,8 +625,8 @@ export function Composer({
                 type="button"
                 variant="outline"
                 className="composer-stop"
-                aria-label="Interrupt turn"
-                title="Interrupt (Esc)"
+                aria-label={tr("composer.interrupt.aria")}
+                title={tr("composer.interrupt.title")}
                 disabled={readOnly || session.status === "stopping"}
                 onClick={onInterrupt}
               >
@@ -635,8 +639,8 @@ export function Composer({
                 type="button"
                 variant="outline"
                 className="composer-queue"
-                aria-label="Queue message"
-                title="Queue: send when this turn ends"
+                aria-label={tr("composer.queue.aria")}
+                title={tr("composer.queue.title")}
                 disabled={
                   disabled ||
                   readOnly ||
@@ -653,12 +657,14 @@ export function Composer({
               type="submit"
               className="composer-send"
               aria-label={
-                running ? "Steer: send into this turn" : "Send message"
+                running
+                  ? tr("composer.send.steerAria")
+                  : tr("composer.send.aria")
               }
               title={
                 running
-                  ? "Steer: send into this turn now (Enter)"
-                  : "Send (Enter)"
+                  ? tr("composer.send.steerTitle")
+                  : tr("composer.send.title")
               }
               disabled={
                 disabled ||
@@ -678,10 +684,10 @@ export function Composer({
           session={session}
           hint={
             running
-              ? "↵ steer · queue button sends after this turn · esc interrupt"
+              ? tr("composer.hint.running")
               : suggestion
-                ? "tab use suggestion · ↵ send · ⇧↵ / Alt↵ new line"
-                : "↵ send · ⇧↵ / Alt↵ new line"
+                ? tr("composer.hint.suggestion")
+                : tr("composer.hint.default")
           }
         />
       </div>

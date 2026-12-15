@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 // How the sidebar folds a long list of sessions: a project's, an
 // assistant's, a session's subsessions, a project's related sessions and the
 // Other groups all show their newest LIST_SHOWN first, Show more adds
@@ -42,6 +44,7 @@ export function ShowMoreLess({
   // Searching: every item is shown, nothing to fold.
   all?: boolean;
 }) {
+  const { t: tr } = useI18n();
   if (all) return null;
   const style = { paddingLeft: 36 + (depth - 1) * 12 };
   return (
@@ -53,7 +56,9 @@ export function ShowMoreLess({
           style={style}
           onClick={() => setLimit(limit + LIST_STEP)}
         >
-          Show {Math.min(LIST_STEP, total - shown)} more
+          {tr("sidebar.showMore", {
+            n: Math.min(LIST_STEP, total - shown),
+          })}
         </button>
       )}
       {limit > LIST_SHOWN && total > LIST_SHOWN && (
@@ -63,7 +68,7 @@ export function ShowMoreLess({
           style={style}
           onClick={() => setLimit(LIST_SHOWN)}
         >
-          Show less
+          {tr("sidebar.showLess")}
         </button>
       )}
     </>

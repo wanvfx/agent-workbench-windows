@@ -3,6 +3,7 @@ import { Archive, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { api } from "../lib/api";
+import { useI18n, type StringKey } from "../i18n";
 import type { FolderOp } from "./Sidebar";
 
 export type FolderTarget = { path: string; name: string; op: FolderOp };
@@ -19,9 +20,6 @@ type Result = {
   failed: Skip[];
 };
 
-const count = (n: number, one: string) =>
-  `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
-
 // Confirms archiving or deleting every session in a project folder and its
 // folders: it shows what will happen first (a dry run), then what did.
 export function FolderDialog({
@@ -33,6 +31,7 @@ export function FolderDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t, uiLanguage } = useI18n();
   const { path, name, op } = target;
   const [plan, setPlan] = useState<Result | null>(null);
   const [done, setDone] = useState<Result | null>(null);
@@ -59,7 +58,13 @@ export function FolderDialog({
       setBusy(false);
     }
   };
-  const verb = op === "delete" ? "Delete" : "Archive";
+  // "3 Codex sessions" / "3 个 Codex 会话"
+  const count = (n: number, unit: StringKey) => {
+    const s = `${n.toLocaleString()} ${t(unit)}`;
+    return uiLanguage === "en" && n !== 1 ? s + "s" : s;
+  };
+  const del = op === "delete";
+  const verb = del ? t("folder.delete") : t("folder.archive");
   const nothing =
     plan && plan.codex === 0 && plan.claude === 0 && (plan.agy ?? 0) === 0;
   return (
@@ -71,51 +76,48 @@ export function FolderDialog({
     >
       <DialogContent className="modal modal-content confirm-dialog">
         <DialogTitle asChild>
-          <h2>
-            {verb} all sessions in {name}?
-          </h2>
+          <h2>{t(del ? "folder.titleDelete" : "folder.titleArchive", { name })}</h2>
         </DialogTitle>
         <p className="subtle" title={path}>
-          {path} and every folder under it. Related sessions started elsewhere
-          are not included.
+          {t("folder.scope", { path })}
         </p>
-        {!plan && !error && <p>Counting sessions…</p>}
+        {!plan && !error && <p>{t("folder.counting")}</p>}
         {plan && !done && (
           <>
             {nothing ? (
-              <p>There is nothing to {op} here.</p>
+              <p>{t(del ? "folder.nothingDelete" : "folder.nothingArchive")}</p>
             ) : (
               <ul className="folder-plan">
                 {plan.codex > 0 && (
                   <li>
-                    {count(plan.codex, "Codex session")}
-                    {plan.automated > 0 &&
-                      ` (${plan.automated.toLocaleString()} of them codex exec runs, listed under Other)`}{" "}
-                    will be{" "}
-                    {op === "delete"
-                      ? "deleted from Codex, including the Codex app and CLI. This cannot be undone."
-                      : "archived (Archived at the bottom of the sidebar brings them back)."}
+                    {t(del ? "folder.codexDelete" : "folder.codexArchive", {
+                      count: count(plan.codex, "unit.codex"),
+                      auto:
+                        plan.automated > 0
+                          ? t("folder.automated", {
+                              n: plan.automated.toLocaleString(),
+                            })
+                          : "",
+                    })}
                   </li>
                 )}
                 {(plan.agy ?? 0) > 0 && (
-                  <li>
-                    {count(plan.agy!, "Antigravity session")} will be deleted
-                    from Antigravity. This cannot be undone.
-                  </li>
+                  <li>{t("folder.agy", { count: count(plan.agy!, "unit.agy") })}</li>
                 )}
                 {plan.claude > 0 && (
                   <li>
-                    {count(plan.claude, "Claude session")} will be hidden from
-                    the sidebar: Claude Code cannot archive or delete them, and
-                    their records stay as they are.
+                    {t("folder.claude", {
+                      count: count(plan.claude, "unit.claude"),
+                    })}
                   </li>
                 )}
               </ul>
             )}
             {plan.skipped.length > 0 && (
               <p className="subtle">
-                {count(plan.skipped.length, "session")} at work or open in
-                another client will be skipped.
+                {t("folder.skipped", {
+                  count: count(plan.skipped.length, "unit.session"),
+                })}
               </p>
             )}
           </>
@@ -124,21 +126,32 @@ export function FolderDialog({
           <>
             <p>
               {done.codex > 0 &&
-                `${op === "delete" ? "Deleted" : "Archived"} ${count(done.codex, "Codex session")}${done.automated > 0 ? ` (${done.automated.toLocaleString()} codex exec runs)` : ""}. `}
+                t(del ? "folder.doneDeleted" : "folder.doneArchived", {
+                  count: count(done.codex, "unit.codex"),
+                  auto:
+                    done.automated > 0
+                      ? t("folder.doneAutomated", {
+                          n: done.automated.toLocaleString(),
+                        })
+                      : "",
+                })}
               {(done.agy ?? 0) > 0 &&
-                `Deleted ${count(done.agy!, "Antigravity session")}. `}
+                t("folder.doneAgy", { count: count(done.agy!, "unit.agy") })}
               {done.claude > 0 &&
-                `Hid ${count(done.claude, "session")}. `}
+                t("folder.doneHid", { count: count(done.claude, "unit.session") })}
               {done.skipped.length > 0 &&
-                `Skipped ${count(done.skipped.length, "session")} at work or in another client.`}
+                t("folder.doneSkipped", {
+                  count: count(done.skipped.length, "unit.session"),
+                })}
               {done.codex + (done.agy ?? 0) + done.claude + done.skipped.length ===
-                0 && "Nothing changed."}
+                0 && t("folder.nothingChanged")}
             </p>
             {done.failed.length > 0 && (
               <>
                 <p className="error-text">
-                  {count(done.failed.length, "session")} could not be{" "}
-                  {op === "delete" ? "deleted" : "archived"}:
+                  {t(del ? "folder.failedDelete" : "folder.failedArchive", {
+                    count: count(done.failed.length, "unit.session"),
+                  })}
                 </p>
                 <ul className="folder-plan">
                   {done.failed.slice(0, 10).map((f) => (
@@ -147,7 +160,7 @@ export function FolderDialog({
                     </li>
                   ))}
                   {done.failed.length > 10 && (
-                    <li>and {done.failed.length - 10} more</li>
+                    <li>{t("folder.more", { n: done.failed.length - 10 })}</li>
                   )}
                 </ul>
               </>
@@ -157,19 +170,21 @@ export function FolderDialog({
         {error && <p className="error-text">{error}</p>}
         <div className="confirm-actions">
           {done ? (
-            <Button onClick={onClose}>Close</Button>
+            <Button onClick={onClose}>{t("common.close")}</Button>
           ) : (
             <>
               <Button variant="ghost" disabled={busy} onClick={onClose}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
-                className={op === "delete" ? "danger-button" : undefined}
+                className={del ? "danger-button" : undefined}
                 disabled={busy || !plan || !!nothing}
                 onClick={() => void run()}
               >
-                {op === "delete" ? <Trash2 size={14} /> : <Archive size={14} />}
-                {busy ? (op === "delete" ? "Deleting…" : "Archiving…") : verb}
+                {del ? <Trash2 size={14} /> : <Archive size={14} />}
+                {busy
+                  ? t(del ? "folder.deleting" : "folder.archiving")
+                  : verb}
               </Button>
             </>
           )}

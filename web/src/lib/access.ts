@@ -3,25 +3,35 @@
 // with a username and password (HTTP Basic, the browser's own prompt).
 export type RemoteAccess = "off" | "pairing" | "password";
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 export const ACCESS_OPTIONS: {
   id: RemoteAccess;
   label: string;
   hint: string;
+  labelKey: string;
+  hintKey: string;
 }[] = [
   {
     id: "off",
     label: "Off",
     hint: "Only this computer can use the workbench.",
+    labelKey: "lib.access.option.off",
+    hintKey: "lib.access.option.offHint",
   },
   {
     id: "pairing",
     label: "Pairing code",
     hint: "Other devices enter the code shown here once; it stays valid until the workbench restarts, up to 12 hours.",
+    labelKey: "lib.access.option.pairing",
+    hintKey: "lib.access.option.pairingHint",
   },
   {
     id: "password",
     label: "Password",
     hint: "Other devices sign in with the browser's own username and password prompt, which browsers can remember.",
+    labelKey: "lib.access.option.password",
+    hintKey: "lib.access.option.passwordHint",
   },
 ];
 
@@ -44,25 +54,34 @@ export function newPassword(): string {
 // What saving does to the device showing Settings. This computer skips
 // sign-in unless "sign in on this computer too" is on; any other device (or
 // this one, then) signs in with the chosen method.
-export function accessWarning(o: {
-  thisComputer: boolean;
-  savedLocalSignin: boolean;
-  localSignin: boolean;
-  saved: RemoteAccess;
-  draft: RemoteAccess;
-  credentialsChanged: boolean;
-}): string {
+export function accessWarning(
+  o: {
+    thisComputer: boolean;
+    savedLocalSignin: boolean;
+    localSignin: boolean;
+    saved: RemoteAccess;
+    draft: RemoteAccess;
+    credentialsChanged: boolean;
+  },
+  tr?: Tr,
+): string {
   if (o.thisComputer && !o.localSignin) return "";
   if (o.draft === "off")
-    return "This device will be disconnected: only the workbench computer can turn access back on.";
+    return tr
+      ? tr("lib.access.warn.disconnected")
+      : "This device will be disconnected: only the workbench computer can turn access back on.";
   const signedInBefore = !(o.thisComputer && !o.savedLocalSignin);
   if (
     o.draft === "password" &&
     (!signedInBefore || o.saved !== "password" || o.credentialsChanged)
   )
     return o.thisComputer
-      ? "This browser will ask for the username and password."
-      : "This device will ask for the new username and password.";
+      ? tr
+        ? tr("lib.access.warn.browserAsk")
+        : "This browser will ask for the username and password."
+      : tr
+        ? tr("lib.access.warn.deviceAsk")
+        : "This device will ask for the new username and password.";
   // Pairing: the server keeps the saving browser signed in.
   return "";
 }

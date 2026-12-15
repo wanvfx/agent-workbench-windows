@@ -19,6 +19,7 @@ import { openRoutine } from "../routines/open";
 import { IconPicker } from "./IconPicker";
 import { CatalogUpdatePanel } from "./CatalogUpdatePanel";
 import { DEFAULT_ICON } from "../components/AssistantIcon";
+import { useI18n } from "../i18n";
 
 type Agent = "claude" | "codex" | "agy";
 
@@ -50,6 +51,7 @@ export function AssistantSettings({
   onClose: () => void;
   onOpenFile?: (path: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [name, setName] = useState(a.name);
   const [description, setDescription] = useState(a.description ?? "");
   const [capabilities, setCapabilities] = useState(
@@ -137,11 +139,11 @@ export function AssistantSettings({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="modal modal-content setup-dialog assistant-settings">
         <DialogTitle asChild>
-          <h2>{a.name}: settings</h2>
+          <h2>{tr("assistantSettings.title", { name: a.name })}</h2>
         </DialogTitle>
         <button
           className="modal-close"
-          aria-label="Close"
+          aria-label={tr("common.close")}
           disabled={busy}
           onClick={onClose}
         >
@@ -156,13 +158,17 @@ export function AssistantSettings({
         >
           {a.catalog && (
             <p className="subtle assistant-origin">
-              From the catalog <code>{catalogName(a.catalog.url)}</code> at{" "}
-              <code>{a.catalog.commit.slice(0, 7)}</code>; your settings are in{" "}
-              <code>settings.toml</code>.
+              {tr("assistantSettings.fromCatalog")}
+              <code>{catalogName(a.catalog.url)}</code>
+              {tr("assistantSettings.atCommit")}
+              <code>{a.catalog.commit.slice(0, 7)}</code>
+              {tr("assistantSettings.yourSettingsIn")}
+              <code>settings.toml</code>
+              {tr("assistantSettings.period")}
               {!!a.catalog.changed?.length &&
-                ` Files you changed (kept as yours): ${a.catalog.changed.join(", ")}.`}
+                ` ${tr("assistantSettings.changedFiles", { files: a.catalog.changed.join(", ") })}`}
               {!!a.catalog.missing?.length &&
-                ` Missing here: ${a.catalog.missing.join(", ")}.`}
+                ` ${tr("assistantSettings.missingFiles", { files: a.catalog.missing.join(", ") })}`}
             </p>
           )}
           <CatalogUpdatePanel assistant={a} onUpdated={onClose} />
@@ -173,7 +179,9 @@ export function AssistantSettings({
             onPick={setIcon}
           />
           <label className="routine-field">
-            <span className="routine-label">Name</span>
+            <span className="routine-label">
+              {tr("assistantSettings.name")}
+            </span>
             <Input
               value={name}
               maxLength={60}
@@ -181,7 +189,9 @@ export function AssistantSettings({
             />
           </label>
           <label className="routine-field">
-            <span className="routine-label">What it does (one line)</span>
+            <span className="routine-label">
+              {tr("assistantSettings.description")}
+            </span>
             <Input
               value={description}
               maxLength={200}
@@ -189,7 +199,9 @@ export function AssistantSettings({
             />
           </label>
           <label className="routine-field">
-            <span className="routine-label">What it can do (one per line)</span>
+            <span className="routine-label">
+              {tr("assistantSettings.capabilities")}
+            </span>
             <Textarea
               rows={4}
               value={capabilities}
@@ -198,7 +210,7 @@ export function AssistantSettings({
           </label>
           <label className="routine-field">
             <span className="routine-label">
-              Requests to try (one per line)
+              {tr("assistantSettings.examples")}
             </span>
             <Textarea
               rows={3}
@@ -208,8 +220,7 @@ export function AssistantSettings({
           </label>
           <label className="routine-field">
             <span className="routine-label">
-              What it needs (one per line: a signed-in CLI, an MCP server, a
-              token)
+              {tr("assistantSettings.requires")}
             </span>
             <Textarea
               rows={2}
@@ -218,11 +229,13 @@ export function AssistantSettings({
             />
           </label>
           <div className="routine-row">
-            <span className="routine-label">Default agent</span>
+            <span className="routine-label">
+              {tr("assistantSettings.defaultAgent")}
+            </span>
             <div
               className="agent-switch"
               role="radiogroup"
-              aria-label="Default agent"
+              aria-label={tr("assistantSettings.defaultAgent")}
             >
               {(["claude", "codex", "agy"] as Agent[]).map((v) => (
                 <button
@@ -232,7 +245,11 @@ export function AssistantSettings({
                   key={v}
                   className={agent === v ? "on" : ""}
                   disabled={installed?.[v] === false && agent !== v}
-                  title={installed?.[v] === false ? "Not installed" : undefined}
+                  title={
+                    installed?.[v] === false
+                      ? tr("assistantSettings.notInstalled")
+                      : undefined
+                  }
                   onClick={() => setAgent(v)}
                 >
                   {v === "claude"
@@ -246,13 +263,14 @@ export function AssistantSettings({
           </div>
           <div className="assistant-settings-block">
             <span className="routine-label">
-              Its{" "}
-              {agent === "claude"
-                ? "Claude"
-                : agent === "codex"
-                  ? "Codex"
-                  : "Antigravity"}{" "}
-              sessions start with
+              {tr("assistantSettings.sessionsStartWith", {
+                agent:
+                  agent === "claude"
+                    ? "Claude"
+                    : agent === "codex"
+                      ? "Codex"
+                      : "Antigravity",
+              })}
             </span>
             <NewSessionOptions
               agent={agent}
@@ -261,22 +279,25 @@ export function AssistantSettings({
               onChange={(o) => setOptions((x) => ({ ...x, [agent]: o }))}
               defaultsFrom={null}
               fallbacks={fallbacks}
-              labelPrefix="Default"
+              labelPrefix={tr("assistantSettings.defaultPrefix")}
             />
             <span className="subtle assistant-settings-hint">
-              "Default" follows Settings → Agents. A request can still choose
-              its own agent and settings for the session it starts; sessions
-              routines start and background runs use the default agent, and
-              background runs take only the model and effort.
+              {tr("assistantSettings.defaultHint")}
             </span>
           </div>
           <div className="routine-row">
-            <span className="routine-label">Topics</span>
-            <div className="agent-switch" role="radiogroup" aria-label="Topics">
+            <span className="routine-label">
+              {tr("assistantSettings.topics")}
+            </span>
+            <div
+              className="agent-switch"
+              role="radiogroup"
+              aria-label={tr("assistantSettings.topics")}
+            >
               {(
                 [
-                  ["per-task", "A session per request"],
-                  ["continuous", "One ongoing conversation"],
+                  ["per-task", "assistantSettings.perRequest"],
+                  ["continuous", "assistantSettings.continuous"],
                 ] as [Assistant["sessions"], string][]
               ).map(([v, label]) => (
                 <button
@@ -287,7 +308,7 @@ export function AssistantSettings({
                   className={sessions === v ? "on" : ""}
                   onClick={() => setSessions(v)}
                 >
-                  {label}
+                  {tr(label)}
                 </button>
               ))}
             </div>
@@ -300,13 +321,13 @@ export function AssistantSettings({
                 onChange={(e) => setEnabled(e.target.checked)}
               />
               <span>
-                Turned on (off: hidden under Show more, routines wait)
+                {tr("assistantSettings.turnedOn")}
               </span>
             </label>
           )}
           {routines.length > 0 && (
             <div className="assistant-settings-block">
-              <span className="routine-label">Routines</span>
+              <span className="routine-label">{tr("routines.title")}</span>
               <ul className="routine-lines">
                 {routines.map((r) => (
                   <li key={r.id}>
@@ -325,7 +346,9 @@ export function AssistantSettings({
           )}
           {onOpenFile && (
             <div className="assistant-settings-block">
-              <span className="routine-label">Files</span>
+              <span className="routine-label">
+                {tr("assistantSettings.files")}
+              </span>
               <div className="assistant-home-foot">
                 {["AGENTS.md", "assistant.toml", "config.toml"].map((f) => (
                   <Button
@@ -357,11 +380,11 @@ export function AssistantSettings({
               disabled={busy}
               onClick={onClose}
             >
-              Cancel
+              {tr("common.cancel")}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>
               {busy && <Loader2 size={14} className="spin" />}
-              Save
+              {tr("assistantSettings.save")}
             </Button>
           </div>
         </form>

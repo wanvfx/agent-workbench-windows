@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { formatDuration } from "../transcript/model";
 import { unwrapShell } from "../transcript/summarize";
+import type { UiLanguage } from "../i18n";
+import {
+  composerEnglish,
+  type ComposerTranslate,
+} from "../i18n/parts/composer";
 
 // What a session runs outside its turns (internal/workbench/background.go):
 // Claude's background shells, monitors and subagents, Codex's background
@@ -35,16 +40,21 @@ export const stoppable = (t: BackgroundTask) =>
   t.status === "running" && !t.noStop;
 
 export const KIND_LABEL: Record<string, string> = {
-  shell: "shell",
-  monitor: "monitor",
-  agent: "agent",
-  mcp: "MCP task",
-  workflow: "workflow",
-  terminal: "terminal",
-  process: "process",
-  task: "task",
-  schedule: "scheduled",
+  shell: "composer.bg.kind.shell",
+  monitor: "composer.bg.kind.monitor",
+  agent: "composer.bg.kind.agent",
+  mcp: "composer.bg.kind.mcp",
+  workflow: "composer.bg.kind.workflow",
+  terminal: "composer.bg.kind.terminal",
+  process: "composer.bg.kind.process",
+  task: "composer.bg.kind.task",
+  schedule: "composer.bg.kind.schedule",
 };
+
+export const kindLabel = (
+  kind: string,
+  t: ComposerTranslate = composerEnglish,
+) => (KIND_LABEL[kind] ? t(KIND_LABEL[kind]) : kind);
 
 export const running = (tasks: BackgroundTask[]) =>
   tasks.filter((t) => t.status === "running");
@@ -52,13 +62,22 @@ export const running = (tasks: BackgroundTask[]) =>
 export const scheduled = (tasks: BackgroundTask[]) =>
   tasks.filter((t) => t.status === "scheduled");
 
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const locale = (lang?: UiLanguage) =>
+  lang === "zh" ? "zh-CN" : lang === "en" ? "en" : [];
+
+const clock = (iso: string, lang?: UiLanguage) =>
+  new Date(iso).toLocaleTimeString(locale(lang), {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 // The command as typed, without the shell wrapper Codex adds.
-export const taskTitle = (t: BackgroundTask) =>
+export const taskTitle = (
+  t: BackgroundTask,
+  tr: ComposerTranslate = composerEnglish,
+) =>
   (t.kind === "terminal" ? unwrapShell(t.description) : t.description) ||
-  KIND_LABEL[t.kind] ||
+  kindLabel(t.kind, tr) ||
   t.kind;
 
 export function elapsed(t: BackgroundTask, now: number): string {
@@ -69,22 +88,29 @@ export function elapsed(t: BackgroundTask, now: number): string {
 }
 
 const ENDED: Record<string, string> = {
-  completed: "done",
-  failed: "failed",
-  stopped: "stopped",
-  ended: "ended",
+  completed: "composer.bg.ended.completed",
+  failed: "composer.bg.ended.failed",
+  stopped: "composer.bg.ended.stopped",
+  ended: "composer.bg.ended.ended",
 };
 
 // The second column of a row: progress while running, how it ended after.
-export function taskState(t: BackgroundTask): string {
+export function taskState(
+  t: BackgroundTask,
+  tr: ComposerTranslate = composerEnglish,
+  lang?: UiLanguage,
+): string {
   if (t.status === "scheduled")
-    return t.next ? `next ${clock(t.next)}` : "scheduled";
-  if (t.status !== "running") return ENDED[t.status] ?? t.status;
+    return t.next
+      ? tr("composer.bg.next", { time: clock(t.next, lang) })
+      : tr("composer.bg.scheduled");
+  if (t.status !== "running")
+    return ENDED[t.status] ? tr(ENDED[t.status]) : t.status;
   const parts: string[] = [];
   if (t.progress) parts.push(t.progress);
   if (t.cpu != null && t.cpu > 0) parts.push(`${t.cpu.toFixed(0)}% CPU`);
   if (t.rssKb) parts.push(memory(t.rssKb));
-  return parts.join(" · ") || "running";
+  return parts.join(" · ") || tr("composer.bg.running");
 }
 
 export function memory(kb: number): string {
@@ -94,28 +120,44 @@ export function memory(kb: number): string {
 }
 
 // One line for the collapsed tray: how many run, and the first of them.
-export function summary(tasks: BackgroundTask[], now: number): string {
+export function summary(
+  tasks: BackgroundTask[],
+  now: number,
+  tr: ComposerTranslate = composerEnglish,
+  lang?: UiLanguage,
+): string {
   const live = running(tasks);
   const waiting = scheduled(tasks);
   if (!live.length && waiting.length) {
     const first = waiting[0];
     const head =
       waiting.length === 1
-        ? "1 scheduled task"
-        : `${waiting.length} scheduled tasks`;
-    return `${head} · ${taskTitle(first)}${first.next ? ` · next ${clock(first.next)}` : ""}`;
+        ? tr("composer.bg.summary.scheduledOne")
+        : tr("composer.bg.summary.scheduledMany", {
+            count: waiting.length,
+          });
+    return `${head} · ${taskTitle(first, tr)}${
+      first.next
+        ? " · " + tr("composer.bg.next", { time: clock(first.next, lang) })
+        : ""
+    }`;
   }
   if (!live.length) {
     const last = tasks[tasks.length - 1];
     return last
-      ? `Background ${KIND_LABEL[last.kind] ?? last.kind} ${ENDED[last.status] ?? last.status}`
+      ? tr("composer.bg.summary.finished", {
+          kind: kindLabel(last.kind, tr),
+          state: ENDED[last.status] ? tr(ENDED[last.status]) : last.status,
+        })
       : "";
   }
   const head =
-    live.length === 1 ? "1 background task" : `${live.length} background tasks`;
+    live.length === 1
+      ? tr("composer.bg.summary.backgroundOne")
+      : tr("composer.bg.summary.backgroundMany", { count: live.length });
   const first = live[0];
   const time = elapsed(first, now);
-  return `${head} · ${taskTitle(first)}${time ? " " + time : ""}`;
+  return `${head} · ${taskTitle(first, tr)}${time ? " " + time : ""}`;
 }
 
 const same = (a: BackgroundTask[], b: BackgroundTask[]) =>

@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { formatDuration } from "../transcript/model";
 import { compact } from "./StatusLine";
+import type { UiLanguage } from "../i18n";
+import {
+  composerEnglish,
+  type ComposerTranslate,
+} from "../i18n/parts/composer";
 
 // A session's /goal, from the server's telemetry (internal/workbench/goal.go).
 export type Goal = {
@@ -19,20 +24,26 @@ export type Goal = {
 
 // The words of each CLI's own goal status.
 const LABELS: Record<string, string> = {
-  paused: "Goal paused",
-  blocked: "Goal stalled",
-  usageLimited: "Goal hit usage limits",
-  budgetLimited: "Goal reached its budget",
-  complete: "Goal achieved",
-  met: "Goal met",
-  failed: "Goal can't be met",
+  paused: "composer.goal.label.paused",
+  blocked: "composer.goal.label.blocked",
+  usageLimited: "composer.goal.label.usageLimited",
+  budgetLimited: "composer.goal.label.budgetLimited",
+  complete: "composer.goal.label.complete",
+  met: "composer.goal.label.met",
+  failed: "composer.goal.label.failed",
 };
-export const goalLabel = (agent: string, status: string) =>
+export const goalLabel = (
+  agent: string,
+  status: string,
+  t: ComposerTranslate = composerEnglish,
+) =>
   status === "active"
     ? agent === "codex"
-      ? "Pursuing goal"
-      : "Goal active"
-    : (LABELS[status] ?? `Goal ${status}`);
+      ? t("composer.goal.label.pursuing")
+      : t("composer.goal.label.active")
+    : LABELS[status]
+      ? t(LABELS[status])
+      : t("composer.goal.label.unknown", { status });
 
 export const goalDone = (status: string) =>
   status === "complete" || status === "met" || status === "failed";
@@ -47,14 +58,26 @@ export const goalTone = (status: string) =>
         : "warn";
 
 // Time, checks and tokens, as the CLIs summarize a goal.
-export function goalMeta(g: Goal): string {
+export function goalMeta(
+  g: Goal,
+  t: ComposerTranslate = composerEnglish,
+  lang?: UiLanguage,
+): string {
   const parts: string[] = [];
   if (g.checks)
-    parts.push(`${g.checks} ${g.checks === 1 ? "check" : "checks"}`);
+    parts.push(
+      g.checks === 1
+        ? t("composer.goal.meta.checksOne")
+        : t("composer.goal.meta.checksMany", { count: g.checks }),
+    );
   if (g.seconds && g.seconds >= 1) parts.push(formatDuration(g.seconds * 1000));
   if (g.tokensUsed || g.tokenBudget)
     parts.push(
-      `${compact(g.tokensUsed ?? 0)}${g.tokenBudget ? ` / ${compact(g.tokenBudget)}` : ""} tokens`,
+      t("composer.goal.meta.tokens", {
+        used: `${compact(g.tokensUsed ?? 0, lang)}${
+          g.tokenBudget ? ` / ${compact(g.tokenBudget, lang)}` : ""
+        }`,
+      }),
     );
   return parts.join(" · ");
 }

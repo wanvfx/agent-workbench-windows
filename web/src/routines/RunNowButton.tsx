@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { api } from "../lib/api";
 import { Button } from "../components/ui/button";
-import type { RoutineRun } from "./when";
+import { useI18n } from "../i18n";
+import { englishT, type RoutineRun, type Translate } from "./when";
 
 // How long the note after a click stays.
 const NOTE_MS = 4000;
@@ -11,12 +12,25 @@ export type RunNowNote = { text: string; failed: boolean };
 
 // What a click on Run now came to: the run starts in the background
 // (routine.go startRun), or is skipped while the previous one still runs.
-export function runNowNote(run: RoutineRun): RunNowNote {
+export function runNowNote(
+  run: RoutineRun,
+  t: Translate = englishT,
+): RunNowNote {
   if (run.status === "skipped")
-    return { text: `Skipped: ${run.error || "not run"}`, failed: true };
+    return {
+      text: t("routines.runNow.skipped", {
+        reason: run.error || t("routines.runNow.notRun"),
+      }),
+      failed: true,
+    };
   if (run.status === "failed")
-    return { text: `Failed: ${run.error || "see its runs"}`, failed: true };
-  return { text: "Started", failed: false };
+    return {
+      text: t("routines.runNow.failed", {
+        reason: run.error || t("routines.runNow.seeRuns"),
+      }),
+      failed: true,
+    };
+  return { text: t("routines.runNow.started"), failed: false };
 }
 
 // Run now with a light note beside it, so a click is never silent.
@@ -34,6 +48,7 @@ export function RunNowButton({
   iconSize?: number;
   onStarted?: (run: RoutineRun) => void;
 }) {
+  const { t: tr } = useI18n();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<RunNowNote | null>(null);
   const timer = useRef<number>(undefined);
@@ -47,7 +62,7 @@ export function RunNowButton({
     setBusy(true);
     try {
       const r = await api<RoutineRun>(`routines/${id}/run`, "POST");
-      show(runNowNote(r));
+      show(runNowNote(r, tr));
       onStarted?.(r);
     } catch (e) {
       show({ text: e instanceof Error ? e.message : String(e), failed: true });
@@ -70,7 +85,7 @@ export function RunNowButton({
         ) : (
           <Play size={iconSize} />
         )}
-        Run now
+        {tr("routines.runNow.label")}
       </Button>
       <span
         className={`run-now-note${note?.failed ? " failed" : ""}`}

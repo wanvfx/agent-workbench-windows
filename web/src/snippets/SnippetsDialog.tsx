@@ -5,11 +5,13 @@ import { Button } from "../components/ui/button";
 import { TextEditor, type TextIO } from "../preview/TextEditor";
 import { mayLeave } from "../preview/unsaved";
 import { readSnippetsFile, saveSnippetsFile } from "../composer/snippets";
+import { useI18n } from "../i18n";
 
 // "/snippets" (docs/architecture.md#snippets): the snippets file in the editor the preview panel
 // uses, in a dialog, since the file is in no session's folder and the
 // new-session page has no panel. Saving it is all it takes: no agent.
 export function SnippetsDialog({ onClose }: { onClose: () => void }) {
+  const { t: tr } = useI18n();
   const [path, setPath] = useState("shared/wiki/snippets.md");
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
@@ -30,7 +32,7 @@ export function SnippetsDialog({ onClose }: { onClose: () => void }) {
     },
   }).current;
   const close = () => {
-    if (mayLeave(guard)) onClose();
+    if (mayLeave(guard, tr)) onClose();
   };
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
@@ -42,22 +44,31 @@ export function SnippetsDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <DialogTitle asChild>
-          <h2>Snippets</h2>
+          <h2>{tr("snippets.title")}</h2>
         </DialogTitle>
-        <button className="modal-close" aria-label="Close" onClick={close}>
+        <button
+          className="modal-close"
+          aria-label={tr("common.close")}
+          onClick={close}
+        >
           <X size={18} />
         </button>
         <p className="subtle">
-          Each <code>## name</code> is a snippet; an optional <code>&gt; </code>{" "}
-          line under it describes it. Type <code>/s name</code> in a message to
-          use one.
-          {missing && " Saving creates the file."}
+          {tr("snippets.intro.before")}
+          <code>## name</code>
+          {tr("snippets.intro.mid")}
+          <code>&gt; </code>
+          {" "}
+          {tr("snippets.intro.after")}
+          <code>/s name</code>
+          {tr("snippets.intro.use")}
+          {missing && tr("snippets.missing")}
         </p>
         {error ? (
           <div className="snippets-error" role="alert">
             <span>{error}</span>
             <Button size="sm" variant="outline" onClick={onClose}>
-              Close
+              {tr("common.close")}
             </Button>
           </div>
         ) : (

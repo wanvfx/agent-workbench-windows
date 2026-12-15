@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { api } from "../../lib/api";
+import { useI18n } from "../../i18n";
 
 type Entry = {
   time: string;
@@ -16,6 +17,7 @@ type Entry = {
 // Collapsed at first; the record is fetched when opened and let go when
 // closed again.
 export function TerminalActivity() {
+  const { t: tr } = useI18n();
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
@@ -43,19 +45,18 @@ export function TerminalActivity() {
     >
       <summary>
         <ChevronRight size={14} aria-hidden />
-        <h3>Terminal activity</h3>
+        <h3>{tr("terminal.title")}</h3>
       </summary>
-      <p className="subtle">
-        Terminals opened and ended in the last 7 days, newest first. What they
-        showed or were sent is never kept.
-      </p>
+      <p className="subtle">{tr("terminal.intro")}</p>
       {error && (
         <p role="alert" className="error-text">
           {error}
         </p>
       )}
-      {open && !list && !error && <p className="subtle">Loading…</p>}
-      {list && !list.length && <p className="subtle">No terminals yet.</p>}
+      {open && !list && !error && (
+        <p className="subtle">{tr("terminal.loading")}</p>
+      )}
+      {list && !list.length && <p className="subtle">{tr("terminal.empty")}</p>}
       {!!list?.length && (
         <ul>
           {list.map((e, i) => (

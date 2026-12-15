@@ -41,6 +41,7 @@ import {
   snippetTrigger,
   type Snippet,
 } from "../composer/snippets";
+import { useI18n } from "../i18n";
 
 type Agent = "claude" | "codex" | "agy";
 const STORE = "workbench-new";
@@ -84,6 +85,7 @@ export function NewSession({
   // Which agents' programs are installed (an assistant's choices).
   installed?: Partial<Record<AgentId, boolean>>;
 }) {
+  const { t: tr } = useI18n();
   // The assistant's sessions that need the user, named on its card.
   const waiting = useMemo(
     () => (assistant ? waitingCard(sessions, prefs, assistant.path) : []),
@@ -117,9 +119,9 @@ export function NewSession({
     !assistant
       ? undefined
       : !agentsOf(assistant).includes(a)
-        ? `${assistant.name} is not made for it`
+        ? tr("newSession.notForAgent", { name: assistant.name })
         : installed?.[a] === false
-          ? "not installed"
+          ? tr("newSession.notInstalled")
           : undefined;
   const cwd = assistant?.path ?? chosenCwd;
   const [options, setOptions] = useState<Options>({});
@@ -267,21 +269,21 @@ export function NewSession({
             <p>
               {assistant.sessions === "continuous"
                 ? continues
-                  ? `A fresh conversation · picks up from ${continues}`
-                  : "A fresh conversation"
-                : "A new request"}
+                  ? tr("newSession.freshFrom", { title: continues })
+                  : tr("newSession.fresh")
+                : tr("newSession.newRequest")}
               {" · "}
               {agentName}
             </p>
           </>
         ) : (
           <>
-            <h1>What should we work on?</h1>
+            <h1>{tr("newSession.heading")}</h1>
             <p>
               {project?.name ??
                 (cwd
                   ? cwd.split("/").filter(Boolean).pop()
-                  : "Choose a project")}
+                  : tr("newSession.chooseProject"))}
               {" · "}
               {agentName}
             </p>
@@ -331,8 +333,8 @@ export function NewSession({
           ref={input}
           rows={2}
           autoFocus
-          aria-label="First message"
-          placeholder={`Describe a task for ${agentName}…`}
+          aria-label={tr("newSession.firstMessage")}
+          placeholder={tr("newSession.placeholder", { agent: agentName })}
           value={text}
           disabled={busy}
           onChange={(e) => {
@@ -382,7 +384,11 @@ export function NewSession({
         />
         <div className="composer-bottom">
           <AddFiles disabled={busy} onFiles={images.add} />
-          <div className="agent-switch" role="radiogroup" aria-label="Agent">
+          <div
+            className="agent-switch"
+            role="radiogroup"
+            aria-label={tr("newSession.agent")}
+          >
             {(["claude", "codex", "agy"] as Agent[]).map((a) => {
               const name =
                 a === "claude"
@@ -444,15 +450,19 @@ export function NewSession({
               type="button"
               className="new-save-default"
               disabled={busy}
-              title={`Use these settings for ${assistant?.name}'s new sessions`}
+              title={tr("newSession.saveAsDefaultTitle", {
+                name: assistant?.name ?? "",
+              })}
               onClick={() => void saveAsDefault()}
             >
-              Save as {assistant?.name}'s default
+              {tr("newSession.saveAsDefault", {
+                name: assistant?.name ?? "",
+              })}
             </button>
           )}
           {savedDefault && !changed && (
             <span className="new-hint" role="status">
-              Saved as default
+              {tr("newSession.savedDefault")}
             </span>
           )}
           <div className="composer-actions">
@@ -460,8 +470,8 @@ export function NewSession({
               size="icon"
               type="submit"
               className="composer-send"
-              aria-label="Start session"
-              title="Start (Enter)"
+              aria-label={tr("newSession.startSession")}
+              title={tr("newSession.start")}
               disabled={busy || !sendable || !cwd}
             >
               {busy ? (
@@ -489,7 +499,9 @@ export function NewSession({
           />
         )}
         <span className="new-hint">
-          {busy ? `Starting ${agentName}…` : "↵ start · ⇧↵ / Alt↵ new line"}
+          {busy
+            ? tr("newSession.starting", { agent: agentName })
+            : tr("newSession.hint")}
         </span>
       </div>
       {error && (

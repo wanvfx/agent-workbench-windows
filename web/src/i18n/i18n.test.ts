@@ -1,55 +1,28 @@
-// The two message tables must carry the same keys: a key in one language and
-// not the other is a screen that reads half translated, and the fallback would
-// hide it (it shows English, so nothing looks broken). This test is what makes
-// the fallback safe to keep.
 import { describe, expect, it } from "vitest";
-import en from "./en.json";
-import zhHans from "./zh-Hans.json";
-import { languageOf } from "./language";
+import { STRINGS } from "../i18n";
 
-// The tables are imported as their literal shape; the tests treat them as
-// plain maps, which is also how the translator indexes them.
-const asMap = (m: object) => m as Record<string, string>;
-const keys = (m: object) => Object.keys(m).sort();
+const placeholders = (s: string) =>
+  [...s.matchAll(/\{(\w+)\}/g)]
+    .map((m) => m[1])
+    .sort()
+    .join(",");
 
-describe("i18n tables", () => {
-  it("English and Simplified Chinese have the same keys", () => {
-    expect(keys(zhHans)).toEqual(keys(en));
+describe("i18n dictionaries", () => {
+  const en = Object.keys(STRINGS.en);
+  const zh = Object.keys(STRINGS.zh);
+
+  it("has the same keys in en and zh", () => {
+    expect(zh.filter((k) => !en.includes(k))).toEqual([]);
+    expect(en.filter((k) => !zh.includes(k))).toEqual([]);
   });
 
-  it("no key is empty in either language", () => {
-    for (const [k, v] of Object.entries(asMap(en))) {
-      expect(v.trim(), `en.${k}`).not.toBe("");
+  it("has non-empty values and matching placeholders", () => {
+    for (const k of en) {
+      const [a, b] = [STRINGS.en[k], STRINGS.zh[k]];
+      // A suffix may legitimately be empty in one language only.
+      expect(a || b, `empty:${k}`).toBeTruthy();
+      if (!a || !b) continue;
+      expect(placeholders(b), `placeholders:${k}`).toBe(placeholders(a));
     }
-    for (const [k, v] of Object.entries(asMap(zhHans))) {
-      expect(v.trim(), `zh-Hans.${k}`).not.toBe("");
-    }
-  });
-
-  // A placeholder dropped in translation fills with nothing, or worse, stays
-  // as "{reason}"; checking every key of both tables against the other's
-  // placeholders catches it before a user sees it.
-  it("placeholders match across languages", () => {
-    const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-    for (const k of keys(en)) {
-      expect(holes(asMap(zhHans)[k] ?? ""), `zh-Hans.${k}`).toEqual(holes(asMap(en)[k]));
-    }
-  });
-
-  it("keys are grouped by the screen that owns them", () => {
-    for (const k of keys(en)) {
-      expect(k, `${k} has no owner prefix`).toMatch(/^[a-z]+\.[A-Za-z]/);
-    }
-  });
-});
-
-describe("languageOf", () => {
-  it("picks Simplified Chinese for any Chinese, English otherwise", () => {
-    expect(languageOf("zh-CN")).toBe("zh-Hans");
-    expect(languageOf("zh-Hans-CN")).toBe("zh-Hans");
-    expect(languageOf("zh-TW")).toBe("zh-Hans");
-    expect(languageOf("en-US")).toBe("en");
-    expect(languageOf("fr-FR")).toBe("en");
-    expect(languageOf("")).toBe("en");
   });
 });

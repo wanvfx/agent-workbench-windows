@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, File, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { useI18n } from "../i18n";
 
 export type Entry = {
   name: string;
@@ -48,6 +49,7 @@ export function FileList({
   const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
   // A long press opened the menu: the click that ends it opens nothing.
   const held = useRef(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!located) return;
@@ -67,12 +69,12 @@ export function FileList({
   return (
     <>
       <div className="file-path">
-        <button aria-label="Up one folder" onClick={onUp}>
+        <button aria-label={t("files.up")} onClick={onUp}>
           ↑
         </button>
-        <span>{path || "Working directory"}</span>
+        <span>{path || t("files.workdir")}</span>
         <button
-          aria-label="Refresh files"
+          aria-label={t("files.refresh")}
           disabled={refreshing}
           onClick={onRefresh}
         >
@@ -150,8 +152,8 @@ export function FileList({
             <Folder size={28} />
             <p>
               {hasSession
-                ? "No files in this directory"
-                : "Select a session to browse outputs"}
+                ? t("files.emptyDir")
+                : t("files.noSession")}
             </p>
           </div>
         )}
@@ -200,6 +202,7 @@ export function FileMenu({
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const { t } = useI18n();
   const [pos, setPos] = useState({ top: y, left: x });
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0;
@@ -239,17 +242,17 @@ export function FileMenu({
       ref={ref}
       className="row-menu file-menu"
       role="menu"
-      aria-label={`${name} actions`}
+      aria-label={`${name} ${t("files.actions")}`}
       style={{ top: pos.top, left: pos.left, width: MENU_WIDTH }}
     >
       <button type="button" role="menuitem" onClick={onDownload}>
         <Download size={14} />
-        <span>Download</span>
+        <span>{t("files.download")}</span>
       </button>
       {!away && (
         <button type="button" role="menuitem" onClick={onReveal}>
           <FolderOpen size={14} />
-          <span>Open in system file manager</span>
+          <span>{t("files.reveal")}</span>
         </button>
       )}
     </div>,

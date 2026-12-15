@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { useI18n } from "../i18n";
 
 export function ManualCopyDialog({
   text,
@@ -9,6 +10,7 @@ export function ManualCopyDialog({
   text: string | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const field = useRef<HTMLTextAreaElement>(null);
   return (
     <Dialog open={text !== null} onOpenChange={(open) => !open && onClose()}>
@@ -19,21 +21,18 @@ export function ManualCopyDialog({
           field.current?.select();
         }}
       >
-        <DialogTitle>Copy manually</DialogTitle>
-        <p>
-          Automatic copying is unavailable. Select the text and copy it
-          manually.
-        </p>
+        <DialogTitle>{t("copy.title")}</DialogTitle>
+        <p>{t("copy.hint")}</p>
         <textarea
           ref={field}
           className="manual-copy-text"
-          aria-label="Text to copy"
+          aria-label={t("copy.field")}
           readOnly
           value={text ?? ""}
           rows={8}
         />
         <Button type="button" onClick={onClose}>
-          Close
+          {t("common.close")}
         </Button>
       </DialogContent>
     </Dialog>

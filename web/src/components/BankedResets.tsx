@@ -4,6 +4,7 @@ import { randomUUID } from "../lib/uuid";
 import { bankedResets, resetUsable, type ResetCredit } from "../lib/resets";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { useI18n } from "../i18n";
 
 type Attempt = { accountId: string; creditId?: string; idempotencyKey: string };
 export function BankedResets({
@@ -15,6 +16,7 @@ export function BankedResets({
   usage?: Record<string, any>;
   onRefresh: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [choice, setChoice] = useState<{ credit?: ResetCredit } | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -28,9 +30,7 @@ export function BankedResets({
       const pending = !!sessionStorage.getItem(storageKey);
       setUncertain(pending);
       if (pending)
-        setMessage(
-          "An earlier attempt is unresolved. Retry the same attempt to check its result.",
-        );
+        setMessage(tr("app.banked.unresolved"));
     } catch {}
   }, [storageKey]);
   const consume = async () => {
@@ -48,7 +48,7 @@ export function BankedResets({
             idempotencyKey: randomUUID(),
           };
       if (attempt.accountId !== accountId)
-        throw Error("Account changed. Refresh Usage first.");
+        throw Error(tr("app.banked.accountChanged"));
       sessionStorage.setItem(storageKey, JSON.stringify(attempt));
       const result = await api<{
         outcome: string;
@@ -59,25 +59,27 @@ export function BankedResets({
         sessionStorage.removeItem(storageKey);
         setUncertain(false);
         setChoice(null);
-        setMessage("No reset was used. " + result.message);
+        setMessage(
+          tr("app.banked.noResetUsed", { message: result.message ?? "" }),
+        );
         onRefresh();
         return;
       }
       if (result.outcome === "uncertain")
-        throw Error(result.message || "Reset result is unknown.");
+        throw Error(result.message || tr("app.banked.unknownResult"));
       const messages: Record<string, string> = {
-        reset: "Reset used successfully.",
-        alreadyRedeemed: "This reset attempt was already completed.",
-        nothingToReset: "No eligible usage window needs resetting.",
-        noCredit: "No reset credit is available.",
+        reset: "app.banked.success",
+        alreadyRedeemed: "app.banked.alreadyRedeemed",
+        nothingToReset: "app.banked.nothingToReset",
+        noCredit: "app.banked.noCredit",
       };
       if (!messages[result.outcome])
-        throw Error("Unknown result. Retry only this same attempt.");
+        throw Error(tr("app.banked.unknownOutcome"));
       sessionStorage.removeItem(storageKey);
       setUncertain(false);
       setChoice(null);
       setMessage(
-        messages[result.outcome] +
+        tr(messages[result.outcome]) +
           (result.usageError ? " " + result.usageError : ""),
       );
       window.dispatchEvent(
@@ -89,7 +91,8 @@ export function BankedResets({
       setUncertain(true);
       setMessage(
         (e instanceof Error ? e.message : String(e)) +
-          " The outcome may be unknown. Refresh to check, or retry this same attempt.",
+          " " +
+          tr("app.banked.outcomeUnknownSuffix"),
       );
     } finally {
       working.current = false;
@@ -100,42 +103,49 @@ export function BankedResets({
   if (agent === "claude")
     return (
       <section className="banked-resets">
-        <h4>Banked resets</h4>
-        <p>This CLI does not provide banked reset information.</p>
+        <h4>{tr("app.banked.title")}</h4>
+        <p>{tr("app.banked.cliNoInfo")}</p>
         <a
           href="https://claude.ai/settings/usage"
           target="_blank"
           rel="noreferrer"
         >
-          Open Claude Usage
+          {tr("app.banked.openClaudeUsage")}
         </a>
-        <small>Check the signed-in account on the official page.</small>
+        <small>{tr("app.banked.checkOfficial")}</small>
       </section>
     );
   return (
     <section className="banked-resets">
-      <h4>Banked resets</h4>
+      <h4>{tr("app.banked.title")}</h4>
       <p>
         {count == null
-          ? "Reset information unavailable"
-          : `${count} reset${count === 1 ? "" : "s"} available`}
+          ? tr("app.banked.unavailable")
+          : tr(
+              count === 1
+                ? "app.banked.availableOne"
+                : "app.banked.availableMany",
+              { count },
+            )}
       </p>
       {credits.map((c) => (
         <div className="banked-reset-row" key={c.id}>
-          <strong>{c.title || "Reset"}</strong>
+          <strong>{c.title || tr("app.banked.reset")}</strong>
           <span>{c.description || ""}</span>
           <small>
             {c.expiresAt === null
-              ? "Does not expire"
+              ? tr("app.banked.noExpire")
               : typeof c.expiresAt === "number"
-                ? `Expires ${new Date(c.expiresAt * 1000).toLocaleString()}`
-                : "Expiry unavailable"}{" "}
+                ? tr("app.banked.expires", {
+                    date: new Date(c.expiresAt * 1000).toLocaleString(),
+                  })
+                : tr("app.banked.expiryUnavailable")}{" "}
             · {c.status}
           </small>
           <small>
             {c.resetType === "codexRateLimits"
-              ? "Full reset: applicable 5h and weekly windows"
-              : "Unsupported reset type"}
+              ? tr("app.banked.fullReset")
+              : tr("app.banked.unsupported")}
           </small>
           <Button
             type="button"
@@ -144,15 +154,14 @@ export function BankedResets({
             disabled={busy || uncertain || !accountId || !resetUsable(c)}
             onClick={() => setChoice({ credit: c })}
           >
-            Use reset
+            {tr("app.banked.useReset")}
           </Button>
         </div>
       ))}
       {partial && (
         <>
           <p>
-            Only some reset details were provided. The CLI can select the next
-            available reset.
+            {tr("app.banked.partial")}
           </p>
           <Button
             type="button"
@@ -161,12 +170,12 @@ export function BankedResets({
             disabled={busy || uncertain || !accountId}
             onClick={() => setChoice({})}
           >
-            Use next reset
+            {tr("app.banked.useNext")}
           </Button>
         </>
       )}
       {count != null && count > 0 && !accountId && (
-        <p>Refresh Usage to verify the CLI account before using a reset.</p>
+        <p>{tr("app.banked.refreshUsage")}</p>
       )}
       {message && <p role="status">{message}</p>}
       {uncertain && (
@@ -177,7 +186,7 @@ export function BankedResets({
           disabled={busy}
           onClick={() => void consume()}
         >
-          Retry same attempt
+          {tr("app.banked.retrySame")}
         </Button>
       )}
       <Dialog
@@ -187,23 +196,23 @@ export function BankedResets({
         }}
       >
         <DialogContent>
-          <DialogTitle>Use banked reset?</DialogTitle>
+          <DialogTitle>{tr("app.banked.dialogTitle")}</DialogTitle>
           <p>
             {choice?.credit?.title ||
-              "The CLI will select the next available reset."}
+              tr("app.banked.cliSelects")}
           </p>
           <p>
-            This consumes one reset and restores applicable Codex 5h and weekly
-            limits. Your weekly reset schedule may change.
+            {tr("app.banked.confirmBody")}
           </p>
           {choice?.credit?.expiresAt != null && (
             <p>
-              Expires{" "}
-              {new Date(choice.credit.expiresAt * 1000).toLocaleString()}
+              {tr("app.banked.expires", {
+                date: new Date(choice.credit.expiresAt * 1000).toLocaleString(),
+              })}
             </p>
           )}
           <Button type="button" disabled={busy} onClick={() => void consume()}>
-            {busy ? "Using reset…" : "Confirm use reset"}
+            {busy ? tr("app.banked.using") : tr("app.banked.confirmUse")}
           </Button>
           <Button
             type="button"
@@ -211,7 +220,7 @@ export function BankedResets({
             disabled={busy}
             onClick={() => setChoice(null)}
           >
-            Cancel
+            {tr("common.cancel")}
           </Button>
         </DialogContent>
       </Dialog>

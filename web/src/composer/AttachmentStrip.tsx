@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { FileText, Loader2, Paperclip, TriangleAlert, X } from "lucide-react";
 import { droppedFiles, type Attachment } from "./attachments";
 import type { ViewItem } from "../transcript/media";
+import { useI18n } from "../i18n";
 
 export const sizeText = (n: number) =>
   n < 1024
@@ -23,6 +24,7 @@ export function AttachmentStrip({
   onRemove: (key: string) => void;
   onView?: (items: ViewItem[], index: number) => void;
 }) {
+  const { t: tr } = useI18n();
   const failed = items.find((a) => a.state === "failed");
   const message = notice || failed?.error;
   if (!items.length && !message) return null;
@@ -34,7 +36,7 @@ export function AttachmentStrip({
     attachment: a.key,
   }));
   return (
-    <div className="attachments" aria-label="Images in this message">
+    <div className="attachments" aria-label={tr("composer.attachments.imagesAria")}>
       {items.map((a) => (
         <div
           key={a.key}
@@ -44,9 +46,16 @@ export function AttachmentStrip({
           {a.kind === "file" ? (
             <span className="attachment-file">
               {a.state === "uploading" ? (
-                <Loader2 size={15} className="spin" aria-label="Adding" />
+                <Loader2
+                  size={15}
+                  className="spin"
+                  aria-label={tr("composer.attachments.adding")}
+                />
               ) : a.state === "failed" ? (
-                <TriangleAlert size={15} aria-label="Not added" />
+                <TriangleAlert
+                  size={15}
+                  aria-label={tr("composer.attachments.notAdded")}
+                />
               ) : (
                 <FileText size={15} />
               )}
@@ -59,7 +68,7 @@ export function AttachmentStrip({
             <button
               type="button"
               className="attachment-view"
-              aria-label={`View ${a.name}`}
+              aria-label={tr("composer.attachments.view", { name: a.name })}
               onClick={() => onView?.(gallery, ready.indexOf(a))}
             >
               <img src={a.url} alt={a.name} />
@@ -67,17 +76,24 @@ export function AttachmentStrip({
           ) : (
             <span className="attachment-state">
               {a.state === "uploading" ? (
-                <Loader2 size={15} className="spin" aria-label="Adding" />
+                <Loader2
+                  size={15}
+                  className="spin"
+                  aria-label={tr("composer.attachments.adding")}
+                />
               ) : (
-                <TriangleAlert size={15} aria-label="Not added" />
+                <TriangleAlert
+                  size={15}
+                  aria-label={tr("composer.attachments.notAdded")}
+                />
               )}
             </span>
           )}
           <button
             type="button"
             className="attachment-remove"
-            aria-label={`Remove ${a.name}`}
-            title="Remove"
+            aria-label={tr("composer.attachments.remove", { name: a.name })}
+            title={tr("composer.remove")}
             onClick={() => onRemove(a.key)}
           >
             <X size={10} strokeWidth={2.5} />
@@ -102,14 +118,15 @@ export function AddFiles({
   disabled?: boolean;
   onFiles: (files: File[]) => void;
 }) {
+  const { t: tr } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <button
         type="button"
         className="composer-attach"
-        aria-label="Attach images or files"
-        title="Attach images or files · or paste images, or drop files here"
+        aria-label={tr("composer.attachments.attachAria")}
+        title={tr("composer.attachments.attachTitle")}
         disabled={disabled}
         onClick={() => input.current?.click()}
       >

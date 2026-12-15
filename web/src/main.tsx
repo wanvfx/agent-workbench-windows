@@ -1,13 +1,13 @@
 import { createRoot } from "react-dom/client";
-import { LanguageProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
+import { I18nProvider } from "./i18n";
 import App from "./App";
 import "./style.css";
 import "./themes.css";
 createRoot(document.getElementById("root")!).render(
-  <ThemeProvider>
-    <LanguageProvider>
+  <I18nProvider>
+    <ThemeProvider>
       <App />
-    </LanguageProvider>
-  </ThemeProvider>,
+    </ThemeProvider>
+  </I18nProvider>,
 );

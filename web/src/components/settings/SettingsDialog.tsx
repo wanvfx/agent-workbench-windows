@@ -3,13 +3,13 @@ import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { AccessTab } from "./AccessTab";
 import { AboutTab } from "./AboutTab";
-import type { Language } from "../../i18n/language";
 import { AgentsTab } from "./AgentsTab";
 import { GeneralTab } from "./GeneralTab";
 import { RoutinesTab } from "./RoutinesTab";
 import { AssistantsTab } from "../../assistants/lazy";
 import { openSessionLater, type Assistants } from "../../lib/assistants";
 import { UsageTab } from "./UsageTab";
+import { useI18n, type StringKey } from "../../i18n";
 import type { Draft } from "../../routines/when";
 
 export type SettingsTab =
@@ -29,6 +29,15 @@ export const TABS: { id: SettingsTab; label: string }[] = [
   { id: "access", label: "Access & security" },
   { id: "about", label: "About" },
 ];
+const TAB_KEYS: Record<SettingsTab, StringKey> = {
+  general: "settings.tab.general",
+  agents: "settings.tab.agents",
+  assistants: "settings.tab.assistants",
+  routines: "settings.tab.routines",
+  usage: "settings.tab.usage",
+  access: "settings.tab.access",
+  about: "settings.tab.about",
+};
 // Tabs with unsaved changes.
 export type Dirty = Partial<Record<SettingsTab, boolean>>;
 const KEY = "workbench:settings-tab";
@@ -53,10 +62,11 @@ export function SettingsTabs({
   dirty: Dirty;
   onSelect: (t: SettingsTab) => void;
 }) {
+  const { t: tr } = useI18n();
   return (
     <div
       role="tablist"
-      aria-label="Settings"
+      aria-label={tr("settings.title")}
       className="settings-tabs"
       onKeyDown={(e) => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -81,12 +91,12 @@ export function SettingsTabs({
           tabIndex={tab === t.id ? 0 : -1}
           onClick={() => onSelect(t.id)}
         >
-          {t.label}
+          {tr(TAB_KEYS[t.id])}
           {dirty[t.id] && (
             <span
               className="tab-dot"
-              title="Not saved"
-              aria-label="(not saved)"
+              title={tr("settings.notSaved")}
+              aria-label={tr("settings.notSavedAria")}
             />
           )}
         </button>
@@ -106,8 +116,6 @@ export function SettingsDialog({
   onOpenAssistant,
   openTab,
   openRoutine,
-  language,
-  onLanguage,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -119,10 +127,8 @@ export function SettingsDialog({
   openTab?: SettingsTab;
   // A routine to show open on its runs, on the Routines tab.
   openRoutine?: string;
-  // The page's language, switched on the General tab.
-  language: Language;
-  onLanguage: (l: Language) => void;
 }) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(storedTab);
   useEffect(() => {
     if (open && openTab) setTab(openTab);
@@ -144,7 +150,7 @@ export function SettingsDialog({
     if (busy) return;
     if (
       Object.values(dirty).some(Boolean) &&
-      !confirm("Discard the settings you haven't saved?")
+      !confirm(t("settings.discardConfirm"))
     )
       return;
     onOpenChange(false);
@@ -163,11 +169,11 @@ export function SettingsDialog({
     >
       <DialogContent className="modal modal-content settings-modal">
         <DialogTitle asChild>
-          <h2>Settings</h2>
+          <h2>{t("settings.title")}</h2>
         </DialogTitle>
         <button
           className="modal-close"
-          aria-label="Close settings"
+          aria-label={t("settings.close")}
           disabled={busy}
           onClick={close}
         >
@@ -175,7 +181,7 @@ export function SettingsDialog({
         </button>
         <SettingsTabs tab={tab} dirty={dirty} onSelect={select} />
         <div {...panel("general")}>
-          <GeneralTab language={language} onLanguage={onLanguage} />
+          <GeneralTab />
         </div>
         <div {...panel("agents")}>
           <AgentsTab

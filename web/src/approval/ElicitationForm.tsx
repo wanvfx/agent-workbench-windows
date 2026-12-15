@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { content, type Elicitation, type Field } from "./elicitation";
+import { useI18n } from "../i18n";
 
 function Input({
   field,
@@ -104,6 +105,7 @@ export function ElicitationForm({
   onDecline: () => void;
   onCancel: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [opened, setOpened] = useState(false);
   const filled = content(e.fields, values);
@@ -117,7 +119,7 @@ export function ElicitationForm({
         disabled={busy}
         onClick={onDecline}
       >
-        Decline
+        {tr("approval.option.decline")}
       </Button>
       <Button
         type="button"
@@ -126,7 +128,7 @@ export function ElicitationForm({
         disabled={busy}
         onClick={onCancel}
       >
-        Cancel
+        {tr("common.cancel")}
       </Button>
     </div>
   );
@@ -153,7 +155,9 @@ export function ElicitationForm({
               disabled={busy}
               onClick={() => onAccept(null)}
             >
-              {opened ? "Done" : "Continue without opening"}
+              {opened
+                ? tr("approval.elicitation.done")
+                : tr("approval.elicitation.continueWithoutOpening")}
             </Button>,
           )}
         </>
@@ -183,7 +187,7 @@ export function ElicitationForm({
           ))}
           {actions(
             <Button type="submit" size="sm" disabled={busy || !filled.complete}>
-              Submit
+              {tr("approval.elicitation.submit")}
             </Button>,
           )}
         </form>
@@ -191,8 +195,7 @@ export function ElicitationForm({
       {e.mode === "unsupported" && (
         <>
           <p className="subtle">
-            This request needs the agent&apos;s own app; decline it here, or
-            answer it there.
+            {tr("approval.elicitation.unsupported")}
           </p>
           {actions()}
         </>
