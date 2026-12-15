@@ -70,7 +70,7 @@ Not included: multiple user accounts, a desktop shell, handing context between a
 `HttpListener` needs an http.sys URL reservation for the port it binds. On a fresh Windows install, run once, elevated:
 
 ```text
-netsh http add urlacl url=http://*:17880/ user=%USERNAME%
+netsh http add urlacl url=http://*:17890/ user=%USERNAME%
 ```
 
 The `install` command registers the login start but does not yet add this reservation itself.

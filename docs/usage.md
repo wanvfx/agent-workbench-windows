@@ -1,6 +1,6 @@
 # Usage
 
-Run `AgentWorkbench.exe` and a window opens on `agent.localhost:17880`. It is the same workbench upstream ships in a browser, in a window, and it drives the Claude Code, Codex and Antigravity CLIs you already have.
+Run `AgentWorkbench.exe` and a window opens on `http://localhost:17890`. It is the same workbench upstream ships in a browser, in a window, and it drives the Claude Code, Codex and Antigravity CLIs you already have.
 
 ## First run
 
@@ -8,7 +8,7 @@ Run `AgentWorkbench.exe` and a window opens on `agent.localhost:17880`. It is th
 2. Run `AgentWorkbench.exe doctor` — it prints which CLIs it finds, their versions, and whether WebView2 is present.
 3. If `doctor` says the port cannot bind, reserve it once, elevated:
    ```text
-   netsh http add urlacl url=http://*:17880/ user=%USERNAME%
+   netsh http add urlacl url=http://*:17890/ user=%USERNAME%
    ```
 
 ## The window
@@ -30,7 +30,7 @@ AgentWorkbench install      start at login, and now
 AgentWorkbench uninstall    remove the login start (--purge also deletes data)
 ```
 
-Flags: `--data-dir PATH`, `--listen HOST:PORT` (default `127.0.0.1:17880`), `--port PORT`.
+Flags: `--data-dir PATH`, `--listen HOST:PORT` (default `127.0.0.1:17890`), `--port PORT`.
 
 ## Data
 
