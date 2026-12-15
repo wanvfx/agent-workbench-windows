@@ -205,49 +205,67 @@ internal sealed class AgentDefaults
 // was written to match.
 internal static class Agents
 {
+    // Set by the server: how Settings-stored program and home are read
+    // (agents.program.<name>, agents.home.<name>).
+    public static Func<string, string?>? Setting { get; set; }
+
     public static JsonObject View()
     {
         var view = new JsonObject();
         foreach (var name in new[] { "claude", "codex", "agy" })
         {
-            var path = Proc.LookPath(name) ?? "";
-            var (homeEnv, homeDefault) = name switch
-            {
-                "claude" => ("CLAUDE_CONFIG_DIR", ".claude"),
-                "codex" => ("CODEX_HOME", ".codex"),
-                _ => ("AGY_HOME", Path.Combine(".gemini", "antigravity-cli")),
-            };
-            var chosen = Environment.GetEnvironmentVariable(homeEnv);
-            var defaultHome = Home(homeDefault);
-            var homePath = string.IsNullOrEmpty(chosen) ? defaultHome : chosen;
-            view[name] = new JsonObject
-            {
-                ["program"] = new JsonObject
-                {
-                    ["value"] = "",
-                    // "path": found on PATH, not chosen in Settings. The page
-                    // shows the found one as the value when nothing is chosen.
-                    ["source"] = "path",
-                    ["path"] = path,
-                    ["version"] = path.Length == 0 ? "" : Proc.Version(path),
-                    ["error"] = path.Length == 0 ? $"{name} is not on PATH" : null,
-                    ["candidates"] = new JsonArray(),
-                },
-                ["home"] = new JsonObject
-                {
-                    ["value"] = "",
-                    ["source"] = string.IsNullOrEmpty(chosen) ? "default" : "setting",
-                    ["path"] = homePath,
-                    ["env"] = string.IsNullOrEmpty(chosen) ? null : homeEnv,
-                    ["default"] = defaultHome,
-                    ["exists"] = Directory.Exists(homePath),
-                    ["signIn"] = new JsonObject { ["checked"] = false, ["signedIn"] = false },
-                    ["loginCommand"] = name + " login",
-                },
-                ["busy"] = 0,
-            };
+            view[name] = One(name,
+                Setting?.Invoke("agents.program." + name) ?? "",
+                Setting?.Invoke("agents.home." + name) ?? "");
         }
         return view;
+    }
+
+    // One is the view of a single agent with the given program and home: the
+    // saved ones for View, or the typed ones for the check endpoint.
+    public static JsonObject One(string name, string chosenProgram, string chosenHome)
+    {
+        var path = chosenProgram.Length > 0 ? chosenProgram : (Proc.LookPath(name) ?? "");
+        var (homeEnv, homeDefault) = name switch
+        {
+            "claude" => ("CLAUDE_CONFIG_DIR", ".claude"),
+            "codex" => ("CODEX_HOME", ".codex"),
+            _ => ("AGY_HOME", Path.Combine(".gemini", "antigravity-cli")),
+        };
+        if (chosenHome.Length == 0)
+        {
+            chosenHome = Environment.GetEnvironmentVariable(homeEnv) ?? "";
+        }
+        var defaultHome = Home(homeDefault);
+        var homePath = string.IsNullOrEmpty(chosenHome) ? defaultHome : chosenHome;
+        return new JsonObject
+        {
+            ["program"] = new JsonObject
+            {
+                ["value"] = chosenProgram,
+                // "path": found on PATH, not chosen in Settings. The page
+                // shows the found one as the value when nothing is chosen.
+                ["source"] = chosenProgram.Length > 0 ? "setting" : "path",
+                ["path"] = path,
+                ["version"] = path.Length == 0 ? "" : Proc.Version(path),
+                ["error"] = path.Length == 0
+                    ? $"{name} is not on PATH"
+                    : (File.Exists(path) ? null : "not found"),
+                ["candidates"] = new JsonArray(),
+            },
+            ["home"] = new JsonObject
+            {
+                ["value"] = chosenHome,
+                ["source"] = string.IsNullOrEmpty(chosenHome) ? "default" : "setting",
+                ["path"] = homePath,
+                ["env"] = string.IsNullOrEmpty(chosenHome) ? null : homeEnv,
+                ["default"] = defaultHome,
+                ["exists"] = Directory.Exists(homePath),
+                ["signIn"] = new JsonObject { ["checked"] = false, ["signedIn"] = false },
+                ["loginCommand"] = name + " login",
+            },
+            ["busy"] = 0,
+        };
     }
 
     public static string Home(string rel) => System.IO.Path.Combine(
@@ -257,15 +275,28 @@ internal static class Agents
     // chose a home, that home in the environment (agents_setup.go runFor).
     public static AgentRun? RunFor(string agent)
     {
-        var binary = Proc.LookPath(agent);
+        var chosenProgram = Setting?.Invoke("agents.program." + agent) ?? "";
+        var binary = chosenProgram.Length > 0
+            ? (File.Exists(chosenProgram) ? chosenProgram : null)
+            : Proc.LookPath(agent);
         if (binary == null)
         {
             return null;
         }
+        var chosenHome = Setting?.Invoke("agents.home." + agent) ?? "";
+        if (chosenHome.Length == 0)
+        {
+            chosenHome = agent switch
+            {
+                "claude" => Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? "",
+                "codex" => Environment.GetEnvironmentVariable("CODEX_HOME") ?? "",
+                _ => "",
+            };
+        }
         return new AgentRun(binary, agent switch
         {
-            "claude" => Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } c ? "CLAUDE_CONFIG_DIR=" + c : null,
-            "codex" => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } c ? "CODEX_HOME=" + c : null,
+            "claude" => chosenHome.Length > 0 ? "CLAUDE_CONFIG_DIR=" + chosenHome : null,
+            "codex" => chosenHome.Length > 0 ? "CODEX_HOME=" + chosenHome : null,
             _ => null,
         });
     }

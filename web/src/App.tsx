@@ -1504,6 +1504,12 @@ export default function App() {
       }
       // Esc interrupts like the CLI, unless a dialog, menu or approval owns the key.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      const openMenu = document.querySelector("details.conversation-menu[open]");
+      if (openMenu && !document.querySelector("[role=dialog]")) {
+        e.preventDefault();
+        openMenu.removeAttribute("open");
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         document.querySelector("[role=dialog]") ||
@@ -1515,6 +1521,17 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // A click outside the ⋯ menu closes it (its own buttons close it too).
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const menu = document.querySelector("details.conversation-menu[open]");
+      if (menu && !(e.target instanceof Node && menu.contains(e.target))) {
+        menu.removeAttribute("open");
+      }
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
   }, []);
   const rightView: "side" | "outputs" | null =
     current && sideOpen[current.id] ? "side" : panel ? "outputs" : null;
