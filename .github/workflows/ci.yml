@@ -218,7 +218,10 @@ jobs:
         shell: pwsh
         run: |
           $xml = [xml](Get-Content Directory.Build.props -Raw)
-          $v = $xml.Project.PropertyGroup.WorkbenchVersion
+          # The element has a Condition attribute, so PowerShell's dot-access
+          # returns an XmlElement, not the string; read its text, or the zip
+          # is named after "System.Xml.XmlElement".
+          $v = $xml.Project.PropertyGroup.WorkbenchVersion.InnerText
           if (-not $v) { throw 'WorkbenchVersion missing from Directory.Build.props' }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
