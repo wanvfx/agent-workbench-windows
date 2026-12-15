@@ -26,18 +26,43 @@ import {
   since,
   underWay,
   whereRuns,
+  type Translate,
   type Routine,
 } from "../routines/when";
 import { RoutineLine } from "../routines/RoutineLine";
 import { openRoutine } from "../routines/open";
 import { seeReport } from "../routines/waiting";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
-import { ATTENTION_LABEL } from "../attention";
 import { relativeTime, type Session } from "../sidebar/tree";
 import { PixelPulse } from "../components/pixel";
 import { Button } from "../components/ui/button";
 import { Markdown } from "../transcript/Markdown";
 import { EnvContext, type Env } from "../transcript/media";
+import { useI18n } from "../i18n";
+
+// "just now" / "12m ago" for a time the user waits on.
+function agoText(iso: string | undefined, now: number, t: Translate): string {
+  if (!iso) return "";
+  const at = Date.parse(iso);
+  if (!at) return "";
+  const ago = relativeTime(iso, now, t);
+  if (!ago) return "";
+  const m = Math.round((now - at) / 60000);
+  return m < 1
+    ? t("assistantHome.justNow")
+    : t("assistantHome.ago", { ago });
+}
+
+const ATTENTION_KEYS: Record<string, string> = {
+  approval: "assistantHome.attention.approval",
+  question: "assistantHome.attention.question",
+  plan: "assistantHome.attention.plan",
+};
+
+function attentionText(attention: string | undefined, t: Translate): string {
+  const key = attention ? ATTENTION_KEYS[attention] : undefined;
+  return key ? t(key) : t("assistantHome.needsYou");
+}
 
 // An assistant's home card (docs/architecture.md#files-and-settings): what it does, what it can do,
 // requests to try, its routines, and whether it is set up. Shown above a new
@@ -59,6 +84,7 @@ export function AssistantHome({
   waiting?: Session[];
   onOpenSession?: (id: string) => void;
 }) {
+  const { t: tr } = useI18n();
   // Its routines, read for this view only, and again when one changes (a
   // run that starts waiting for approval).
   const [routines, setRoutines] = useState<Routine[] | null>(null);
@@ -140,7 +166,10 @@ export function AssistantHome({
         ? "Antigravity"
         : "Claude";
   return (
-    <section className="assistant-home" aria-label={`${a.name}: about`}>
+    <section
+      className="assistant-home"
+      aria-label={tr("assistantHome.about", { name: a.name })}
+    >
       <header className="assistant-home-head">
         {/* Its icon, its agent as a badge (docs/architecture.md#files-and-settings). */}
         {(a.agent === "claude" || a.agent === "codex" || a.agent === "agy") && (
@@ -155,24 +184,24 @@ export function AssistantHome({
           <h2>{a.name}</h2>
           <p className="subtle">
             {agent} ·{" "}
-            {a.sessions === "continuous"
-              ? "one ongoing conversation"
-              : "a new session for each request"}
-            {a.enabled === false && " · turned off"}
+            {tr(
+              a.sessions === "continuous"
+                ? "assistantHome.sessions.continuous"
+                : "assistantHome.sessions.perTask",
+            )}
+            {a.enabled === false && ` · ${tr("assistantHome.turnedOff")}`}
           </p>
         </div>
       </header>
       {a.sessions === "continuous" && (
         <p className="subtle assistant-home-note">
-          One ongoing conversation: a fresh one starts each morning or when it
-          gets long, and what matters carries over. Start fresh yourself (⋯
-          menu) only when you change to an unrelated subject.
+          {tr("assistantHome.continuousNote")}
         </p>
       )}
       {!a.ready && (
         <div className="assistant-home-setup" role="status">
           <Wrench size={14} />
-          <span>Not set up yet: it asks you for what it needs.</span>
+          <span>{tr("assistantHome.notSetUp")}</span>
           <Button
             size="sm"
             onClick={() =>
@@ -181,7 +210,7 @@ export function AssistantHome({
               )
             }
           >
-            Set up
+            {tr("assistantHome.setUp")}
           </Button>
         </div>
       )}
@@ -189,16 +218,16 @@ export function AssistantHome({
         <div
           className="assistant-home-block"
           role="group"
-          aria-label="Waiting for you"
+          aria-label={tr("assistantHome.waitingForYou")}
         >
           <h3>
             {needs > 0 ? (
               <>
-                Waiting for you{" "}
+                {tr("assistantHome.waitingForYou")}{" "}
                 <span className="assistant-home-count">{needs}</span>
               </>
             ) : (
-              "Waiting for its turn"
+              tr("assistantHome.waitingTurn")
             )}
           </h3>
           {sessions.map((s) => (
@@ -245,13 +274,13 @@ export function AssistantHome({
       <p className="assistant-home-description">
         {a.description || (
           <span className="subtle">
-            No description yet: ask it what it does, or add one in its settings.
+            {tr("assistantHome.noDescription")}
           </span>
         )}
       </p>
       {!!a.capabilities?.length && (
         <>
-          <h3>What it can do</h3>
+          <h3>{tr("assistantHome.whatItCanDo")}</h3>
           <ul className="assistant-home-list">
             {a.capabilities.map((c) => (
               <li key={c}>{c}</li>
@@ -261,7 +290,7 @@ export function AssistantHome({
       )}
       {!!a.requires?.length && (
         <>
-          <h3>What it needs</h3>
+          <h3>{tr("assistantHome.whatItNeeds")}</h3>
           <ul className="assistant-home-list">
             {a.requires.map((r) => (
               <li key={r}>{r}</li>
@@ -271,8 +300,12 @@ export function AssistantHome({
       )}
       {!!a.examples?.length && (
         <>
-          <h3>Try</h3>
-          <div className="quick-start" role="group" aria-label="Try">
+          <h3>{tr("assistantHome.try")}</h3>
+          <div
+            className="quick-start"
+            role="group"
+            aria-label={tr("assistantHome.try")}
+          >
             <Sparkles size={13} aria-hidden className="quick-start-icon" />
             {a.examples.map((e) => (
               <button
@@ -289,8 +322,8 @@ export function AssistantHome({
       )}
       {routines && routines.length > 0 && (
         <>
-          <h3>Routines</h3>
-          <ul className="routine-lines" aria-label="Routines">
+          <h3>{tr("routines.title")}</h3>
+          <ul className="routine-lines" aria-label={tr("routines.title")}>
             {routines.map((r) => (
               <li key={r.id}>
                 <RoutineLine
@@ -307,7 +340,7 @@ export function AssistantHome({
         {a.dir === "main" && (
           <Button variant="outline" size="sm" onClick={browseCatalog}>
             <PackagePlus size={14} />
-            Browse assistants
+            {tr("assistantHome.browseAssistants")}
           </Button>
         )}
         {!!a.catalog?.update?.files?.length && (
@@ -316,7 +349,9 @@ export function AssistantHome({
             size="sm"
             onClick={() => openAssistantSettings(a.dir)}
           >
-            Update available ({a.catalog.update.files.length})
+            {tr("catalog.updateAvailable", {
+              n: a.catalog.update.files.length,
+            })}
           </Button>
         )}
         <Button
@@ -325,7 +360,7 @@ export function AssistantHome({
           onClick={() => openAssistantSettings(a.dir)}
         >
           <Settings size={14} />
-          Settings
+          {tr("settings.title")}
         </Button>
         {onOpenFile && (
           <Button
@@ -334,7 +369,7 @@ export function AssistantHome({
             onClick={() => onOpenFile(a.path + "/AGENTS.md")}
           >
             <FileText size={14} />
-            Its procedure (AGENTS.md)
+            {tr("assistantHome.procedure")}
           </Button>
         )}
       </footer>
@@ -377,7 +412,8 @@ export function WaitingSession({
   now: number;
   onOpen: () => void;
 }) {
-  const ago = s.updated ? relativeTime(s.updated, now) : "";
+  const { t: tr } = useI18n();
+  const ago = agoText(s.updated, now, tr);
   return (
     <div
       className="assistant-home-setup assistant-home-approve"
@@ -387,11 +423,11 @@ export function WaitingSession({
       <BellRing size={14} />
       <span>
         <strong>{from ?? (s.title || s.nativeId)}</strong> ·{" "}
-        {ATTENTION_LABEL[s.attention ?? ""] ?? "Needs you"}
-        {ago && ` · ${ago === "now" ? "just now" : `${ago} ago`}`}
+        {attentionText(s.attention, tr)}
+        {ago && ` · ${ago}`}
       </span>
       <Button size="sm" onClick={onOpen}>
-        Open
+        {tr("assistantHome.open")}
       </Button>
     </div>
   );
@@ -409,24 +445,25 @@ export function ReportCard({
   now: number;
   onSee: (open?: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const run = r.report;
   if (!run) return null;
   const at = run.finished || run.started;
-  const ago = at ? relativeTime(at, now) : "";
+  const ago = agoText(at, now, tr);
   return (
     <div className="assistant-home-setup assistant-home-report" role="status">
       <MessageSquareText size={14} />
       <span>
-        <strong>{r.name}</strong> · report
-        {ago && ` · ${ago === "now" ? "just now" : `${ago} ago`}`}
+        <strong>{r.name}</strong> · {tr("assistantHome.report")}
+        {ago && ` · ${ago}`}
       </span>
       {run.session && (
         <Button size="sm" onClick={() => onSee(run.session)}>
-          Open
+          {tr("assistantHome.open")}
         </Button>
       )}
       <Button size="sm" variant="ghost" onClick={() => onSee()}>
-        Dismiss
+        {tr("assistantHome.dismiss")}
       </Button>
       <div className="assistant-home-preview">
         <EnvContext.Provider value={PREVIEW_ENV}>
@@ -448,14 +485,19 @@ export function RunningNow({
   now: number;
   onOpenSession: (id: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const running = routines.flatMap((r) => {
     const run = underWay(r);
     return run ? [{ r, run }] : [];
   });
   if (!running.length) return null;
   return (
-    <div className="assistant-home-block" role="group" aria-label="Running now">
-      <h3>Running now</h3>
+    <div
+      className="assistant-home-block"
+      role="group"
+      aria-label={tr("assistantHome.runningNow")}
+    >
+      <h3>{tr("assistantHome.runningNow")}</h3>
       {running.map(({ r, run }) => (
         <div
           key={r.id}
@@ -464,16 +506,16 @@ export function RunningNow({
         >
           <PixelPulse live />
           <span>
-            <strong>{r.name}</strong> · {whereRuns(run)} ·{" "}
-            {since(run.started, now)}
+            <strong>{r.name}</strong> · {whereRuns(run, tr)} ·{" "}
+            {since(run.started, now, tr)}
           </span>
           {run.session ? (
             <Button size="sm" onClick={() => onOpenSession(run.session!)}>
-              Open
+              {tr("assistantHome.open")}
             </Button>
           ) : (
             <Button size="sm" variant="ghost" onClick={() => openRoutine(r.id)}>
-              Runs
+              {tr("assistantHome.runs")}
             </Button>
           )}
         </div>
@@ -508,6 +550,7 @@ export function HeldCard({
   deciding: boolean;
   onAct: (run: string, action: "start" | "dismiss") => void;
 }) {
+  const { t: tr } = useI18n();
   const runs = r.held ?? [];
   const first = runs[0];
   if (!first) return null;
@@ -516,10 +559,13 @@ export function HeldCard({
     <div className="assistant-home-setup assistant-home-held" role="status">
       <Clock size={14} />
       <span>
-        {r.name}: {n === 1 ? "1 run waits" : `${n} runs wait`} for its turn
+        {tr(
+          n === 1 ? "assistantHome.held.one" : "assistantHome.held.many",
+          { name: r.name, n },
+        )}
         {first.behind ? (
           <>
-            , after{" "}
+            {tr("assistantHome.held.afterBefore")}
             {first.behindSession ? (
               <button
                 type="button"
@@ -531,19 +577,21 @@ export function HeldCard({
             ) : (
               first.behind
             )}
+            {tr("assistantHome.held.afterAfter")}
           </>
         ) : null}
-        . It starts when that is done
-        {n > 1 ? `, as one message` : ""}.
+        {tr("assistantHome.held.starts")}
+        {n > 1 ? tr("assistantHome.held.asOne") : ""}
+        {tr("assistantHome.period")}
       </span>
       <Button
         size="sm"
         variant="ghost"
         disabled={deciding}
-        title="Run it now, beside what it waits for"
+        title={tr("assistantHome.held.startTitle")}
         onClick={() => onAct(first.id, "start")}
       >
-        Start now
+        {tr("assistantHome.startNow")}
       </Button>
       <Button
         size="sm"
@@ -551,7 +599,7 @@ export function HeldCard({
         disabled={deciding}
         onClick={() => onAct(first.id, "dismiss")}
       >
-        Dismiss
+        {tr("assistantHome.dismiss")}
       </Button>
     </div>
   );
@@ -579,6 +627,7 @@ export function WaitingCard({
   deciding: boolean;
   onDecide: (action: "approve" | "dismiss") => void;
 }) {
+  const { t: tr } = useI18n();
   const runs = r.waiting ?? [];
   const said = runs.length === 1 ? firstLine(runs[0].output) : "";
   // The runs it waits for: a newer one rewrites the preview, so it is read
@@ -633,15 +682,23 @@ export function WaitingCard({
     }
   };
   const mustSee = !!r.preview && seen !== runsKey;
+  const what =
+    said ||
+    (runs.length === 1
+      ? tr("assistantHome.waitingApproval.oneRun")
+      : tr("assistantHome.waitingApproval.manyRuns", { n: runs.length }));
   return (
     <div className="assistant-home-setup assistant-home-approve" role="status">
       <ShieldAlert size={14} />
       <span>
-        {r.name}:{" "}
-        {said || `${runs.length} ${runs.length === 1 ? "run" : "runs"}`}{" "}
-        {runs.length === 1 ? "waits" : "wait"} for your approval. Nothing has
-        reached the agent yet.
-        {mustSee && " Open the preview first."}
+        {tr(
+          runs.length === 1
+            ? "assistantHome.waitingApproval.one"
+            : "assistantHome.waitingApproval.many",
+          { name: r.name, what },
+        )}
+        {mustSee &&
+          ` ${tr("assistantHome.openPreviewFirst")}${tr("assistantHome.period")}`}
       </span>
       {r.preview && (
         <Button
@@ -651,16 +708,18 @@ export function WaitingCard({
           onClick={() => void show()}
         >
           <Eye size={14} />
-          {open ? "Hide preview" : "Preview"}
+          {tr(open ? "assistantHome.hidePreview" : "assistantHome.preview")}
         </Button>
       )}
       <Button
         size="sm"
         disabled={deciding || mustSee}
-        title={mustSee ? "Open the preview first" : undefined}
+        title={
+          mustSee ? tr("assistantHome.openPreviewFirst") : undefined
+        }
         onClick={() => onDecide("approve")}
       >
-        Approve
+        {tr("assistantHome.approve")}
       </Button>
       <Button
         size="sm"
@@ -668,7 +727,7 @@ export function WaitingCard({
         disabled={deciding}
         onClick={() => onDecide("dismiss")}
       >
-        Dismiss
+        {tr("assistantHome.dismiss")}
       </Button>
       {open && (
         <div className="assistant-home-preview" ref={box}>
@@ -677,14 +736,14 @@ export function WaitingCard({
               <p className="subtle assistant-home-preview-file">
                 <Button size="sm" variant="ghost" onClick={back}>
                   <ArrowLeft size={14} />
-                  Back to the list
+                  {tr("assistantHome.backToList")}
                 </Button>
                 <span title={file.path}>{file.path}</span>
               </p>
               {file.failed ? (
                 <p className="error-text">{file.failed}</p>
               ) : file.text === null ? (
-                <p className="subtle">Loading…</p>
+                <p className="subtle">{tr("assistantHome.loading")}</p>
               ) : (
                 <EnvContext.Provider value={PREVIEW_ENV}>
                   <Markdown text={file.text} />
@@ -699,7 +758,7 @@ export function WaitingCard({
               {failed ? (
                 <p className="error-text">{failed}</p>
               ) : text === null ? (
-                <p className="subtle">Loading…</p>
+                <p className="subtle">{tr("assistantHome.loading")}</p>
               ) : (
                 <EnvContext.Provider value={env}>
                   <Markdown text={text} />

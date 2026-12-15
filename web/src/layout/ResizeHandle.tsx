@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { DEFAULT_WIDTHS, LIMITS, type Side } from "./widths";
+import { useI18n } from "../i18n";
 
 // Drag handle on a side panel's inner edge. Dragging toward the conversation
 // widens the panel; the parent clamps and persists the result.
@@ -20,6 +21,7 @@ export function ResizeHandle({
   label?: string;
   reset?: number;
 }) {
+  const { t: tr } = useI18n();
   const drag = useRef<{
     x: number;
     width: number;
@@ -42,13 +44,16 @@ export function ResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={
-        label ?? (side === "left" ? "Resize sessions" : "Resize preview")
+        label ??
+        (side === "left"
+          ? tr("app.resize.sessions")
+          : tr("app.resize.preview"))
       }
       aria-valuenow={width}
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title="Drag to resize · double-click to reset"
+      title={tr("app.resize.title")}
       className={"resize-handle " + side}
       onPointerDown={(e) => {
         if (e.button !== 0) return;

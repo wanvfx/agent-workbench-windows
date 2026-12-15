@@ -12,6 +12,7 @@ import {
 } from "../../lib/quota";
 import { Button } from "../ui/button";
 import { BankedResets } from "../BankedResets";
+import { useI18n } from "../../i18n";
 
 type Usage = {
   usage?: Record<string, any>;
@@ -21,6 +22,7 @@ type Usage = {
 };
 
 export function UsageWindow({ window: q }: { window: QuotaWindow }) {
+  const { t: tr } = useI18n();
   const expired = quotaExpired(q);
   return (
     <div className="settings-quota-window">
@@ -30,12 +32,19 @@ export function UsageWindow({ window: q }: { window: QuotaWindow }) {
       </strong>
       <div>
         {expired
-          ? "Awaiting updated usage"
+          ? tr("usage.awaiting")
           : q.percent == null
-            ? "Usage unavailable"
-            : `${q.percent.toFixed(0)}% used · ${(100 - q.percent).toFixed(0)}% left`}
+            ? tr("usage.unavailable")
+            : tr("usage.usedLeft", {
+                used: q.percent.toFixed(0),
+                left: (100 - q.percent).toFixed(0),
+              })}
       </div>
-      <small>Resets {resetTime(q.resetsAt) ?? "Unavailable"}</small>
+      <small>
+        {tr("usage.resets", {
+          time: resetTime(q.resetsAt, undefined, tr) ?? tr("usage.unavailable"),
+        })}
+      </small>
     </div>
   );
 }
@@ -47,6 +56,7 @@ export function AgentUsage({
   agent: AgentId;
   active: boolean;
 }) {
+  const { t: tr } = useI18n();
   const [data, setData] = useState<Usage>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -98,11 +108,11 @@ export function AgentUsage({
       refresh.current = () => {};
     };
   }, [active, agent]);
-  const windows = quotaWindows(agent, data?.usage);
+  const windows = quotaWindows(agent, data?.usage, tr);
   return (
     <section
       className="settings-section"
-      aria-label={`${AGENT_NAMES[agent]} usage`}
+      aria-label={tr("usage.aria", { name: AGENT_NAMES[agent] })}
     >
       <div className="settings-usage-head">
         <h3>{AGENT_NAMES[agent]}</h3>
@@ -112,15 +122,15 @@ export function AgentUsage({
           size="sm"
           disabled={busy}
           onClick={() => refresh.current(true)}
-          aria-label={`Refresh ${AGENT_NAMES[agent]} usage`}
+          aria-label={tr("usage.refreshAria", { name: AGENT_NAMES[agent] })}
         >
           <RefreshCw size={13} className={busy ? "spin" : undefined} />
-          {busy ? "Refreshing…" : "Refresh"}
+          {busy ? tr("usage.refreshing") : tr("usage.refresh")}
         </Button>
       </div>
       {error && (
         <p role="alert" className="error-text">
-          {data ? "Update failed. Showing the last successful reading. " : ""}
+          {data ? tr("usage.updateFailed") : ""}
           {error}
         </p>
       )}
@@ -130,10 +140,10 @@ export function AgentUsage({
       {!windows.length && (
         <p className="subtle">
           {busy && !data
-            ? "Loading usage…"
+            ? tr("usage.loading")
             : error && !data
-              ? "Usage unavailable. Check this CLI in Settings → Agents."
-              : "No quota windows reported. This does not establish unlimited usage."}
+              ? tr("usage.unavailableHint")
+              : tr("usage.noWindows")}
         </p>
       )}
       <BankedResets
@@ -142,22 +152,21 @@ export function AgentUsage({
         onRefresh={() => refresh.current(true)}
       />
       <p className="subtle">
-        Last successful update:{" "}
-        {data?.updated
-          ? new Date(data.updated).toLocaleString()
-          : "Unavailable"}
+        {tr("usage.lastUpdate", {
+          time: data?.updated
+            ? new Date(data.updated).toLocaleString()
+            : tr("usage.unavailable"),
+        })}
       </p>
     </section>
   );
 }
 
 export function UsageTab({ active }: { active: boolean }) {
+  const { t: tr } = useI18n();
   return (
     <>
-      <p className="subtle">
-        Account limits reported by each configured CLI. Refresh reads the latest
-        usage; it does not reset your allowance.
-      </p>
+      <p className="subtle">{tr("usage.intro")}</p>
       {AGENT_IDS.map((agent) => (
         <AgentUsage key={agent} agent={agent} active={active} />
       ))}

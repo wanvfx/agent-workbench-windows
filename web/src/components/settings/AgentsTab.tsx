@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { CopyValue } from "./AboutTab";
 import { OptionsRefresh } from "./OptionsRefresh";
+import { useI18n } from "../../i18n";
 
 type Custom = Record<AgentId, { path: boolean; home: boolean }>;
 
@@ -56,6 +57,7 @@ export function AgentsTab({
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
 }) {
+  const { t: tr } = useI18n();
   const [view, setView] = useState<AgentsView | null>(null);
   const [draft, setDraft] = useState<AgentsSetup | null>(null);
   const [custom, setCustom] = useState<Custom | null>(null);
@@ -120,7 +122,7 @@ export function AgentsTab({
       setDraft(s);
       setCustom(customOf(s));
       setChecks({});
-      setStatus("Saved. New sessions start with these.");
+      setStatus(tr("agentsTab.saved"));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -134,7 +136,7 @@ export function AgentsTab({
         {error}
       </p>
     ) : (
-      <p className="subtle">Loading…</p>
+      <p className="subtle">{tr("agentsTab.loading")}</p>
     );
 
   return (
@@ -146,11 +148,7 @@ export function AgentsTab({
           void save();
         }}
       >
-        <p className="subtle agents-intro">
-          Which program runs each agent, and the folder it keeps its settings,
-          login and conversations in. Automatic uses this computer's PATH and
-          the CLI's own default. Changes apply to sessions as they start.
-        </p>
+        <p className="subtle agents-intro">{tr("agentsTab.intro")}</p>
         {AGENT_IDS.map((id) => (
           <AgentBlock
             key={id}
@@ -183,7 +181,7 @@ export function AgentsTab({
           </p>
         )}
         <Button type="submit" className="agents-save" disabled={busy || !dirty}>
-          {busy ? "Saving…" : "Save agent settings"}
+          {busy ? tr("agentsTab.saving") : tr("agentsTab.save")}
         </Button>
       </form>
     </>
@@ -213,6 +211,7 @@ function AgentBlock({
   onCustom: (c: Partial<{ path: boolean; home: boolean }>) => void;
   onSignedIn: () => void;
 }) {
+  const { t: tr } = useI18n();
   const name = AGENT_NAMES[id];
   const [browsing, setBrowsing] = useState(false);
   // What is shown is the draft's check while editing, else the saved view.
@@ -222,7 +221,7 @@ function AgentBlock({
     <section className="settings-section agent-setup" aria-label={name}>
       <h3>{name}</h3>
       <fieldset className="access-setting" disabled={disabled}>
-        <legend>Program</legend>
+        <legend>{tr("agentsTab.program")}</legend>
         <label className="access-option">
           <input
             type="radio"
@@ -231,13 +230,13 @@ function AgentBlock({
             onChange={() => onCustom({ path: false })}
           />
           <span>
-            <strong>Automatic</strong>
+            <strong>{tr("agentsTab.automatic")}</strong>
             <small>
               {auto?.program.path
-                ? `${auto.program.path} · ${auto.program.version || "version unknown"}`
+                ? `${auto.program.path} · ${auto.program.version || tr("agentsTab.versionUnknown")}`
                 : view.program.source === "path"
-                  ? view.program.error || "Not found on PATH"
-                  : `The ${id} on this computer's PATH`}
+                  ? view.program.error || tr("agentsTab.notFoundOnPath")
+                  : tr("agentsTab.onPath", { id })}
             </small>
           </span>
         </label>
@@ -249,14 +248,14 @@ function AgentBlock({
             onChange={() => onCustom({ path: true })}
           />
           <span>
-            <strong>Choose a program</strong>
-            <small>For one CLI version, or one installed elsewhere.</small>
+            <strong>{tr("agentsTab.chooseProgram")}</strong>
+            <small>{tr("agentsTab.chooseProgramHint")}</small>
           </span>
         </label>
         {custom.path && (
           <div className="access-secret">
             <Input
-              aria-label={`${name} program`}
+              aria-label={tr("agentsTab.programAria", { name })}
               list={`${id}-candidates`}
               spellCheck={false}
               autoCapitalize="off"
@@ -282,11 +281,13 @@ function AgentBlock({
         )}
       </fieldset>
       <fieldset className="access-setting" disabled={disabled}>
-        <legend>Home folder</legend>
+        <legend>{tr("agentsTab.homeFolder")}</legend>
         {view.home.readOnly ? (
           <p className="subtle">
-            {view.home.default} · Managed by {name} (custom home folders are not
-            supported).
+            {tr("agentsTab.homeReadOnly", {
+              path: view.home.default,
+              name,
+            })}
           </p>
         ) : (
           <>
@@ -298,8 +299,8 @@ function AgentBlock({
                 onChange={() => onCustom({ home: false })}
               />
               <span>
-                <strong>Automatic</strong>
-                <small>{automaticHome(view.home)}</small>
+                <strong>{tr("agentsTab.automatic")}</strong>
+                <small>{automaticHome(view.home, tr)}</small>
               </span>
             </label>
             <label className="access-option">
@@ -310,18 +311,15 @@ function AgentBlock({
                 onChange={() => onCustom({ home: true })}
               />
               <span>
-                <strong>Choose a folder</strong>
-                <small>
-                  Its own settings, login and conversations, apart from the
-                  others. The sessions listed change with it.
-                </small>
+                <strong>{tr("agentsTab.chooseFolder")}</strong>
+                <small>{tr("agentsTab.chooseFolderHint")}</small>
               </span>
             </label>
             {custom.home && (
               <div className="access-secret">
                 <div className="secret-row">
                   <Input
-                    aria-label={`${name} home folder`}
+                    aria-label={tr("agentsTab.homeAria", { name })}
                     spellCheck={false}
                     autoCapitalize="off"
                     placeholder={
@@ -336,7 +334,7 @@ function AgentBlock({
                     size="sm"
                     onClick={() => setBrowsing(!browsing)}
                   >
-                    <FolderOpen size={14} /> Browse
+                    <FolderOpen size={14} /> {tr("agentsTab.browse")}
                   </Button>
                 </div>
                 {browsing && (
@@ -364,8 +362,8 @@ function AgentBlock({
             {view.busy > 0 && (
               <p className="subtle">
                 {view.busy === 1
-                  ? "1 session is at work: the home folder can change when it finishes."
-                  : `${view.busy} sessions are at work: the home folder can change when they finish.`}
+                  ? tr("agentsTab.busyOne")
+                  : tr("agentsTab.busyMany", { count: view.busy })}
               </p>
             )}
           </>
@@ -395,6 +393,7 @@ function SignInRow({
   dirty: boolean;
   onSignedIn: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [login, setLogin] = useState<LoginState | undefined>(view.login);
   const [method, setMethod] = useState("claudeai");
   const [code, setCode] = useState("");
@@ -438,7 +437,7 @@ function SignInRow({
       await api(`agents/${id}/login`, "DELETE");
       setLogin(undefined);
     });
-  const status = signInText(shown.home.signIn);
+  const status = signInText(shown.home.signIn, tr);
   const active = loginActive(login);
   return (
     <div className="agent-signin">
@@ -448,21 +447,21 @@ function SignInRow({
             (shown.home.exists
               ? ""
               : shown.home.source === "setting"
-                ? "The folder does not exist"
-                : "Not signed in yet")}
+                ? tr("agentsTab.folderMissing")
+                : tr("agentsTab.notSignedIn"))}
         </span>
         {!active && (
           <span className="agent-signin-start">
             {id === "claude" && (
               <select
-                aria-label="Sign in with"
+                aria-label={tr("agentsTab.signInWith")}
                 value={method}
                 disabled={dirty}
                 onChange={(e) => setMethod(e.target.value)}
               >
                 {LOGIN_METHODS.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.label}
+                    {tr(m.labelKey)}
                   </option>
                 ))}
               </select>
@@ -474,16 +473,22 @@ function SignInRow({
               disabled={
                 dirty || (view.home.source === "setting" && !view.home.exists)
               }
-              title={dirty ? "Save first: sign-in uses the saved folder" : ""}
+              title={dirty ? tr("agentsTab.saveFirst") : ""}
               onClick={() => void start()}
             >
-              {shown.home.signIn?.signedIn ? "Sign in again" : "Sign in"}
+              {shown.home.signIn?.signedIn
+                ? tr("agentsTab.signInAgain")
+                : tr("agentsTab.signIn")}
             </Button>
           </span>
         )}
       </div>
       {login && login.state !== "none" && (
-        <div className="agent-login" role="group" aria-label="Sign-in">
+        <div
+          className="agent-login"
+          role="group"
+          aria-label={tr("agentsTab.signInAria")}
+        >
           <p
             className={
               login.state === "failed" || login.state === "expired"
@@ -491,11 +496,11 @@ function SignInRow({
                 : "subtle"
             }
           >
-            {loginText(login)}
+            {loginText(login, tr)}
           </p>
           {active && login.url && (
             <a href={login.url} target="_blank" rel="noreferrer">
-              {login.needsCode ? "Open the sign-in page" : login.url}{" "}
+              {login.needsCode ? tr("agentsTab.openSignInPage") : login.url}{" "}
               <ArrowUpRight size={12} aria-hidden />
             </a>
           )}
@@ -505,12 +510,12 @@ function SignInRow({
                 id={`${id}-login-code`}
                 readOnly
                 value={login.code}
-                aria-label="Sign-in code"
+                aria-label={tr("agentsTab.signInCode")}
               />
               <button
                 type="button"
                 className="about-copy-button"
-                aria-label="Copy the code"
+                aria-label={tr("agentsTab.copyCode")}
                 onClick={() =>
                   copyField(`${id}-login-code`, login.code!, () => {
                     setCopied(true);
@@ -525,7 +530,7 @@ function SignInRow({
           {active && login.needsCode && (
             <div className="secret-row">
               <Input
-                aria-label="Code from the sign-in page"
+                aria-label={tr("agentsTab.codeFromPage")}
                 autoComplete="off"
                 spellCheck={false}
                 value={code}
@@ -547,7 +552,7 @@ function SignInRow({
                   })
                 }
               >
-                Submit code
+                {tr("agentsTab.submitCode")}
               </Button>
             </div>
           )}
@@ -558,14 +563,14 @@ function SignInRow({
               size="sm"
               onClick={() => void cancel()}
             >
-              Cancel sign-in
+              {tr("agentsTab.cancelSignIn")}
             </Button>
           )}
         </div>
       )}
       {error && <p className="warn">{error}</p>}
       <div className="agent-terminal">
-        <small className="subtle">Or in a terminal on this computer:</small>
+        <small className="subtle">{tr("agentsTab.orInTerminal")}</small>
         <CopyValue id={`${id}-login-command`} value={view.home.loginCommand} />
       </div>
     </div>

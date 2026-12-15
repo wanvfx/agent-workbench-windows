@@ -1,4 +1,5 @@
 import { applyAgy } from "./agy";
+import { liveT } from "./liveI18n";
 import { applyClaude } from "./claude";
 import { applyCodex } from "./codex";
 import {
@@ -342,7 +343,9 @@ export function applyEvent(d: Draft, e: WorkbenchEvent, ctx: Context) {
         d.upsert({
           key: "native:" + e.seq,
           kind: "notice",
-          text: `Large native record omitted (${data.originalBytes} bytes). Full content remains in native history.`,
+          text: liveT()("transcript.notice.largeNativeRecord", {
+            bytes: String(data.originalBytes),
+          }),
           local: true,
         });
         return;

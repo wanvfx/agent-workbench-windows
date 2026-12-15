@@ -1,3 +1,5 @@
+import { liveT, type Translate } from "./liveI18n";
+
 export type DiffLine = { op: " " | "+" | "-" | "@"; text: string };
 
 const lines = (s: string) => (s === "" ? [] : s.replace(/\n$/, "").split("\n"));
@@ -39,7 +41,11 @@ export function lineDiff(before: string, after: string): DiffLine[] {
 }
 
 // Trim unchanged runs to a few lines of context around changes.
-export function withContext(diff: DiffLine[], context = 3): DiffLine[] {
+export function withContext(
+  diff: DiffLine[],
+  context = 3,
+  tr: Translate = liveT(),
+): DiffLine[] {
   const keep = new Array(diff.length).fill(false);
   diff.forEach((l, i) => {
     if (l.op === " ") return;
@@ -54,13 +60,20 @@ export function withContext(diff: DiffLine[], context = 3): DiffLine[] {
   let skipped = 0;
   diff.forEach((l, i) => {
     if (keep[i]) {
-      if (skipped) out.push({ op: "@", text: `… ${skipped} unchanged lines` });
+      if (skipped)
+        out.push({
+          op: "@",
+          text: tr("transcript.diff.unchanged", { count: skipped }),
+        });
       skipped = 0;
       out.push(l);
     } else skipped++;
   });
   if (skipped && out.length)
-    out.push({ op: "@", text: `… ${skipped} unchanged lines` });
+    out.push({
+      op: "@",
+      text: tr("transcript.diff.unchanged", { count: skipped }),
+    });
   return out;
 }
 

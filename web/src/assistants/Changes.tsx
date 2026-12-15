@@ -8,6 +8,7 @@ import {
 } from "../lib/assistants";
 import { shortTime } from "../routines/when";
 import { Button } from "../components/ui/button";
+import { useI18n } from "../i18n";
 
 // Undo and Retry for a change; an error shows next to them.
 function useAct() {
@@ -33,6 +34,7 @@ function Actions({
   busy: string;
   act: (c: AssistantChange, what: "undo" | "retry") => void;
 }) {
+  const { t: tr } = useI18n();
   const working = busy === c.id;
   return (
     <>
@@ -48,7 +50,7 @@ function Actions({
           ) : (
             <Undo2 size={14} />
           )}
-          Undo
+          {tr("assistants.undo")}
         </Button>
       )}
       {c.status === "failed" && c.kind === "ingest" && (
@@ -59,7 +61,7 @@ function Actions({
           onClick={() => act(c, "retry")}
         >
           <RotateCcw size={14} />
-          Retry
+          {tr("assistants.retry")}
         </Button>
       )}
     </>
@@ -67,11 +69,15 @@ function Actions({
 }
 
 function Files({ files }: { files?: string[] }) {
+  const { t: tr } = useI18n();
   if (!files?.length) return null;
   return (
     <details className="change-files">
       <summary>
-        {files.length} file{files.length === 1 ? "" : "s"}
+        {tr(
+          files.length === 1 ? "assistants.files.one" : "assistants.files.many",
+          { n: files.length },
+        )}
       </summary>
       <ul>
         {files.map((f) => (
@@ -87,6 +93,7 @@ function Files({ files }: { files?: string[] }) {
 // The latest memory update from the open conversation, above the composer
 // (docs/architecture.md#background-runs); it can be closed until the next one.
 export function ChangeBanner({ change }: { change: AssistantChange }) {
+  const { t: tr } = useI18n();
   const [closed, setClosed] = useState("");
   const { busy, error, act } = useAct();
   if (closed === change.id + change.status) return null;
@@ -98,14 +105,14 @@ export function ChangeBanner({ change }: { change: AssistantChange }) {
         <BookOpen size={14} />
       )}
       <span>
-        {changeText(change)}
+        {changeText(change, tr)}
         {error && <span className="error-text"> {error}</span>}
       </span>
       <Files files={change.status === "done" ? change.files : undefined} />
       <Actions change={change} busy={busy} act={act} />
       <button
         className="change-close"
-        aria-label="Close"
+        aria-label={tr("common.close")}
         onClick={() => setClosed(change.id + change.status)}
       >
         <X size={14} />
@@ -123,15 +130,17 @@ export function ChangeList({
   // Inside a part with its own title.
   inside?: boolean;
 }) {
+  const { t: tr } = useI18n();
   const { busy, error, act } = useAct();
   if (!list.length) return null;
   const Box = inside ? "div" : "section";
   return (
     <Box className={inside ? undefined : "settings-section"}>
-      {!inside && <h3>Recent changes</h3>}
+      {!inside && <h3>{tr("assistants.recentChanges")}</h3>}
       <p className="subtle">
-        What background runs wrote: memory from conversations, and routines with{" "}
-        <code>background = true</code>. Each is a git commit; Undo reverts it.
+        {tr("assistants.changesIntro1")}
+        <code>background = true</code>
+        {tr("assistants.changesIntro2")}
       </p>
       {error && (
         <p className="error-text" role="alert">
@@ -148,10 +157,16 @@ export function ChangeList({
               </span>
             </div>
             <p className="routine-meta">
-              {shortTime(c.started)} · {c.assistant} ·{" "}
-              {c.kind === "ingest" ? "from a conversation" : "routine"}
+              {shortTime(c.started, undefined, tr)} · {c.assistant} ·{" "}
+              {tr(
+                c.kind === "ingest"
+                  ? "assistants.change.fromConversation"
+                  : "assistants.change.routine",
+              )}
             </p>
-            <p className={`routine-meta change-${c.status}`}>{changeText(c)}</p>
+            <p className={`routine-meta change-${c.status}`}>
+              {changeText(c, tr)}
+            </p>
             <Files files={c.files} />
           </li>
         ))}

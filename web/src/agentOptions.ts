@@ -1,3 +1,5 @@
+import { liveT, type Translate } from "./transcript/liveI18n";
+
 export type Options = {
   model?: string;
   effort?: string;
@@ -65,23 +67,23 @@ export function modelName(models: ModelRef[] | undefined, id: string): string {
 
 const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
   permissions: {
-    ":read-only": "Read only",
-    ":workspace": "Workspace",
-    "auto-review": "Auto-review",
-    ":danger-full-access": "Full access",
-    "full-access": "Full access",
-    manual: "Ask",
-    acceptEdits: "Accept edits",
-    "accept-edits": "Accept edits",
-    auto: "Auto",
-    dontAsk: "Don't ask",
-    bypassPermissions: "Bypass",
+    ":read-only": "options.permissions.readOnly",
+    ":workspace": "options.permissions.workspace",
+    "auto-review": "options.permissions.autoReview",
+    ":danger-full-access": "options.permissions.fullAccess",
+    "full-access": "options.permissions.fullAccess",
+    manual: "options.permissions.ask",
+    acceptEdits: "options.permissions.acceptEdits",
+    "accept-edits": "options.permissions.acceptEdits",
+    auto: "options.permissions.auto",
+    dontAsk: "options.permissions.dontAsk",
+    bypassPermissions: "options.permissions.bypass",
   },
   speed: {
-    default: "Standard",
-    standard: "Standard",
-    priority: "Fast",
-    fast: "Fast",
+    default: "options.speed.standard",
+    standard: "options.speed.standard",
+    priority: "options.speed.fast",
+    fast: "options.speed.fast",
   },
 };
 
@@ -91,13 +93,19 @@ export function optionName(
   key: keyof Options,
   value: string,
   items: OptionItem[] = [],
+  tr: Translate = liveT(),
 ): string {
   if (!value) return "";
+  const nameKey = NAMES[key]?.[value];
   return (
-    NAMES[key]?.[value] ?? items.find((i) => i.value === value)?.label ?? value
+    (nameKey ? tr(nameKey) : undefined) ??
+    items.find((i) => i.value === value)?.label ??
+    value
   );
 }
 
 // Text for the dropdown entry that clears the override.
-export const defaultLabel = (name: string) =>
-  name && !/^default$/i.test(name) ? `Default (${name})` : "Default";
+export const defaultLabel = (name: string, tr: Translate = liveT()) =>
+  name && !/^default$/i.test(name)
+    ? tr("options.defaultWith", { name })
+    : tr("options.default");

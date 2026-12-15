@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import { api } from "../lib/api";
 import {
   NO_TABS,
@@ -18,6 +19,9 @@ export function usePreviewTabs(
   session: string | undefined,
   onError: (e: unknown) => void,
 ) {
+  const { t } = useI18n();
+  const trRef = useRef(t);
+  trRef.current = t;
   const [state, setState] = useState<PreviewTabs>(NO_TABS);
   const latest = useRef(state);
   latest.current = state;
@@ -28,7 +32,7 @@ export function usePreviewTabs(
   const refresh = useCallback(() => {
     const s = current.current;
     if (!s) return;
-    api<PreviewTabs>(url(s))
+    api<PreviewTabs>(url(s), "GET", undefined, trRef.current)
       .then(
         (v) => current.current === s && setState(keepMarks(v, latest.current)),
       )
@@ -46,7 +50,7 @@ export function usePreviewTabs(
       latest.current = next;
       const s = current.current;
       if (!s) return;
-      api<PreviewTabs>(url(s), "PUT", stored(next))
+      api<PreviewTabs>(url(s), "PUT", stored(next), trRef.current)
         .then(
           (v) =>
             current.current === s && setState(keepMarks(v, latest.current)),
@@ -64,16 +68,16 @@ export function usePreviewTabs(
     refresh,
     open: (tab: PreviewTab) => {
       const now = shown();
-      if (!(now && sameTarget(now, tab)) && !mayLeave()) return;
+      if (!(now && sameTarget(now, tab)) && !mayLeave(undefined, t)) return;
       save(openTab(latest.current, tab));
     },
     close: (i: number) => {
-      if (i === latest.current.active && !mayLeave()) return;
+      if (i === latest.current.active && !mayLeave(undefined, t)) return;
       save(closeTab(latest.current, i));
     },
     show: (i: number) => {
       if (i === latest.current.active) return;
-      if (!mayLeave()) return;
+      if (!mayLeave(undefined, t)) return;
       save({ ...latest.current, active: i });
     },
     update: (i: number, patch: Partial<PreviewTab>) =>

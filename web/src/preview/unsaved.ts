@@ -4,6 +4,8 @@
 
 const unsaved = new Map<symbol, string>();
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 const onUnload = (e: BeforeUnloadEvent) => {
   e.preventDefault();
   // Older browsers want a return value to ask.
@@ -23,15 +25,17 @@ export function markUnsaved(editor: symbol, name: string | null) {
 
 // Whether what would close the editor (or, without one, any editor) may go
 // ahead: nothing unsaved there, or the changes are to be discarded.
-export function mayLeave(editor?: symbol): boolean {
+export function mayLeave(editor?: symbol, tr?: Tr): boolean {
   const names = editor
     ? unsaved.has(editor)
       ? [unsaved.get(editor)!]
       : []
     : [...unsaved.values()];
   if (!names.length) return true;
-  if (!confirm(`Discard your unsaved changes to ${names.join(", ")}?`))
-    return false;
+  const message = tr
+    ? tr("preview.discardUnsaved", { names: names.join(", ") })
+    : `Discard your unsaved changes to ${names.join(", ")}?`;
+  if (!confirm(message)) return false;
   if (editor) markUnsaved(editor, null);
   else for (const k of [...unsaved.keys()]) markUnsaved(k, null);
   return true;

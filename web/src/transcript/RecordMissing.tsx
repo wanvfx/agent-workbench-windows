@@ -1,18 +1,22 @@
 import { AgentIcon } from "../components/AgentIcon";
 import type { RecordRemains } from "./useTranscript";
+import { useI18n } from "../i18n";
 
 // A Codex thread whose record is gone: Codex still lists it, but there is
 // nothing to show or continue. What its index keeps is shown instead.
 export function RecordMissing({ remains }: { remains: RecordRemains }) {
+  const { t: tr } = useI18n();
   const created = remains.created ? new Date(remains.created) : null;
   return (
     <div className="empty-conversation record-missing">
       <AgentIcon agent="codex" size={48} />
-      <h1>This conversation's record is gone.</h1>
+      <h1>{tr("transcript.recordMissing.title")}</h1>
       <p>
-        Codex still lists it, but its record file no longer exists, so it can't
-        be shown or continued.
-        {created && ` It was started on ${created.toLocaleDateString()}.`}
+        {tr("transcript.recordMissing.body")}
+        {created &&
+          tr("transcript.recordMissing.started", {
+            date: created.toLocaleDateString(),
+          })}
       </p>
       {remains.firstMessage && (
         <blockquote className="record-first-message">
@@ -21,7 +25,9 @@ export function RecordMissing({ remains }: { remains: RecordRemains }) {
       )}
       {remains.tokensUsed ? (
         <p className="subtle">
-          {remains.tokensUsed.toLocaleString()} tokens were used.
+          {tr("transcript.recordMissing.tokens", {
+            count: remains.tokensUsed.toLocaleString(),
+          })}
         </p>
       ) : null}
     </div>

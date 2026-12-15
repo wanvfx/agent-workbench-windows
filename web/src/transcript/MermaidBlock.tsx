@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { Code2, Maximize2, Workflow } from "lucide-react";
 import { CopyButton } from "./CopyButton";
 import { useEnv } from "./media";
+import { useI18n } from "../i18n";
 import {
   DiagramCacheContext,
   drawMermaid,
@@ -15,6 +16,7 @@ import {
 // A ```mermaid fence: the diagram once the reply is complete, its source
 // until then, if it is too large, or if it does not parse.
 export function MermaidBlock({ code }: { code: string }) {
+  const { t: tr } = useI18n();
   const streaming = useContext(StreamingContext);
   const cache = useContext(DiagramCacheContext);
   const theme = useThemeKey();
@@ -53,7 +55,7 @@ export function MermaidBlock({ code }: { code: string }) {
         {
           kind: "image",
           src: svgImage(svg.svg, svg.background),
-          title: "Diagram",
+          title: tr("transcript.diagram"),
         },
       ],
       0,
@@ -66,8 +68,10 @@ export function MermaidBlock({ code }: { code: string }) {
           <button
             type="button"
             className="copy-button"
-            aria-label={source ? "Show the diagram" : "Show the source"}
-            title={source ? "Diagram" : "Source"}
+            aria-label={
+              source ? tr("transcript.showDiagram") : tr("transcript.showSource")
+            }
+            title={source ? tr("transcript.diagram") : tr("transcript.source")}
             onClick={() => setSource(!source)}
           >
             {source ? <Workflow size={12} /> : <Code2 size={12} />}
@@ -77,20 +81,20 @@ export function MermaidBlock({ code }: { code: string }) {
           <button
             type="button"
             className="copy-button"
-            aria-label="Enlarge the diagram"
-            title="Enlarge"
+            aria-label={tr("transcript.enlargeDiagram")}
+            title={tr("transcript.enlarge")}
             onClick={enlarge}
           >
             <Maximize2 size={12} />
           </button>
         )}
-        <CopyButton text={code} label="Copy code" />
+        <CopyButton text={code} label={tr("transcript.copyCode")} />
       </div>
       {showDiagram ? (
         <button
           type="button"
           className="md-mermaid-figure"
-          aria-label="Diagram; enlarge"
+          aria-label={tr("transcript.diagramEnlarge")}
           onClick={enlarge}
           // Sanitized by Mermaid (strict security level).
           dangerouslySetInnerHTML={{ __html: svg.svg }}
@@ -102,7 +106,7 @@ export function MermaidBlock({ code }: { code: string }) {
       )}
       {failed && (
         <p className="md-mermaid-error">
-          Diagram could not be drawn: {failed.error}
+          {tr("transcript.mermaid.failed", { error: failed.error })}
           {failed.reload && (
             <>
               {" "}
@@ -111,7 +115,7 @@ export function MermaidBlock({ code }: { code: string }) {
                 className="md-mermaid-reload"
                 onClick={() => location.reload()}
               >
-                Reload
+                {tr("transcript.reload")}
               </button>
             </>
           )}

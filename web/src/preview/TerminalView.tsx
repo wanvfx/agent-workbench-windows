@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
+import { useI18n } from "../i18n";
 import { api } from "../lib/api";
 import type { PreviewTab } from "./tabs";
 import { parseControl, retryDelay, socketUrl, terminalTheme } from "./terminal";
@@ -31,6 +32,7 @@ export function TerminalView({
   onRestart: () => void;
   onClose: () => void;
 }) {
+  const { t: tr } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>(
     tab.missing
@@ -192,9 +194,9 @@ export function TerminalView({
     <div className="preview-view terminal-view">
       <div className="preview-toolbar">
         <span title={tab.title}>
-          {tab.title || "Terminal"}
-          {state.kind === "connecting" && " · connecting…"}
-          {state.kind === "lost" && " · reconnecting…"}
+          {tab.title || tr("preview.tab.terminal")}
+          {state.kind === "connecting" && tr("preview.connectingSuffix")}
+          {state.kind === "lost" && tr("preview.reconnectingSuffix")}
         </span>
         {controls}
       </div>
@@ -202,35 +204,32 @@ export function TerminalView({
         {!ended && <div className="terminal-host" ref={host} />}
         {state.kind === "exited" && (
           <div className="preview-note">
-            <p>The shell exited ({state.code}).</p>
+            <p>{tr("preview.shellExited", { code: state.code })}</p>
             <div className="terminal-actions">
               <Button size="sm" onClick={onRestart}>
-                Start a new shell
+                {tr("preview.startNewShell")}
               </Button>
               <Button size="sm" variant="outline" onClick={onClose}>
-                Close
+                {tr("common.close")}
               </Button>
             </div>
           </div>
         )}
         {state.kind === "missing" && (
           <div className="preview-note">
-            <p>This terminal ended when the workbench restarted.</p>
+            <p>{tr("preview.terminalEnded")}</p>
             <div className="terminal-actions">
               <Button size="sm" onClick={onRestart}>
-                New terminal here
+                {tr("preview.newTerminalHere")}
               </Button>
               <Button size="sm" variant="outline" onClick={onClose}>
-                Close
+                {tr("common.close")}
               </Button>
             </div>
           </div>
         )}
         {state.kind === "signedout" && (
-          <p className="preview-note warn">
-            This device was signed out. Sign in again to use the terminal; it is
-            still running.
-          </p>
+          <p className="preview-note warn">{tr("preview.signedOut")}</p>
         )}
         {state.kind === "error" && (
           <p className="preview-note warn">{state.message}</p>

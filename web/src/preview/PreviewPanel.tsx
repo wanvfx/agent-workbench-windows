@@ -27,6 +27,7 @@ import {
   type PreviewMode,
 } from "../lib/preview";
 import { Button } from "../components/ui/button";
+import { useI18n } from "../i18n";
 import {
   VIEWPORTS,
   scaleFor,
@@ -75,6 +76,7 @@ export function PreviewPanel({
   onError: (e: unknown) => void;
 }) {
   const { state } = tabs;
+  const { t: tr } = useI18n();
   const active = state.tabs[state.active];
   const [starting, setStarting] = useState(false);
   // A new terminal: a shell in the session's directory, in a tab of its own.
@@ -84,6 +86,8 @@ export function PreviewPanel({
     api<{ id: string; title: string }>(
       `sessions/${encodeURIComponent(session)}/terminals`,
       "POST",
+      undefined,
+      tr,
     )
       .then((t) => {
         const tab: PreviewTab = {
@@ -108,7 +112,11 @@ export function PreviewPanel({
   };
   return (
     <>
-      <div className="preview-tabs" role="tablist" aria-label="Previews">
+      <div
+        className="preview-tabs"
+        role="tablist"
+        aria-label={tr("preview.tabsLabel")}
+      >
         <button
           role="tab"
           aria-selected={state.active === -1}
@@ -116,7 +124,7 @@ export function PreviewPanel({
           onClick={() => tabs.show(-1)}
         >
           <Folder size={13} aria-hidden />
-          <span>Files</span>
+          <span>{tr("preview.files")}</span>
         </button>
         {state.tabs.map((t, i) => (
           <div
@@ -131,7 +139,7 @@ export function PreviewPanel({
             <button
               role="tab"
               aria-selected={i === state.active}
-              title={tabLabel(t)}
+              title={tabLabel(t, tr)}
               onClick={() => tabs.show(i)}
             >
               {t.kind === "terminal" ? (
@@ -141,12 +149,14 @@ export function PreviewPanel({
               ) : (
                 <Globe size={13} aria-hidden />
               )}
-              <span>{tabTitle(t)}</span>
+              <span>{tabTitle(t, tr)}</span>
             </button>
             <button
               className="preview-tab-close"
-              aria-label={`Close ${tabTitle(t)}`}
-              onClick={() => void closeTab(tabs, i, onError)}
+              aria-label={tr("preview.closeTabNamed", {
+                name: tabTitle(t, tr),
+              })}
+              onClick={() => void closeTab(tabs, i, onError, tr)}
             >
               <X size={12} />
             </button>
@@ -154,8 +164,8 @@ export function PreviewPanel({
         ))}
         <button
           className="preview-tab new-terminal"
-          aria-label="New terminal"
-          title="New terminal (a shell in this session's folder)"
+          aria-label={tr("preview.newTerminal")}
+          title={tr("preview.newTerminalTitle")}
           disabled={starting}
           onClick={() => newTerminal()}
         >
@@ -166,7 +176,7 @@ export function PreviewPanel({
         <div
           className="preview-progress"
           role="progressbar"
-          aria-label="Opening"
+          aria-label={tr("preview.opening")}
         />
       )}
       {active?.kind === "terminal" ? (
@@ -178,11 +188,15 @@ export function PreviewPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={expanded ? "Back to the conversation" : "Expand"}
+                aria-label={
+                  expanded
+                    ? tr("preview.backToConversation")
+                    : tr("preview.expand")
+                }
                 title={
                   expanded
-                    ? "Back to the conversation"
-                    : "Expand over the conversation"
+                    ? tr("preview.backToConversation")
+                    : tr("preview.expandTitle")
                 }
                 onClick={() => onExpand(!expanded)}
               >
@@ -191,9 +205,11 @@ export function PreviewPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Close terminal"
-                title="Close terminal"
-                onClick={() => void closeTab(tabs, state.active, onError)}
+                aria-label={tr("preview.closeTerminal")}
+                title={tr("preview.closeTerminal")}
+                onClick={() =>
+                  void closeTab(tabs, state.active, onError, tr)
+                }
               >
                 <X size={14} />
               </Button>
@@ -201,7 +217,7 @@ export function PreviewPanel({
           }
           onEnded={(patch) => tabs.update(state.active, patch)}
           onRestart={() => newTerminal(state.active)}
-          onClose={() => void closeTab(tabs, state.active, onError)}
+          onClose={() => void closeTab(tabs, state.active, onError, tr)}
         />
       ) : active ? (
         <TabView
@@ -209,7 +225,7 @@ export function PreviewPanel({
           session={session}
           tab={active}
           onUpdate={(patch) => tabs.update(state.active, patch)}
-          onClose={() => void closeTab(tabs, state.active, onError)}
+          onClose={() => void closeTab(tabs, state.active, onError, tr)}
           expanded={expanded}
           onExpand={onExpand}
           onError={onError}
@@ -228,6 +244,7 @@ async function closeTab(
   tabs: PreviewTabsApi,
   i: number,
   onError: (e: unknown) => void,
+  tr?: (key: string, vars?: Record<string, string | number>) => string,
 ) {
   const t = tabs.state.tabs[i];
   if (t?.kind === "terminal") {
@@ -235,7 +252,9 @@ async function closeTab(
     if (
       running &&
       !confirm(
-        `Close ${tabTitle(t)}? Its shell and everything running in it stop.`,
+        tr
+          ? tr("preview.closeTerminalConfirm", { name: tabTitle(t, tr) })
+          : `Close ${tabTitle(t)}? Its shell and everything running in it stop.`,
       )
     )
       return;
@@ -248,7 +267,10 @@ async function closeTab(
     return;
   }
   if (t?.command && t.preview && t.running) {
-    if (confirm(`Stop ${t.command} too? Cancel keeps it running.`))
+    const message = tr
+      ? tr("preview.stopServiceConfirm", { command: t.command })
+      : `Stop ${t.command} too? Cancel keeps it running.`;
+    if (confirm(message))
       await api("previews/" + t.preview, "DELETE").catch(onError);
   }
   tabs.close(i);
@@ -277,6 +299,7 @@ function TabView({
   onExpand: (expanded: boolean) => void;
   onError: (e: unknown) => void;
 }) {
+  const { t: tr } = useI18n();
   const [view, setView] = useState<View>({ kind: "loading" });
   // Bumped to load the page again.
   const [load, setLoad] = useState(0);
@@ -314,7 +337,12 @@ function TabView({
       });
     type Opened = { preview: Preview; grant: string };
     if (tab.kind === "file") {
-      api<Opened>("previews", "POST", { session, kind: "file", path: tab.path })
+      api<Opened>(
+        "previews",
+        "POST",
+        { session, kind: "file", path: tab.path },
+        tr,
+      )
         .then(page)
         .catch(fail);
     } else {
@@ -323,18 +351,26 @@ function TabView({
       const attach = () =>
         tab.command
           ? Promise.reject(new Error("stopped"))
-          : api<Opened>("previews", "POST", {
-              session,
-              kind: "service",
-              target: tab.target,
-            }).then((r) => {
+          : api<Opened>(
+              "previews",
+              "POST",
+              {
+                session,
+                kind: "service",
+                target: tab.target,
+              },
+              tr,
+            ).then((r) => {
               onUpdate({ preview: r.preview.id, running: true });
               return r;
             });
       (tab.preview
-        ? api<Opened>(`previews/${tab.preview}/authorize`, "POST", {}).catch(
-            attach,
-          )
+        ? api<Opened>(
+            `previews/${tab.preview}/authorize`,
+            "POST",
+            {},
+            tr,
+          ).catch(attach)
         : attach()
       )
         .then(page)
@@ -435,6 +471,7 @@ function TabView({
       `previews/${page.preview.id}/authorize`,
       "POST",
       {},
+      tr,
     )
       .then((r) => submitGrant(r.preview, r.grant, name))
       .catch((e) => {
@@ -458,11 +495,13 @@ function TabView({
     <Button
       variant="ghost"
       size="icon"
-      aria-label={expanded ? "Back to the conversation" : "Expand"}
+      aria-label={
+        expanded ? tr("preview.backToConversation") : tr("preview.expand")
+      }
       title={
         expanded
-          ? "Back to the conversation (Esc)"
-          : "Expand over the conversation"
+          ? tr("preview.expandBackTitle")
+          : tr("preview.expandTitle")
       }
       onClick={() => onExpand(!expanded)}
     >
@@ -473,8 +512,8 @@ function TabView({
     <Button
       variant="ghost"
       size="icon"
-      aria-label="Close tab"
-      title="Close tab"
+      aria-label={tr("preview.closeTab")}
+      title={tr("preview.closeTab")}
       onClick={onClose}
     >
       <X size={14} />
@@ -512,13 +551,13 @@ function TabView({
   return (
     <div className="preview-view" ref={root}>
       <div className="preview-toolbar">
-        <span title={tabLabel(tab)}>{tabLabel(tab)}</span>
+        <span title={tabLabel(tab, tr)}>{tabLabel(tab, tr)}</span>
         {changed && (
           <button
             className="preview-updated"
             onClick={() => setLoad((n) => n + 1)}
           >
-            Updated · Reload
+            {tr("preview.updatedReload")}
           </button>
         )}
         {canEdit && (
@@ -526,25 +565,28 @@ function TabView({
             variant="ghost"
             size="sm"
             className="preview-edit"
-            aria-label="Edit"
-            title="Edit this file"
+            aria-label={tr("preview.edit")}
+            title={tr("preview.editTitle")}
             onClick={() => setEditing(true)}
           >
             <SquarePen size={14} />
-            <span>Edit</span>
+            <span>{tr("preview.edit")}</span>
           </Button>
         )}
         {!asText && (
           <select
-            aria-label="Page width"
+            aria-label={tr("preview.pageWidth")}
             value={viewport}
             onChange={(e) => pickViewport(e.target.value as ViewportId)}
           >
             {VIEWPORTS.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.width
-                  ? `${v.label} ${v.width}${v.id === viewport && scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}`
-                  : v.label}
+                {(() => {
+                  const label = tr(v.labelKey);
+                  return v.width
+                    ? `${label} ${v.width}${v.id === viewport && scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}`
+                    : label;
+                })()}
               </option>
             ))}
           </select>
@@ -552,8 +594,8 @@ function TabView({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Reload"
-          title={busy ? "Loading…" : "Reload"}
+          aria-label={tr("preview.reload")}
+          title={busy ? tr("preview.loading") : tr("preview.reload")}
           aria-busy={busy}
           onClick={() => setLoad((n) => n + 1)}
         >
@@ -564,8 +606,8 @@ function TabView({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Full screen"
-            title="Full screen"
+            aria-label={tr("preview.fullScreen")}
+            title={tr("preview.fullScreen")}
             onClick={() =>
               void root.current?.requestFullscreen().catch(() => {})
             }
@@ -577,9 +619,11 @@ function TabView({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Download"
-            title="Download this file"
-            onClick={() => void download(session, tab.path!).catch(onError)}
+            aria-label={tr("files.download")}
+            title={tr("preview.downloadThisFile")}
+            onClick={() =>
+              void download(session, tab.path!, undefined, tr).catch(onError)
+            }
           >
             <Download size={14} />
           </Button>
@@ -588,8 +632,8 @@ function TabView({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Open in a new tab"
-            title="Open in a new tab"
+            aria-label={tr("preview.openNewTab")}
+            title={tr("preview.openNewTab")}
             onClick={openTab}
           >
             <ExternalLink size={14} />
@@ -599,29 +643,35 @@ function TabView({
       </div>
       <div className="preview-stage" ref={stage} aria-busy={busy}>
         {busy && <div className="preview-progress" aria-hidden />}
-        {view.kind === "loading" && <p className="preview-note">Loading…</p>}
+        {view.kind === "loading" && (
+          <p className="preview-note">{tr("preview.loading")}</p>
+        )}
         {view.kind === "error" && (
           <p className="preview-note warn">
-            {tab.missing ? "This file is no longer there." : view.message}
+            {tab.missing ? tr("preview.fileGone") : view.message}
           </p>
         )}
         {view.kind === "stopped" && (
           <div className="preview-note">
             <p>
-              {tab.command} stopped (the workbench restarted, or it was
-              stopped).
+              {tr("preview.serviceStopped", { command: tab.command ?? "" })}
             </p>
             <Button
               size="sm"
               disabled={starting}
               onClick={() => {
                 setStarting(true);
-                api<{ preview: Preview; grant: string }>("previews", "POST", {
-                  session,
-                  kind: "service",
-                  command: tab.command,
-                  port: tab.port,
-                })
+                api<{ preview: Preview; grant: string }>(
+                  "previews",
+                  "POST",
+                  {
+                    session,
+                    kind: "service",
+                    command: tab.command,
+                    port: tab.port,
+                  },
+                  tr,
+                )
                   .then((r) => {
                     onUpdate({ preview: r.preview.id, running: true });
                     setLoad((n) => n + 1);
@@ -630,14 +680,15 @@ function TabView({
                   .finally(() => setStarting(false));
               }}
             >
-              {starting ? "Starting…" : "Start again"}
+              {starting ? tr("preview.starting") : tr("preview.startAgain")}
             </Button>
           </div>
         )}
         {page && page.mode === "unavailable" && !asText && (
           <p className="preview-note">
-            Web services open only in a browser on the workbench computer, at{" "}
-            {canonicalAddress(page.preview)}. Files open anywhere.
+            {tr("preview.unavailable", {
+              address: canonicalAddress(page.preview),
+            })}
           </p>
         )}
         {page && asText && tab.path && (
@@ -654,7 +705,7 @@ function TabView({
         {page && page.mode !== "unavailable" && !asText && (
           <iframe
             key={`${frameName}`}
-            title="Preview"
+            title={tr("preview.frameTitle")}
             name={frameName}
             className={"preview-frame" + (width ? " sized" : "")}
             onLoad={frameLoaded}

@@ -1,6 +1,12 @@
 import { ATTENTION_LABEL } from "../attention";
+import { sidebarPart } from "../i18n/parts/sidebar";
 // Sidebar view model: pinned, active and a project → session → subsession
 // tree, derived from native sessions plus workbench-only preferences.
+
+export type Translate = (
+  key: string,
+  vars?: Record<string, string | number>,
+) => string;
 
 export type Session = {
   workspace?: string;
@@ -89,22 +95,20 @@ export const ACTIVE = [
 ];
 const BUSY = ["running", "waiting", "starting"];
 
-// The folder a session is filed under. A session whose native record never
-// named one (a Claude transcript read before its cwd line, a thread whose
-// folder was deleted) falls back to a fixed label rather than "", so the code
-// downstream that splits this string to show the project still has one.
-export const namespaceOf = (s: Session) =>
-  s.workspace || s.cwd || "(unknown folder)";
+export const namespaceOf = (s: Session) => s.workspace || s.cwd;
 
 // Shortest unique trailing path label among all projects.
-export function workspaceName(path: string, paths: string[]) {
+export function workspaceName(path: string, paths: string[], t?: Translate) {
   const parts = path.split("/").filter(Boolean);
   for (let n = 1; n <= parts.length; n++) {
     const label = parts.slice(-n).join("/");
     if (paths.filter((p) => p === path || p.endsWith("/" + label)).length === 1)
       return label;
   }
-  return path || "No workspace";
+  return (
+    path ||
+    (t ? t("sidebar.noWorkspace") : sidebarPart.en["sidebar.noWorkspace"])
+  );
 }
 
 export const displayTitle = (s: Session, p: Prefs) =>
@@ -156,18 +160,33 @@ export function waitingCard<S extends Session>(
     .map((s) => ({ ...s, title: displayTitle(s, prefs) }));
 }
 
-export function relativeTime(iso: string, now: number): string {
-  const t = Date.parse(iso);
-  if (!t) return "";
-  const m = Math.max(0, Math.round((now - t) / 60000));
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
+export function relativeTime(iso: string, now: number, t?: Translate): string {
+  const time = Date.parse(iso);
+  if (!time) return "";
+  const m = Math.max(0, Math.round((now - time) / 60000));
+  const en = sidebarPart.en;
+  if (m < 1) return t ? t("sidebar.time.now") : en["sidebar.time.now"];
+  if (m < 60)
+    return t
+      ? t("sidebar.time.minutes", { n: m })
+      : en["sidebar.time.minutes"].replace("{n}", String(m));
   const h = Math.round(m / 60);
-  if (h < 24) return `${h}h`;
+  if (h < 24)
+    return t
+      ? t("sidebar.time.hours", { n: h })
+      : en["sidebar.time.hours"].replace("{n}", String(h));
   const d = Math.round(h / 24);
-  if (d < 7) return `${d}d`;
-  if (d < 30) return `${Math.round(d / 7)}w`;
-  return new Date(t).toLocaleDateString(undefined, {
+  if (d < 7)
+    return t
+      ? t("sidebar.time.days", { n: d })
+      : en["sidebar.time.days"].replace("{n}", String(d));
+  if (d < 30) {
+    const w = Math.round(d / 7);
+    return t
+      ? t("sidebar.time.weeks", { n: w })
+      : en["sidebar.time.weeks"].replace("{n}", String(w));
+  }
+  return new Date(time).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
   });

@@ -1,4 +1,6 @@
 // CLI reset timestamps are Unix seconds (Codex) or ISO strings (Claude).
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 function resetMillis(value: unknown): number {
   return typeof value === "number"
     ? value * 1000
@@ -10,11 +12,19 @@ function resetMillis(value: unknown): number {
 export function resetTime(
   value: unknown,
   now = Date.now(),
+  tr?: Tr,
 ): string | undefined {
   const at = resetMillis(value);
   if (!Number.isFinite(at)) return undefined;
   const minutes = Math.max(0, Math.ceil((at - now) / 60000));
   const days = Math.floor(minutes / 1440);
+  if (tr)
+    return tr("lib.quota.reset", {
+      time: new Date(at).toLocaleString(),
+      d: days ? tr("lib.quota.day", { d: days }) : "",
+      h: Math.floor((minutes % 1440) / 60),
+      m: minutes % 60,
+    });
   return `${new Date(at).toLocaleString()} (in ${days ? `${days}d ` : ""}${Math.floor((minutes % 1440) / 60)}h ${minutes % 60}m)`;
 }
 
@@ -30,7 +40,10 @@ export type QuotaWindow = {
 export function quotaWindows(
   agent: string,
   usage?: Record<string, any>,
+  tr?: Tr,
 ): QuotaWindow[] {
+  const weekly = tr ? tr("lib.quota.weekly") : "Weekly";
+  const quota = tr ? tr("lib.quota.quota") : "Quota";
   const percent = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value)
       ? Math.max(0, Math.min(100, value))
@@ -52,10 +65,10 @@ export function quotaWindows(
           w.windowDurationMins === 300
             ? "5h"
             : w.windowDurationMins === 10080
-              ? "Weekly"
+              ? weekly
               : w.windowDurationMins > 0
                 ? `${w.windowDurationMins}m`
-                : "Quota",
+                : quota,
         scope:
           id === "codex" ? undefined : pool.limitName || pool.limitId || id,
         percent: percent(w.usedPercent),
@@ -78,7 +91,11 @@ export function quotaWindows(
         const kind =
           win === "5h" ? "session" : win === "weekly" ? "weekly_all" : win || "quota";
         const label =
-          win === "5h" ? "5h" : win === "weekly" ? "Weekly" : String(b?.name || "Quota");
+          win === "5h"
+            ? "5h"
+            : win === "weekly"
+              ? weekly
+              : String(b?.name || quota);
         // agy reports epoch zero when a bucket hasn't been touched yet.
         const resetsAt =
           b?.reset_time && !String(b.reset_time).startsWith("1970-01-01")
@@ -87,7 +104,9 @@ export function quotaWindows(
         return {
           kind,
           label,
-          scope: primary ? undefined : String(g?.name || "Other"),
+          scope: primary
+            ? undefined
+            : String(g?.name || (tr ? tr("lib.quota.other") : "Other")),
           percent: rem == null ? undefined : percent((1 - rem) * 100),
           resetsAt,
         };
@@ -108,13 +127,17 @@ export function quotaWindows(
       q.kind === "session"
         ? "5h"
         : q.kind === "weekly_all" || q.kind === "weekly_scoped"
-          ? "Weekly"
-          : String(q.kind || "Quota"),
+          ? weekly
+          : String(q.kind || quota),
     scope:
       typeof q.scope === "string"
         ? q.scope
         : q.scope?.model?.display_name ||
-          (q.kind === "weekly_scoped" ? "Model-specific" : undefined),
+          (q.kind === "weekly_scoped"
+            ? tr
+              ? tr("lib.quota.modelSpecific")
+              : "Model-specific"
+            : undefined),
     percent: percent(q.percent),
     resetsAt: q.resets_at,
   }));
@@ -128,8 +151,9 @@ export function quotaSummary(
   agent: string,
   usage?: Record<string, any>,
   now = Date.now(),
+  tr?: Tr,
 ): { label: string; left: number; reset?: string }[] {
-  const windows = quotaWindows(agent, usage);
+  const windows = quotaWindows(agent, usage, tr);
   return ["session", "weekly_all"].flatMap((kind) => {
     const q = windows.find((q) => q.kind === kind && !q.scope);
     if (!q || q.percent == null || quotaExpired(q, now)) return [];
@@ -137,7 +161,7 @@ export function quotaSummary(
       {
         label: q.label,
         left: 100 - q.percent,
-        reset: resetTime(q.resetsAt, now),
+        reset: resetTime(q.resetsAt, now, tr),
       },
     ];
   });

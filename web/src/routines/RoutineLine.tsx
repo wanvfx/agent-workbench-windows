@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api } from "../lib/api";
+import { useI18n } from "../i18n";
 import { describeWhen, routineState, type Routine } from "./when";
 import { Heartbeat } from "./Heartbeat";
 import { RunNowButton } from "./RunNowButton";
@@ -25,6 +26,7 @@ export function RoutineLine({
   // Off while all its runs show below it (an open routine in Settings).
   heartbeat?: boolean;
 }) {
+  const { t: tr } = useI18n();
   const [error, setError] = useState("");
   const toggle = async () => {
     setError("");
@@ -35,7 +37,7 @@ export function RoutineLine({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const state = routineState(r);
+  const state = routineState(r, undefined, tr);
   return (
     <div className="routine-line">
       <div className="routine-line-head">
@@ -45,27 +47,34 @@ export function RoutineLine({
             type="button"
             role="switch"
             aria-checked={r.enabled}
-            aria-label={`${r.name}: ${r.enabled ? "turn off" : "turn on"}`}
+            aria-label={tr(
+              r.enabled ? "routines.line.turnOff" : "routines.line.turnOn",
+              { name: r.name },
+            )}
             className="routine-switch"
             onClick={() => void toggle()}
           >
-            {r.enabled ? "On" : "Off"}
+            {tr(r.enabled ? "routines.switch.on" : "routines.switch.off")}
           </button>
           <RunNowButton
             id={r.id}
             iconSize={13}
             // The server refuses it too (RunRoutine in routine.go).
             disabled={r.assistantOff}
-            title={r.assistantOff ? "Its assistant is turned off" : undefined}
+            title={
+              r.assistantOff ? tr("routines.line.assistantOff") : undefined
+            }
             onStarted={onChanged}
           />
         </div>
       </div>
       <div className="routine-line-meta">
-        <span>{describeWhen(r.when)}</span>
+        <span>{describeWhen(r.when, tr)}</span>
         {state && <span>{state}</span>}
         {r.last?.status === "failed" && (
-          <span className="routine-last-failed">Last run failed</span>
+          <span className="routine-last-failed">
+            {tr("routines.line.lastFailed")}
+          </span>
         )}
         {heartbeat && (
           <Heartbeat compact runs={r.recent ?? []} onOpen={onOpenRuns} />

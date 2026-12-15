@@ -21,6 +21,7 @@ import {
   type State,
 } from "../transcript/reducer";
 import { Timeline } from "../transcript/Timeline";
+import { useI18n, type StringKey } from "../i18n";
 import { ApprovalCard } from "../approval/ApprovalCard";
 import { StatusLine } from "../composer/StatusLine";
 import { Button } from "../components/ui/button";
@@ -47,13 +48,13 @@ export type SideChat = {
 };
 const path = (id: string) => `side-chats/${encodeURIComponent(id)}`;
 // Worded and colored like the session status pill in the conversation header.
-const statusText: Record<string, string> = {
-  idle: "Idle",
-  running: "Running",
-  closing: "Closing",
-  closed: "Closed",
-  interrupted: "Interrupted",
-  cleanup_failed: "Cleanup failed",
+const statusKey: Record<string, StringKey> = {
+  idle: "side.status.idle",
+  running: "side.status.running",
+  closing: "side.status.closing",
+  closed: "side.status.closed",
+  interrupted: "side.status.interrupted",
+  cleanup_failed: "side.status.cleanup_failed",
 };
 const pill = (s: string) => (s === "cleanup_failed" ? "error" : s);
 
@@ -81,6 +82,7 @@ export function SidePanel({
   const [error, setError] = useState("");
   const [ask, setAsk] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const { t } = useI18n();
   const report = (e: unknown) =>
     setError(e instanceof Error ? e.message : String(e));
   const listPath = `sessions/${encodeURIComponent(parent)}/side-chats`;
@@ -127,7 +129,7 @@ export function SidePanel({
     // elsewhere Esc keeps interrupting the main turn.
     <aside
       className={"side-chat" + (open ? "" : " hidden")}
-      aria-label="Side chat"
+      aria-label={t("side.title")}
       aria-hidden={!open}
       onKeyDown={(e) => {
         if (
@@ -143,14 +145,12 @@ export function SidePanel({
     >
       <header className="panel-header">
         <MessagesSquare size={15} aria-hidden />
-        <h3>Side chat</h3>
+        <h3>{t("side.title")}</h3>
         <Button
           variant="ghost"
           size="icon"
-          aria-label="New side chat"
-          title={
-            live ? "Close the live side chat to start another" : "New side chat"
-          }
+          aria-label={t("side.new")}
+          title={live ? t("side.newBlocked") : t("side.new")}
           disabled={!!live}
           onClick={create}
         >
@@ -159,8 +159,8 @@ export function SidePanel({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Refresh history"
-          title="Refresh history"
+          aria-label={t("side.refresh")}
+          title={t("side.refresh")}
           disabled={refreshing}
           onClick={() => void refresh().catch(report)}
         >
@@ -170,8 +170,8 @@ export function SidePanel({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close side chat"
-            title="Close side chat and release it…"
+            aria-label={t("side.close")}
+            title={t("side.closeTitle")}
             onClick={() => setAsk(true)}
           >
             <X size={17} />
@@ -180,8 +180,8 @@ export function SidePanel({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Hide side chat"
-          title="Hide side chat (Esc) — it keeps going"
+          aria-label={t("side.hide")}
+          title={t("side.hideTitle")}
           onClick={onHide}
         >
           <ChevronsRight size={17} />
@@ -189,14 +189,14 @@ export function SidePanel({
       </header>
       <div className="side-chat-nav">
         <select
-          aria-label="Side chat history"
+          aria-label={t("side.history")}
           value={selected}
           onChange={(e) => setSelected(e.target.value)}
         >
-          {!list.length && <option value="">No side chats yet</option>}
+          {!list.length && <option value="">{t("side.none")}</option>}
           {list.map((x) => (
             <option value={x.id} key={x.id}>
-              {terminal(x.status) ? "Read-only" : "Live"} ·{" "}
+              {terminal(x.status) ? t("side.readOnly") : t("side.live")} ·{" "}
               {new Date(x.created).toLocaleString()}
             </option>
           ))}
@@ -220,10 +220,10 @@ export function SidePanel({
       ) : (
         <div className="artifact-empty side-chat-empty">
           <MessagesSquare size={28} />
-          <p>Ask alongside the main task without interrupting it.</p>
+          <p>{t("side.empty")}</p>
           <Button variant="outline" size="sm" onClick={create}>
             <Plus size={14} />
-            New side chat
+            {t("side.new")}
           </Button>
         </div>
       )}
@@ -242,6 +242,7 @@ function SideView({
   setAsk: (v: boolean) => void;
   onStatus: (v: SideChat) => void;
 }) {
+  const { t } = useI18n();
   const [side, setSide] = useState<SideChat>();
   const [state, setState] = useState<State>(emptyState);
   const [pending, setPending] = useState<WorkbenchEvent[]>([]);
@@ -324,7 +325,7 @@ function SideView({
         });
         source.onerror = () => {
           if (!cancelled)
-            setError("Side chat connection interrupted. Reconnecting…");
+            setError(t("side.connInterrupted"));
         };
         source.onopen = () => setError("");
       })
@@ -394,9 +395,9 @@ function SideView({
       {side && (
         <div className="side-chat-status" role="status">
           <span className={"status-pill " + pill(side.status)}>
-            {statusText[side.status] ?? side.status}
+            {statusKey[side.status] ? t(statusKey[side.status]) : side.status}
           </span>
-          {terminal(side.status) && <span>Read-only record</span>}
+          {terminal(side.status) && <span>{t("side.readOnlyRecord")}</span>}
         </div>
       )}
       {(error || side?.error) && (
@@ -468,8 +469,8 @@ function SideView({
             }
             hint={
               side?.status === "closing"
-                ? "releasing its resources"
-                : "esc stops"
+                ? t("side.hintReleasing")
+                : t("side.hintEscStops")
             }
           />
         </div>
@@ -482,7 +483,7 @@ function SideView({
           onClick={() => setAsk(true)}
         >
           <RefreshCw size={14} />
-          Retry cleanup
+          {t("side.retryCleanup")}
         </Button>
       ) : (
         side &&
@@ -497,13 +498,13 @@ function SideView({
               }}
             >
               <textarea
-                aria-label="Side question"
+                aria-label={t("side.question")}
                 placeholder={
                   steering
-                    ? "Steer Codex's answer…"
+                    ? t("side.placeholderSteer")
                     : ready
-                      ? "Ask a side question…"
-                      : "Write your next question; stop the answer or wait for it…"
+                      ? t("side.placeholderAsk")
+                      : t("side.placeholderWait")
                 }
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -535,8 +536,8 @@ function SideView({
                       type="button"
                       variant="outline"
                       className="composer-stop"
-                      aria-label="Stop side answer"
-                      title="Stop the answer and ask again"
+                      aria-label={t("side.stop")}
+                      title={t("side.stopTitle")}
                       onClick={() => void stop()}
                     >
                       <Square size={11} fill="currentColor" />
@@ -547,14 +548,14 @@ function SideView({
                     type="submit"
                     className="composer-send"
                     aria-label={
-                      steering ? "Steer side answer" : "Send side question"
+                      steering ? t("side.ariaSteer") : t("side.ariaSend")
                     }
                     title={
                       steering
-                        ? "Steer (Enter)"
+                        ? t("side.titleSteer")
                         : ready
-                          ? "Send (Enter)"
-                          : "Stop the answer or wait for it"
+                          ? t("side.titleSend")
+                          : t("side.titleWait")
                     }
                     disabled={!ready || !text.trim()}
                   >
@@ -564,7 +565,7 @@ function SideView({
               </div>
             </form>
             <div className="composer-hint">
-              ↵ send · ⇧↵ / Alt↵ new line · esc {running ? "stops" : "hides"}
+              {running ? t("side.hintRunning") : t("side.hintIdle")}
             </div>
           </div>
         )
@@ -572,21 +573,17 @@ function SideView({
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent className="modal modal-content confirm-dialog">
           <DialogTitle asChild>
-            <h2>Close side chat?</h2>
+            <h2>{t("side.closeAsk")}</h2>
           </DialogTitle>
-          <p>
-            Stop this side chat and release its resources? Its transcript stays
-            here as a read-only record. To keep it going, hide the panel
-            instead. The main chat is not affected.
-          </p>
-          {text && <p>The unsent draft will be discarded.</p>}
+          <p>{t("side.closeBody")}</p>
+          {text && <p>{t("side.draftDiscarded")}</p>}
           <div className="confirm-actions">
             <Button variant="ghost" onClick={() => setAsk(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button className="danger-button" onClick={() => void close()}>
               <X size={14} />
-              Close and release resources
+              {t("side.closeRelease")}
             </Button>
           </div>
         </DialogContent>

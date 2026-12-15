@@ -3,6 +3,10 @@
 // its answer ("%%moss …"). "%" only counts at the start of a word, so "60%"
 // and "%20" in a link stay text; a full-width "％" counts too (Chinese
 // input).
+import {
+  composerEnglish,
+  type ComposerTranslate,
+} from "../i18n/parts/composer";
 
 export type Target = {
   // What follows "%": an assistant's folder, or a session id's first 8.
@@ -149,6 +153,7 @@ export function routeTargets(
   text: string,
   targets: Target[],
   from: string,
+  t: ComposerTranslate = composerEnglish,
 ): TargetRoute {
   const found = mentions(text, targets);
   if (!found.length) return { kind: "none" };
@@ -156,8 +161,7 @@ export function routeTargets(
   if (delegate && found.some((m) => !m.delegate))
     return {
       kind: "error",
-      message:
-        "Use either %name (send it there) or %%name (ask through this session), not both.",
+      message: t("composer.targets.bothError"),
     };
   let out = "";
   let at = 0;
@@ -183,7 +187,7 @@ export function routeTargets(
   }
   const body = out.trim();
   if (!body)
-    return { kind: "error", message: "Write the message after the name." };
+    return { kind: "error", message: t("composer.targets.emptyError") };
   const quoted = from.replace(/["\n\]]/g, " ").trim();
   return {
     kind: "direct",

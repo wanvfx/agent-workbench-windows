@@ -17,13 +17,18 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { SettingsDisclosure } from "../components/settings/SettingsDisclosure";
+import { useI18n } from "../i18n";
 
 type Agent = "claude" | "codex" | "agy";
+
+const agentName = (a: string) =>
+  a === "codex" ? "Codex" : a === "agy" ? "Antigravity" : "Claude";
 
 // Assistants from a catalog (docs/architecture.md#catalogs): what it offers, Install, and for a
 // repository made before catalogs, binding its assistants to it. The
 // catalogs themselves are a list of git addresses.
 export function CatalogSection() {
+  const { t: tr } = useI18n();
   const [sources, setSources] = useState<{ url: string }[] | null>(null);
   const [url, setUrl] = useState("");
   const [list, setList] = useState<CatalogEntry[] | null>(null);
@@ -108,7 +113,7 @@ export function CatalogSection() {
     <SettingsDisclosure
       id="catalog"
       domId="catalog-section"
-      title="Add from a catalog"
+      title={tr("catalog.addFromCatalog")}
       className="catalog-section"
       force={asked}
       // Unfolded by the user: listed, unless it is already. Never when
@@ -116,14 +121,13 @@ export function CatalogSection() {
       onOpenChange={(o) => o && url && !list && !loading && void load(url)}
     >
       <p className="subtle">
-        Ready-made assistants others share. Its definition comes from the
-        catalog; your settings and records stay yours.
+        {tr("catalog.intro")}
       </p>
       {sources && !editing && (
         <div className="catalog-bar">
           {sources.length > 1 ? (
             <select
-              aria-label="Catalog"
+              aria-label={tr("catalog.catalog")}
               value={url}
               disabled={loading}
               onChange={(e) => {
@@ -151,7 +155,7 @@ export function CatalogSection() {
             ) : (
               <RefreshCw size={14} />
             )}
-            {list ? "Check again" : "Browse"}
+            {tr(list ? "catalog.checkAgain" : "catalog.browse")}
           </Button>
         </div>
       )}
@@ -159,7 +163,7 @@ export function CatalogSection() {
         <div className="catalog-edit">
           <label className="routine-field">
             <span className="routine-label">
-              Catalogs: one git address per line
+              {tr("catalog.catalogsLabel")}
             </span>
             <Textarea
               rows={3}
@@ -169,10 +173,10 @@ export function CatalogSection() {
           </label>
           <div className="confirm-actions">
             <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
-              Cancel
+              {tr("common.cancel")}
             </Button>
             <Button size="sm" onClick={() => void saveSources()}>
-              Save
+              {tr("catalog.save")}
             </Button>
           </div>
         </div>
@@ -183,10 +187,12 @@ export function CatalogSection() {
           {list.map((e) => (
             <CatalogItem key={e.path} entry={e} onInstalled={() => load(url)} />
           ))}
-          {list.length === 0 && <li className="subtle">No assistants yet.</li>}
+          {list.length === 0 && (
+            <li className="subtle">{tr("assistants.none")}</li>
+          )}
         </ul>
       )}
-      <SettingsDisclosure id="catalog-more" small title="More">
+      <SettingsDisclosure id="catalog-more" small title={tr("catalog.more")}>
         {!editing && (
           <div>
             <Button
@@ -197,7 +203,7 @@ export function CatalogSection() {
                 setEditing(true);
               }}
             >
-              Catalogs…
+              {tr("catalog.catalogs")}
             </Button>
           </div>
         )}
@@ -214,6 +220,7 @@ function CatalogItem({
   entry: CatalogEntry;
   onInstalled: () => void;
 }) {
+  const { t: tr } = useI18n();
   const agents = agentsOf(e);
   const [open, setOpen] = useState(false);
   const [dir, setDir] = useState(e.path);
@@ -255,18 +262,27 @@ function CatalogItem({
           <strong>{e.name}</strong>
           {e.description && <p className="subtle">{e.description}</p>}
         </div>
-        <span className="catalog-agents" title={`For ${agents.join(" and ")}`}>
+        <span
+          className="catalog-agents"
+          title={tr("catalog.forAgents", {
+            agents: agents
+              .map(agentName)
+              .join(tr("catalog.and")),
+          })}
+        >
           {agents.map((a) => (
             <AgentIcon key={a} agent={a} size={16} />
           ))}
         </span>
         {e.installed ? (
-          <span className="subtle">Installed as {e.installed}</span>
+          <span className="subtle">
+            {tr("catalog.installedAs", { dir: e.installed })}
+          </span>
         ) : (
           !open && (
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
               <Download size={14} />
-              Install
+              {tr("catalog.install")}
             </Button>
           )
         )}
@@ -274,16 +290,16 @@ function CatalogItem({
       {open && (
         <div className="catalog-install">
           {!!e.requires?.length && (
-            <p className="subtle">It needs: {e.requires.join("; ")}</p>
+            <p className="subtle">
+              {tr("catalog.needs", { requires: e.requires.join("; ") })}
+            </p>
           )}
           <p className="subtle catalog-warn">
-            Its scripts run on this computer. Its routines stay off until you
-            set it up; read its procedure (AGENTS.md) first if you do not know
-            its author.
+            {tr("catalog.installWarning")}
           </p>
           <div className="catalog-install-row">
             <label className="routine-field">
-              <span className="routine-label">Folder</span>
+              <span className="routine-label">{tr("catalog.folder")}</span>
               <Input
                 autoFocus
                 value={dir}
@@ -294,7 +310,7 @@ function CatalogItem({
               <div
                 className="agent-switch"
                 role="radiogroup"
-                aria-label="Agent"
+                aria-label={tr("catalog.agent")}
               >
                 {agents.map((a) => (
                   <button
@@ -321,14 +337,13 @@ function CatalogItem({
           )}
           {agent === "codex" && (
             <p className="subtle">
-              With Codex, its connectors are not turned off per assistant as
-              Claude's settings do; its sandbox keeps it off the network.
+              {tr("catalog.codexNote")}
             </p>
           )}
           {error && <p className="error-text">{error}</p>}
           <div className="confirm-actions">
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-              Cancel
+              {tr("common.cancel")}
             </Button>
             <Button
               size="sm"
@@ -336,7 +351,7 @@ function CatalogItem({
               onClick={() => void install()}
             >
               {busy && <Loader2 size={14} className="spin" />}
-              Install
+              {tr("catalog.install")}
             </Button>
           </div>
         </div>
@@ -348,6 +363,7 @@ function CatalogItem({
 // A repository made before catalogs: its assistants that the catalog also
 // has are bound to it. Shown first as what would happen.
 function BindSection({ url, onBound }: { url: string; onBound: () => void }) {
+  const { t: tr } = useI18n();
   const [plan, setPlan] = useState<MigrationItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -383,17 +399,19 @@ function BindSection({ url, onBound }: { url: string; onBound: () => void }) {
           disabled={busy}
           onClick={() => void run(false)}
         >
-          Bind my existing assistants to this catalog…
+          {tr("catalog.bindAction")}
         </Button>
       )}
       {plan && (
         <>
           <p className="subtle">
-            {done
-              ? "Bound. Files as the catalog has them left your repository; your changes and data stayed."
-              : bound.length
-                ? "Binding would do this; your data is not touched:"
-                : "None of your assistants is in this catalog."}
+            {tr(
+              done
+                ? "catalog.boundDone"
+                : bound.length
+                  ? "catalog.bindPlan"
+                  : "catalog.bindNone",
+            )}
           </p>
           <ul className="catalog-plan">
             {plan.map((i) => (
@@ -403,12 +421,21 @@ function BindSection({ url, onBound }: { url: string; onBound: () => void }) {
                   <span className="subtle">{i.skipped}</span>
                 ) : (
                   <>
-                    {i.fromCatalog?.length ?? 0} from the catalog
+                    {tr("catalog.planFrom", {
+                      n: i.fromCatalog?.length ?? 0,
+                    })}
                     {!!i.changed?.length &&
-                      `, yours kept: ${i.changed.join(", ")}`}
-                    {!!i.added?.length && `, added: ${i.added.join(", ")}`}
+                      tr("catalog.planKept", {
+                        files: i.changed.join(", "),
+                      })}
+                    {!!i.added?.length &&
+                      tr("catalog.planAdded", {
+                        files: i.added.join(", "),
+                      })}
                     {!!i.settings?.length &&
-                      `, settings moved: ${i.settings.join(", ")}`}
+                      tr("catalog.planSettings", {
+                        files: i.settings.join(", "),
+                      })}
                   </>
                 )}
               </li>
@@ -417,11 +444,11 @@ function BindSection({ url, onBound }: { url: string; onBound: () => void }) {
           {!done && bound.length > 0 && (
             <div className="confirm-actions">
               <Button variant="ghost" size="sm" onClick={() => setPlan(null)}>
-                Cancel
+                {tr("common.cancel")}
               </Button>
               <Button size="sm" disabled={busy} onClick={() => void run(true)}>
                 {busy && <Loader2 size={14} className="spin" />}
-                Bind
+                {tr("catalog.bind")}
               </Button>
             </div>
           )}

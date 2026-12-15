@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { Choices } from "../approval/Choices";
 import { useEnv } from "./media";
+import { useI18n } from "../i18n";
 
 // The choices Codex's own client offers when a plan-mode turn ends with a
 // plan: implement it here (leaving plan mode), implement it in a new session
@@ -9,6 +10,7 @@ import { useEnv } from "./media";
 // plans get them too.
 export function PlanPrompt({ plan }: { plan: string }) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -21,14 +23,17 @@ export function PlanPrompt({ plan }: { plan: string }) {
   };
   const options = [
     {
-      label: "Yes, implement this plan",
-      hint: "switch to Default and start coding",
+      label: tr("transcript.planPrompt.implement"),
+      hint: tr("transcript.planPrompt.implementHint"),
     },
     {
-      label: "Yes, clear context and implement",
-      hint: "new session with this plan",
+      label: tr("transcript.planPrompt.implementFresh"),
+      hint: tr("transcript.planPrompt.implementFreshHint"),
     },
-    { label: "No, stay in Plan mode", hint: "continue planning" },
+    {
+      label: tr("transcript.planPrompt.stay"),
+      hint: tr("transcript.planPrompt.stayHint"),
+    },
   ];
   const choose = async (i: number) => {
     setSelected(i);
@@ -69,12 +74,16 @@ export function PlanPrompt({ plan }: { plan: string }) {
       tabIndex={-1}
       onKeyDown={onKey}
       role="group"
-      aria-label="Implement this plan?"
+      aria-label={tr("transcript.planPrompt.title")}
     >
       <div className="approval-title">
         <ClipboardList size={15} />
-        <strong>Implement this plan?</strong>
-        {busy && <span className="ask-status">Starting…</span>}
+        <strong>{tr("transcript.planPrompt.title")}</strong>
+        {busy && (
+          <span className="ask-status">
+            {tr("transcript.planPrompt.starting")}
+          </span>
+        )}
       </div>
       <Choices
         options={options}
@@ -82,7 +91,7 @@ export function PlanPrompt({ plan }: { plan: string }) {
         onChoose={(i) => void choose(i)}
       />
       <p className="approval-keys">
-        ↑↓ select · 1–3 choose · Enter confirm · Esc keep planning
+        {tr("transcript.planPrompt.keys")}
       </p>
       {error && (
         <p role="alert" className="error-text">

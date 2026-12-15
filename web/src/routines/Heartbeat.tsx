@@ -1,11 +1,14 @@
 import { useState, type CSSProperties, type SyntheticEvent } from "react";
+import { useI18n } from "../i18n";
 import {
+  englishT,
   firstLine,
   heartbeatSummary,
   runDuration,
   runKind,
   runResult,
   shortTime,
+  type Translate,
   type RoutineRun,
 } from "./when";
 
@@ -15,15 +18,20 @@ import {
 // run did; the full size picks a run to show its output (RoutinesTab.tsx).
 
 // The lines a bar's tip shows.
-export function runTip(run: RoutineRun): string[] {
+export function runTip(run: RoutineRun, t: Translate = englishT): string[] {
+  const printed =
+    run.status === "done" && !run.session && firstLine(run.output);
   const lines = [
-    [shortTime(run.started), runDuration(run)].filter(Boolean).join(" · "),
-    runResult(run),
+    [shortTime(run.started, undefined, t), runDuration(run, t)]
+      .filter(Boolean)
+      .join(" · "),
+    runResult(run, t),
   ];
-  if (run.exit !== undefined && run.exit !== 0) lines.push(`Exit ${run.exit}`);
+  if (run.exit !== undefined && run.exit !== 0)
+    lines.push(t("routines.tip.exit", { code: run.exit }));
   // A command that printed says its first line in the result already.
   const out = firstLine(run.output);
-  if (out && !lines[1].startsWith("Printed: ")) lines.push(out);
+  if (out && !printed) lines.push(out);
   return lines;
 }
 
@@ -44,12 +52,13 @@ export function Heartbeat({
   // Compact: the strip was clicked (without it the strip only shows).
   onOpen?: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [tip, setTip] = useState<{ run: RoutineRun; at: CSSProperties } | null>(
     null,
   );
   if (!runs.length) return null;
   const order = [...runs].reverse();
-  const summary = heartbeatSummary(runs);
+  const summary = heartbeatSummary(runs, tr);
   // The tip starts under its bar and opens away from the strip's nearer
   // edge; a compact strip sits at a row's start, so its tips open rightwards.
   const show = (run: RoutineRun, i: number, e: SyntheticEvent<HTMLElement>) => {
@@ -80,7 +89,7 @@ export function Heartbeat({
         key={run.id}
         type="button"
         className={cls}
-        aria-label={`${shortTime(run.started)} · ${runResult(run)}`}
+        aria-label={`${shortTime(run.started, undefined, tr)} · ${runResult(run, tr)}`}
         aria-pressed={run.id === selected}
         onMouseEnter={(e) => show(run, i, e)}
         onMouseLeave={hide}
@@ -92,7 +101,7 @@ export function Heartbeat({
   });
   const tipBox = tip && (
     <span className="heartbeat-tip" role="tooltip" style={tip.at}>
-      {runTip(tip.run).map((line, i) => (
+      {runTip(tip.run, tr).map((line, i) => (
         <span key={i} className={i === 0 ? "heartbeat-tip-time" : undefined}>
           {line}
         </span>
@@ -106,7 +115,7 @@ export function Heartbeat({
           <button
             type="button"
             className="heartbeat compact"
-            aria-label={`${summary}. Show the runs`}
+            aria-label={tr("routines.heartbeat.showRuns", { summary })}
             onClick={onOpen}
           >
             {bars}

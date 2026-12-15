@@ -9,6 +9,8 @@ import {
   LocateFixed,
 } from "lucide-react";
 import type { Media } from "./model";
+import { useI18n } from "../i18n";
+import { liveT, type Translate } from "./liveI18n";
 
 // Preview hooks supplied by the workbench shell. Paths are relative to the
 // session working directory; loopback URLs open in the preview panel.
@@ -170,14 +172,18 @@ export function outsideItem(
 }
 
 // Why the server did not give an image, from its answer's status.
-export const refusalOf = (status: number) =>
-  status === 404 ? "not found" : status === 415 ? "not an image" : "";
-// Said in full where there is room (the viewer, a tooltip).
-export const refusalHint = (status: number) =>
+export const refusalOf = (status: number, tr: Translate = liveT()) =>
   status === 404
-    ? "The file is not there any more."
+    ? tr("transcript.media.notFound")
     : status === 415
-      ? "The file is not an image or video the page can show."
+      ? tr("transcript.media.notAnImage")
+      : "";
+// Said in full where there is room (the viewer, a tooltip).
+export const refusalHint = (status: number, tr: Translate = liveT()) =>
+  status === 404
+    ? tr("transcript.media.goneHint")
+    : status === 415
+      ? tr("transcript.media.notMediaHint")
       : "";
 
 // Asks the server why an image did not load.
@@ -229,18 +235,30 @@ export function openWorkspacePath(
 }
 
 // What opening a path does, said on it.
-export const openLabel = (path: string, at?: LineAt) =>
+export const openLabel = (
+  path: string,
+  at?: LineAt,
+  tr: Translate = liveT(),
+) =>
   isMedia(path)
-    ? `View ${path}`
+    ? tr("transcript.viewPath", { path })
     : opensInPanel(path)
-      ? `Preview ${path}` + (at ? ` at ${lineLabel(at)}` : "")
-      : `Show ${path} in Files`;
-const lineLabel = (at: LineAt) =>
-  at.end ? `lines ${at.line}–${at.end}` : `line ${at.line}`;
+      ? at
+        ? tr("transcript.open.previewAt", {
+            path,
+            lines: lineLabel(at, tr),
+          })
+        : tr("transcript.open.preview", { path })
+      : tr("transcript.open.showInFiles", { path });
+const lineLabel = (at: LineAt, tr: Translate = liveT()) =>
+  at.end
+    ? tr("transcript.linesRange", { start: at.line, end: at.end })
+    : tr("transcript.line", { line: at.line });
 
 export function PathChip({ path }: { path: string }) {
   const env = useEnv();
   const base = useBase();
+  const { t: tr } = useI18n();
   const rel = workspacePath(path, env.cwd);
   if (!rel) return <code>{path}</code>;
   const Icon = VIDEO.test(rel) ? Film : RASTER.test(rel) ? ImageIcon : FileIcon;
@@ -249,7 +267,7 @@ export function PathChip({ path }: { path: string }) {
       <button
         type="button"
         className="path-chip"
-        title={openLabel(rel)}
+        title={openLabel(rel, undefined, tr)}
         onClick={() => openWorkspacePath(env, rel, base)}
       >
         <Icon size={12} />
@@ -264,12 +282,13 @@ export function PathChip({ path }: { path: string }) {
 // the file manager, or downloads it).
 export function LocateButton({ path, base }: { path: string; base?: string }) {
   const env = useEnv();
+  const { t: tr } = useI18n();
   return (
     <button
       type="button"
       className="path-reveal"
-      title="Show in Files"
-      aria-label={`Show ${path} in Files`}
+      title={tr("transcript.open.showInFilesShort")}
+      aria-label={tr("transcript.open.showInFiles", { path })}
       onClick={() => env.locate(path, base)}
     >
       <LocateFixed size={12} />
@@ -285,6 +304,7 @@ export const PATHLIKE =
 export function PathCode({ path }: { path: string }) {
   const env = useEnv();
   const base = useBase();
+  const { t: tr } = useI18n();
   const rel = workspacePath(path, env.cwd);
   if (!rel || /:\/\//.test(path)) return <code>{path}</code>;
   return (
@@ -292,7 +312,7 @@ export function PathCode({ path }: { path: string }) {
       className="path-code"
       role="button"
       tabIndex={0}
-      title={openLabel(rel)}
+      title={openLabel(rel, undefined, tr)}
       onClick={() => openWorkspacePath(env, rel, base)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -315,6 +335,7 @@ export function UrlLink({
 }) {
   const env = useEnv();
   const base = useBase();
+  const { t: tr } = useI18n();
   if (isLoopback(href))
     return (
       <span className="url-link">
@@ -330,10 +351,10 @@ export function UrlLink({
         <button
           type="button"
           className="url-preview"
-          title="Open in preview panel"
+          title={tr("transcript.open.inPreviewPanel")}
           onClick={() => env.openUrl(href)}
         >
-          <Globe size={11} /> Preview
+          <Globe size={11} /> {tr("transcript.preview")}
         </button>
       </span>
     );
@@ -351,7 +372,7 @@ export function UrlLink({
     return (
       <a
         href={"#" + rel}
-        title={openLabel(rel, at)}
+        title={openLabel(rel, at, tr)}
         onClick={(e) => {
           e.preventDefault();
           openWorkspacePath(env, rel, base, at);
@@ -366,7 +387,7 @@ export function UrlLink({
     return (
       <a
         href={"#" + abs}
-        title={`View ${abs}`}
+        title={tr("transcript.viewPath", { path: abs ?? "" })}
         onClick={(e) => {
           e.preventDefault();
           env.view([item], 0);
@@ -394,21 +415,25 @@ export function Thumb({
   missing?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const { t: tr } = useI18n();
   // The server's refusal status, once asked.
   const [status, setStatus] = useState(0);
   if (failed && quiet) return null;
   if (failed)
     return (
-      <span className="media-missing" title={refusalHint(status) || undefined}>
+      <span
+        className="media-missing"
+        title={refusalHint(status, tr) || undefined}
+      >
         <ImageOff size={13} /> {missing ?? title}
-        {refusalOf(status) && ` — ${refusalOf(status)}`}
+        {refusalOf(status, tr) && ` — ${refusalOf(status, tr)}`}
       </span>
     );
   return (
     <button
       type="button"
       className="media-thumb"
-      title={`View ${title}`}
+      title={tr("transcript.viewPath", { path: title })}
       onClick={onOpen}
     >
       <img
@@ -426,8 +451,10 @@ export function Thumb({
 
 // Images added in the page, kept by the workbench (composer/attachments.ts).
 const UPLOAD = /^\/api\/uploads\/[0-9a-f]{64}\.(png|jpg|webp)$/;
-const omittedText = (bytes?: number) =>
-  "Image omitted" + (bytes ? ` (${Math.round(bytes / 1024)} KB)` : "");
+const omittedText = (bytes?: number, tr: Translate = liveT()) =>
+  bytes
+    ? tr("transcript.imageOmittedSize", { size: Math.round(bytes / 1024) })
+    : tr("transcript.imageOmitted");
 
 export function MediaList({
   media,
@@ -439,25 +466,31 @@ export function MediaList({
   const env = useEnv();
   const base = useBase();
   const stamp = useStamp();
+  const { t: tr } = useI18n();
   if (!media?.length) return null;
   // Everything viewable in this list forms one gallery in the viewer.
   const items: ViewItem[] = [];
   const slot = media.map((m) => {
     let item: ViewItem | null = null;
-    if (m.kind === "data") item = { kind: "image", src: m.src, title: "Image" };
+    if (m.kind === "data")
+      item = { kind: "image", src: m.src, title: tr("transcript.image") };
     else if (m.kind === "url" && UPLOAD.test(m.url))
-      item = { kind: "image", src: m.url, title: "Image" };
+      item = { kind: "image", src: m.url, title: tr("transcript.image") };
     else if (m.kind === "url" && /^(https?:|data:image\/)/i.test(m.url))
       // An inline image is named "Image", not by its data.
       item = {
         kind: "image",
         src: m.url,
-        title: /^data:/i.test(m.url) ? "Image" : m.url,
+        title: /^data:/i.test(m.url) ? tr("transcript.image") : m.url,
       };
     else if (m.kind === "omitted" && UPLOAD.test("/api/uploads/" + m.upload))
       // Too large for the record sent here: the copy kept when it was added
       // in the page, if it is still kept.
-      item = { kind: "image", src: "/api/uploads/" + m.upload, title: "Image" };
+      item = {
+        kind: "image",
+        src: "/api/uploads/" + m.upload,
+        title: tr("transcript.image"),
+      };
     else if (m.kind === "path") {
       const rel = workspacePath(m.path, env.cwd);
       const abs = rel ? null : outsideMedia(m.path, env.cwd);
@@ -482,7 +515,7 @@ export function MediaList({
               key={i}
               type="button"
               className="media-video"
-              title={`Play ${items[at].title}`}
+              title={tr("transcript.playPath", { path: items[at].title })}
               onClick={open}
             >
               <Film size={14} /> {items[at].title.split("/").pop()}
@@ -495,7 +528,9 @@ export function MediaList({
               src={items[at].src}
               title={items[at].title}
               quiet={quiet && m.kind === "path"}
-              missing={m.kind === "omitted" ? omittedText(m.bytes) : undefined}
+              missing={
+                m.kind === "omitted" ? omittedText(m.bytes, tr) : undefined
+              }
               onOpen={open}
             />
           );
@@ -505,7 +540,7 @@ export function MediaList({
           case "omitted":
             return (
               <span key={i} className="media-missing">
-                <ImageOff size={13} /> {omittedText(m.bytes)}
+                <ImageOff size={13} /> {omittedText(m.bytes, tr)}
               </span>
             );
         }

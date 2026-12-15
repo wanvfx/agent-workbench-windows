@@ -1,5 +1,7 @@
 import type { Size, View } from "./zoom";
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 // Marks drawn over an image in the viewer: boxes, arrows, freehand strokes
 // and text,
 // in the image's own pixels so they follow zoom and pan, and export at the
@@ -40,12 +42,12 @@ export type Mark =
 
 // Plain colors that read on screenshots, light or dark.
 export const COLORS = [
-  { name: "Red", value: "#ef4444" },
-  { name: "Yellow", value: "#facc15" },
-  { name: "Green", value: "#22c55e" },
-  { name: "Blue", value: "#3b82f6" },
-  { name: "White", value: "#ffffff" },
-  { name: "Black", value: "#111111" },
+  { name: "Red", key: "media.color.red", value: "#ef4444" },
+  { name: "Yellow", key: "media.color.yellow", value: "#facc15" },
+  { name: "Green", key: "media.color.green", value: "#22c55e" },
+  { name: "Blue", key: "media.color.blue", value: "#3b82f6" },
+  { name: "White", key: "media.color.white", value: "#ffffff" },
+  { name: "Black", key: "media.color.black", value: "#111111" },
 ];
 
 // Undo and redo: what is drawn, and what was undone (newest last). Drawing
@@ -197,19 +199,31 @@ export async function exportPng(
   image: CanvasImageSource,
   size: Size,
   marks: Mark[],
+  tr?: Tr,
 ): Promise<Blob> {
   const canvas = document.createElement("canvas");
   try {
     canvas.width = size.w;
     canvas.height = size.h;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("This browser cannot draw the image");
+    if (!ctx)
+      throw new Error(
+        tr ? tr("media.error.cannotDraw") : "This browser cannot draw the image",
+      );
     ctx.drawImage(image, 0, 0, size.w, size.h);
     drawMarks(ctx, marks);
     return await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
         (b) =>
-          b ? resolve(b) : reject(new Error("The image could not be saved")),
+          b
+            ? resolve(b)
+            : reject(
+                new Error(
+                  tr
+                    ? tr("media.error.cannotSave")
+                    : "The image could not be saved",
+                ),
+              ),
         "image/png",
       ),
     );

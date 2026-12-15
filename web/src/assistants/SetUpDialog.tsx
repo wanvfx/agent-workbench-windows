@@ -11,6 +11,7 @@ import {
   MAIN_NAME,
   type Language,
 } from "../lib/assistants";
+import { useI18n } from "../i18n";
 
 type Agent = "claude" | "codex" | "agy";
 
@@ -27,6 +28,7 @@ export function SetUpDialog({
   // The session the welcome went to, if it started.
   onDone: (session?: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [name, setName] = useState(MAIN_NAME);
   const [agent, setAgent] = useState<Agent>(defaultAgent || "claude");
   const [root, setRoot] = useState("~/assistants");
@@ -56,11 +58,11 @@ export function SetUpDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="modal modal-content setup-dialog">
         <DialogTitle asChild>
-          <h2>Meet {shown}, your personal assistant</h2>
+          <h2>{tr("assistants.setup.title", { name: shown })}</h2>
         </DialogTitle>
         <button
           className="modal-close"
-          aria-label="Close"
+          aria-label={tr("common.close")}
           disabled={busy}
           onClick={onClose}
         >
@@ -75,29 +77,23 @@ export function SetUpDialog({
         >
           <ul className="setup-points">
             <li>
-              <strong>{shown}</strong> keeps one ongoing conversation with you,
-              remembers what matters in a wiki you can read, and checks your
-              open items every morning.
+              <strong>{shown}</strong>
+              {tr("assistants.setup.point1After")}
             </li>
             <li>
-              Ask {shown} to make an assistant for a job you repeat (reviewing
-              pull requests, watching releases, a calendar): it proposes one,
-              and makes it when you approve. Each keeps its own code and data in
-              its own folder.
+              {tr("assistants.setup.point2", { name: shown })}
             </li>
             <li>
-              Everything is plain files in a git repository on this computer:
-              every change can be read and undone.
+              {tr("assistants.setup.point3")}
             </li>
           </ul>
           {!defaultAgent && (
             <p className="error-text" role="alert">
-              No supported agent CLI (Claude Code, Codex or Antigravity) is
-              installed. Install one, or point to it in Settings → Agents.
+              {tr("assistants.setup.noAgent")}
             </p>
           )}
           <label className="routine-field">
-            <span className="routine-label">Name</span>
+            <span className="routine-label">{tr("assistants.setup.name")}</span>
             <Input
               value={name}
               maxLength={60}
@@ -105,11 +101,13 @@ export function SetUpDialog({
             />
           </label>
           <div className="routine-row">
-            <span className="routine-label">Default agent</span>
+            <span className="routine-label">
+              {tr("assistants.setup.defaultAgent")}
+            </span>
             <div
               className="agent-switch"
               role="radiogroup"
-              aria-label="Default agent"
+              aria-label={tr("assistants.setup.defaultAgent")}
             >
               {(["claude", "codex", "agy"] as Agent[]).map((a) => (
                 <button
@@ -130,11 +128,13 @@ export function SetUpDialog({
             </div>
           </div>
           <div className="routine-row">
-            <span className="routine-label">Language</span>
+            <span className="routine-label">
+              {tr("assistants.setup.language")}
+            </span>
             <div
               className="agent-switch"
               role="radiogroup"
-              aria-label="Language"
+              aria-label={tr("assistants.setup.language")}
             >
               {LANGUAGES.map(([v, label]) => (
                 <button
@@ -151,9 +151,11 @@ export function SetUpDialog({
             </div>
           </div>
           <details className="setup-folder">
-            <summary>Folder</summary>
+            <summary>{tr("assistants.setup.folder")}</summary>
             <label className="routine-field">
-              <span className="routine-label">Repository of assistants</span>
+              <span className="routine-label">
+                {tr("assistants.setup.repository")}
+              </span>
               <Input
                 className="routine-mono"
                 value={root}
@@ -173,11 +175,11 @@ export function SetUpDialog({
               disabled={busy}
               onClick={onClose}
             >
-              Not now
+              {tr("assistants.setup.notNow")}
             </Button>
             <Button type="submit" disabled={busy || !root.trim()}>
               {busy && <Loader2 size={14} className="spin" />}
-              Set up and open {shown}
+              {tr("assistants.setup.submit", { name: shown })}
             </Button>
           </div>
         </form>

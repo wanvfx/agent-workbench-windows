@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { AgentUsage } from "./components/settings/UsageTab";
+import { useI18n } from "./i18n";
 import type { AgentId } from "./lib/agents";
 import {
   QUOTA_EVERY,
@@ -26,7 +27,6 @@ import {
   keepQuota,
 } from "./lib/capabilities";
 import {
-  defaultLabel,
   findModel,
   modelName,
   optionName,
@@ -110,9 +110,9 @@ async function request<T>(
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
-const count = (n?: number) =>
+const count = (n: number | undefined, unavailable: string) =>
   n == null
-    ? "Unavailable"
+    ? unavailable
     : new Intl.NumberFormat("en", {
         notation: "compact",
         maximumFractionDigits: 1,
@@ -144,6 +144,7 @@ export function useAgentControls({
     status: string;
   };
 }) {
+  const { t: tr } = useI18n();
   const [meta, setMeta] = useState<Meta>({}),
     [usage, setUsage] = useState<Record<string, any>>(),
     [data, setData] = useState<Usage>(),
@@ -299,10 +300,12 @@ export function useAgentControls({
     chosenModel?.supportedEffortLevels ??
     chosenModel?.supportedReasoningEfforts?.map((e) => e.reasoningEffort) ??
     [];
-  const quota = quotaWindows(session.agent, usage);
+  const quota = quotaWindows(session.agent, usage, tr);
   const summaries = quotaSummary(
     session.agent,
     usageFor === session.id ? usage : undefined,
+    undefined,
+    tr,
   );
   const select = (label: string, key: keyof Options, items: OptionItem[]) => {
     const override = options[key] ?? "";
@@ -313,7 +316,9 @@ export function useAgentControls({
       ? resolveOption(key, meta.defaults)
       : resolveOption(key, live, meta.defaults);
     const name = (v: string) =>
-      key === "model" ? modelName(meta.models, v) : optionName(key, v, items);
+      key === "model"
+        ? modelName(meta.models, v)
+        : optionName(key, v, items, tr);
     return (
       <OptionPill
         label={label}
@@ -350,7 +355,8 @@ export function useAgentControls({
     quota,
     summaries,
     select,
-    resetTime,
+    resetTime: (value: unknown, now?: number) =>
+      resetTime(value, now, tr),
   };
 }
 
@@ -382,21 +388,35 @@ function OptionPill({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
+  const { t: tr } = useI18n();
   if (loading)
     return (
-      <label className="agent-option is-loading" title={`${label}: loading`}>
+      <label
+        className="agent-option is-loading"
+        title={tr("app.option.loadingTitle", { label })}
+      >
         {Icon && <Icon size={13} className="agent-option-icon" aria-hidden />}
         <Loader2 size={11} className="agent-option-spin" aria-hidden />
-        <span className="agent-value">Loading…</span>
+        <span className="agent-value">{tr("app.option.loading")}</span>
         <select aria-label={ariaLabel ?? label} value="" disabled>
-          <option value="">Loading…</option>
+          <option value="">{tr("app.option.loading")}</option>
         </select>
       </label>
     );
   return (
     <label
       className={"agent-option " + (override ? "is-set" : "is-default")}
-      title={`${label}: ${shown || "unknown"}${override ? "" : " (CLI default)"}`}
+      title={
+        override
+          ? tr("app.option.title", {
+              label,
+              value: shown || tr("app.option.unknown"),
+            })
+          : tr("app.option.titleDefault", {
+              label,
+              value: shown || tr("app.option.unknown"),
+            })
+      }
     >
       {Icon && <Icon size={13} className="agent-option-icon" aria-hidden />}
       <span className="agent-value" aria-hidden>
@@ -409,7 +429,11 @@ function OptionPill({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       >
-        <option value="">{defaultLabel(fallback)}</option>
+        <option value="">
+          {fallback && !/^default$/i.test(fallback)
+            ? tr("app.option.defaultValue", { value: fallback })
+            : tr("app.option.default")}
+        </option>
         {items.map((i) => (
           <option key={i.value} value={i.value} disabled={i.disabled}>
             {i.label}
@@ -434,11 +458,12 @@ type Part = {
 
 // Model / effort / speed / mode / permission pills for the composer footer.
 export function AgentSelectors({ ctl, session }: Part) {
+  const { t: tr } = useI18n();
   const { meta, data, chosenModel, effort, select, loading } = ctl;
   return (
     <div className="agent-selectors">
       {select(
-        "Model",
+        tr("app.agent.model"),
         "model",
         (meta.models ?? []).map((m) => ({
           value: m.value ?? m.model ?? m.id ?? "",
@@ -447,22 +472,22 @@ export function AgentSelectors({ ctl, session }: Part) {
       )}
       {(loading || effort.length > 0) &&
         select(
-          "Effort",
+          tr("app.agent.effort"),
           "effort",
           effort.map((v) => ({ value: v, label: v })),
         )}
       {(chosenModel?.supportsFastMode || chosenModel?.serviceTiers?.length) &&
         select(
-          "Speed",
+          tr("app.agent.speed"),
           "speed",
           session.agent === "claude"
             ? [
-                { value: "standard", label: "Standard" },
-                { value: "fast", label: "Fast" },
+                { value: "standard", label: tr("app.agent.standard") },
+                { value: "fast", label: tr("app.agent.fast") },
               ]
             : (
                 [
-                  { id: "default", name: "Standard" },
+                  { id: "default", name: tr("app.agent.standard") },
                   ...(chosenModel?.serviceTiers ?? []),
                 ] as NonNullable<Model["serviceTiers"]>
               ).map((t) => ({
@@ -472,34 +497,38 @@ export function AgentSelectors({ ctl, session }: Part) {
                   t.name ??
                   t.id ??
                   t.serviceTier ??
-                  "Standard",
+                  tr("app.agent.standard"),
               })),
         )}
       {select(
-        "Mode",
+        tr("app.agent.mode"),
         "mode",
         (meta.modes ?? []).map((v) => ({ value: v.mode, label: v.name })),
       )}
       {select(
-        "Permissions",
+        tr("app.agent.permissions"),
         "permissions",
         (meta.permissions ?? []).map((v) => ({
           value: v.id,
           label: optionName("permissions", v.id, [
             { value: v.id, label: v.displayName ?? v.name ?? v.id },
-          ]),
+          ], tr),
           disabled: v.allowed === false,
         })),
       )}
-      {data?.pending && <span className="subtle">Pending — next turn</span>}
+      {data?.pending && (
+        <span className="subtle">{tr("app.agent.pending")}</span>
+      )}
     </div>
   );
 }
 
 // One-line usage summary under the composer; opens the full usage panel.
 export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
+  const { t: tr } = useI18n();
   const [open, setOpen] = useState(false);
   const { meta, data, options, summaries, setError, error } = ctl;
+  const unavailable = tr("app.usage.countUnavailable");
   return (
     <>
       <details
@@ -509,31 +538,44 @@ export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
         <summary>
           {hint && <span className="usage-hint">{hint}</span>}
           {session.status === "running" && data?.speed
-            ? `~${data.speed.toFixed(1)} tok/s · `
+            ? tr("app.usage.liveSpeed", { speed: data.speed.toFixed(1) })
             : !["running", "waiting"].includes(session.status) && data?.average
-              ? `${data.average.toFixed(1)} tok/s avg · `
+              ? tr("app.usage.avgSpeed", {
+                  speed: data.average.toFixed(1),
+                })
               : ""}
           {data?.reading ? (
-            "Reading usage from the compressed record…"
+            tr("app.usage.reading")
           ) : (
             <>
-              {count(tokens(data?.total))} tokens · Context{" "}
-              {data?.context?.window
-                ? `${Math.round(((data.context.used ?? 0) / data.context.window) * 100)}%`
-                : "unavailable"}
+              {tr("app.usage.tokensContext", {
+                tokens: count(tokens(data?.total), unavailable),
+                context: data?.context?.window
+                  ? `${Math.round(((data.context.used ?? 0) / data.context.window) * 100)}%`
+                  : tr("app.usage.unavailable"),
+              })}
             </>
           )}
           {summaries.map((q) => (
             <span key={q.label} title={q.reset}>
-              · {q.label} {q.left.toFixed(0)}% left
+              {tr("app.usage.quotaLeft", {
+                label: q.label,
+                left: q.left.toFixed(0),
+              })}
             </span>
           ))}
         </summary>
         <div className="usage-body">
-          <p>Current model: {data?.effective.model || "CLI default"}</p>
+          <p>
+            {tr("app.usage.currentModel", {
+              model: data?.effective.model || tr("app.usage.cliDefault"),
+            })}
+          </p>
           <p title={data?.scope}>
-            Session tokens: {count(tokens(data?.total))} · This turn:{" "}
-            {count(tokens(data?.last))}
+            {tr("app.usage.sessionTokens", {
+              total: count(tokens(data?.total), unavailable),
+              turn: count(tokens(data?.last), unavailable),
+            })}
           </p>
           {data?.total && (
             <dl>
@@ -542,18 +584,23 @@ export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
                 .map(([k, v]) => (
                   <div key={k}>
                     <dt>{k.replace(/_/g, " ").replace(/([A-Z])/g, " $1")}</dt>
-                    <dd>{count(v)}</dd>
+                    <dd>{count(v, unavailable)}</dd>
                   </div>
                 ))}
             </dl>
           )}
           <p>
-            Context: {data?.context?.estimated ? "~" : ""}
-            {count(data?.context?.used)} / {count(data?.context?.window)}
+            {tr("app.usage.context", {
+              estimated: data?.context?.estimated ? "~" : "",
+              used: count(data?.context?.used, unavailable),
+              window: count(data?.context?.window, unavailable),
+            })}
           </p>
           {data?.context?.autoCompactThreshold != null && (
             <p>
-              Auto-compact threshold: {count(data.context.autoCompactThreshold)}
+              {tr("app.usage.autoCompact", {
+                value: count(data.context.autoCompactThreshold, unavailable),
+              })}
             </p>
           )}
           {data?.context?.categories && (
@@ -561,15 +608,13 @@ export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
               {data.context.categories.map((c, i) => (
                 <div key={i}>
                   <dt>{c.name}</dt>
-                  <dd>{count(c.tokens)}</dd>
+                  <dd>{count(c.tokens, unavailable)}</dd>
                 </div>
               ))}
             </dl>
           )}
           <p className="subtle">
-            Live speed estimates visible output over five seconds. Turn average
-            uses reported output tokens and elapsed turn time, including tools
-            and approvals. {data?.scope}
+            {tr("app.usage.speedNote")} {data?.scope}
           </p>
           <AgentUsage
             key={session.agent}
@@ -583,12 +628,12 @@ export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
             onClick={() =>
               void request(`agents/${session.agent}/defaults`, "PUT", options)
                 .then(() =>
-                  setError("Saved as the default for new Workbench sessions."),
+                  setError(tr("app.usage.savedDefault")),
                 )
                 .catch((e) => setError(String(e)))
             }
           >
-            Use as default for new sessions
+            {tr("app.usage.useAsDefault")}
           </Button>
         </div>
       </details>
@@ -603,16 +648,24 @@ export function UsageDetails({ ctl, session, hint }: Part & { hint?: string }) {
 
 // Context window occupancy as a small ring.
 export function ContextRing({ ctl }: { ctl: AgentControlsState }) {
+  const { t: tr } = useI18n();
   const c = ctl.data?.context;
   if (!c?.window) return null;
   const used = Math.min(1, (c.used ?? 0) / c.window);
   const r = 7;
   const len = 2 * Math.PI * r;
+  const unavailable = tr("app.usage.countUnavailable");
   return (
     <span
       className={"context-ring" + (used > 0.8 ? " high" : "")}
-      title={`Context ${Math.round(used * 100)}% · ${count(c.used)} / ${count(c.window)}`}
-      aria-label={`Context ${Math.round(used * 100)}% used`}
+      title={tr("app.context.title", {
+        percent: Math.round(used * 100),
+        used: count(c.used, unavailable),
+        window: count(c.window, unavailable),
+      })}
+      aria-label={tr("app.context.aria", {
+        percent: Math.round(used * 100),
+      })}
       role="img"
     >
       <svg width="18" height="18" viewBox="0 0 18 18">
@@ -637,7 +690,7 @@ export function NewSessionOptions({
   onChange,
   defaultsFrom = `agents/${agent}/defaults`,
   onDefaults,
-  labelPrefix = "New session",
+  labelPrefix,
   fallbacks,
 }: {
   agent: string;
@@ -654,6 +707,8 @@ export function NewSessionOptions({
   // assistant's settings: Settings → Agents).
   fallbacks?: Options;
 }) {
+  const { t: tr } = useI18n();
+  const prefix = labelPrefix ?? tr("app.newSession");
   // Capabilities and saved defaults count only for the agent and directory
   // they were loaded for; until then the pills show "Loading…", not the
   // previous agent's models. Ones known from elsewhere on the page count at
@@ -737,21 +792,25 @@ export function NewSessionOptions({
       {(
         [
           [
-            "Model",
+            "app.agent.model",
             "model",
             meta.models?.map((m) => ({
               value: m.value ?? m.model ?? m.id ?? "",
               label: m.displayName,
             })) ?? [],
           ],
-          ["Effort", "effort", efforts.map((v) => ({ value: v, label: v }))],
           [
-            "Mode",
+            "app.agent.effort",
+            "effort",
+            efforts.map((v) => ({ value: v, label: v })),
+          ],
+          [
+            "app.agent.mode",
             "mode",
             meta.modes?.map((m) => ({ value: m.mode, label: m.name })) ?? [],
           ],
           [
-            "Permissions",
+            "app.agent.permissions",
             "permissions",
             meta.permissions
               ?.filter((p) => p.allowed !== false)
@@ -759,7 +818,7 @@ export function NewSessionOptions({
                 value: p.id,
                 label: optionName("permissions", p.id, [
                   { value: p.id, label: p.displayName ?? p.name ?? p.id },
-                ]),
+                ], tr),
               })) ?? [],
           ],
         ] as [string, keyof Options, OptionItem[]][]
@@ -767,18 +826,19 @@ export function NewSessionOptions({
         .filter(
           ([, key, items]) => key !== "effort" || loading || items.length > 0,
         )
-        .map(([label, key, items]) => {
+        .map(([labelKey, key, items]) => {
+          const label = tr(labelKey);
           const override = value[key] ?? "";
           const fallback = resolveOption(key, fallbacks, meta.defaults);
           const name = (v: string) =>
             key === "model"
               ? modelName(meta.models, v)
-              : optionName(key, v, items);
+              : optionName(key, v, items, tr);
           return (
             <OptionPill
               key={key}
               label={label}
-              ariaLabel={`${labelPrefix} ${label}`}
+              ariaLabel={tr("app.option.aria", { prefix, label })}
               icon={ICONS[key]}
               override={override}
               shown={name(override || fallback)}

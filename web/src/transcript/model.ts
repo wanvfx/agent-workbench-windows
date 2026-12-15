@@ -2,6 +2,7 @@
 // records to these; anything unrecognised becomes a generic tool or notice
 // block so a CLI upgrade never hides content.
 import type { AskQuestion } from "./questions";
+import { liveT } from "./liveI18n";
 
 export type WorkbenchEvent = {
   seq: number;
@@ -116,9 +117,14 @@ export const text = (v: unknown): string =>
   typeof v === "string" ? v : v == null ? "" : String(v);
 
 export function formatDuration(ms: number) {
+  const tr = liveT();
   const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
+  if (s < 60) return tr("transcript.duration.seconds", { n: s });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60)
+    return tr("transcript.duration.minutesSeconds", { m, s: s % 60 });
+  return tr("transcript.duration.hoursMinutes", {
+    h: Math.floor(m / 60),
+    m: m % 60,
+  });
 }

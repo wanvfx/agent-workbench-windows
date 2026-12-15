@@ -1,4 +1,5 @@
 import { Button } from "./components/ui/button";
+import { useI18n } from "./i18n";
 import type { Route } from "./lib/route";
 
 // An address whose session or assistant is not here (docs/architecture.md#http-api).
@@ -11,23 +12,24 @@ export function NotFound({
   reason?: string;
   onHome: () => void;
 }) {
-  const what =
+  const { t } = useI18n();
+  const title =
     route.kind === "session"
-      ? "Session"
+      ? t("notFound.session")
       : route.kind === "assistant"
-        ? "Assistant"
-        : "Page";
+        ? t("notFound.assistant")
+        : t("notFound.page");
   return (
     <div className="empty-conversation not-found" role="alert">
       <p className="not-found-code" aria-hidden>
         404
       </p>
-      <h1>{what} not found</h1>
+      <h1>{title}</h1>
       <p>
-        {reason ? reason + ". " : ""}It may have been deleted, or the link is
-        wrong.
+        {reason ? reason + ". " : ""}
+        {t("notFound.hint")}
       </p>
-      <Button onClick={onHome}>Back to home</Button>
+      <Button onClick={onHome}>{t("notFound.home")}</Button>
     </div>
   );
 }

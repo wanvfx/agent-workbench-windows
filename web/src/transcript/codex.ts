@@ -13,6 +13,7 @@ import {
 import type { Context, Draft } from "./reducer";
 import { asyncQuestions } from "./questions";
 import { unwrapShell } from "./summarize";
+import { liveT, type Translate } from "./liveI18n";
 
 // The files a unified diff touches, in order.
 export function changedFiles(diff: string): string[] {
@@ -27,7 +28,10 @@ export function changedFiles(diff: string): string[] {
 }
 
 // What an auto-review looked at, in a few words.
-export function reviewTarget(action: Record<string, unknown>): string {
+export function reviewTarget(
+  action: Record<string, unknown>,
+  tr: Translate = liveT(),
+): string {
   switch (action.type) {
     case "command":
       return unwrapShell(text(action.command));
@@ -37,25 +41,29 @@ export function reviewTarget(action: Record<string, unknown>): string {
         .trim();
     case "applyPatch": {
       const files = list(action.files).length;
-      return files === 1 ? "a file change" : `changes to ${files} files`;
+      return files === 1
+        ? tr("transcript.review.fileChange")
+        : tr("transcript.review.changesTo", { count: files });
     }
     case "networkAccess":
-      return "network access to " + (text(action.host) || text(action.target));
+      return tr("transcript.review.networkAccess", {
+        target: text(action.host) || text(action.target),
+      });
     case "mcpToolCall":
       return `${text(action.server)} · ${text(action.toolTitle) || text(action.toolName)}`;
     case "requestPermissions":
-      return text(action.reason) || "more permissions";
+      return text(action.reason) || tr("transcript.review.morePermissions");
     case "writeStdin":
-      return "input to a running command";
+      return tr("transcript.review.runningInput");
   }
   return text(action.type);
 }
 
 const REVIEW_WORDS: Record<string, string> = {
-  approved: "approved",
-  denied: "denied",
-  timedOut: "timed out on",
-  aborted: "stopped reviewing",
+  approved: "transcript.review.approved",
+  denied: "transcript.review.denied",
+  timedOut: "transcript.review.timedOut",
+  aborted: "transcript.review.aborted",
 };
 
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
@@ -248,6 +256,7 @@ function item(
   completed: boolean,
   ctx: Context,
 ) {
+  const tr = liveT();
   const id = text(it.id);
   if (!id) return;
   const type = text(it.type);
@@ -333,7 +342,11 @@ function item(
       });
       return;
     case "contextCompaction":
-      d.upsert({ key: id, kind: "notice", text: "Context compacted" });
+      d.upsert({
+        key: id,
+        kind: "notice",
+        text: tr("transcript.notice.contextCompacted"),
+      });
       return;
     case "enteredReviewMode":
     case "exitedReviewMode":
@@ -342,8 +355,8 @@ function item(
         kind: "notice",
         text:
           (type === "enteredReviewMode"
-            ? "Entered review mode"
-            : "Exited review mode") +
+            ? tr("transcript.notice.enteredReviewMode")
+            : tr("transcript.notice.exitedReviewMode")) +
           (it.review ? ` · ${text(it.review)}` : ""),
       });
       return;
@@ -365,7 +378,10 @@ function item(
         kind: "tool",
         tool: {
           name: "Agent",
-          input: { description: path.split("/").pop() || path || "subagent" },
+          input: {
+            description:
+              path.split("/").pop() || path || tr("transcript.label.subagent"),
+          },
           status:
             kind === "completed"
               ? "ok"
@@ -379,7 +395,11 @@ function item(
       return;
     }
     case "hookPrompt":
-      d.upsert({ key: id, kind: "notice", text: "Hook prompt" });
+      d.upsert({
+        key: id,
+        kind: "notice",
+        text: tr("transcript.notice.hookPrompt"),
+      });
       return;
   }
   d.upsert({ key: id, kind: "tool", tool: codexTool(it, completed) });
@@ -418,6 +438,7 @@ export function applyCodex(
   data: Record<string, unknown>,
   ctx: Context,
 ) {
+  const tr = liveT();
   const p = record(data.params);
   const method = text(data.method);
   const child = text(data.workbenchChild);
@@ -471,7 +492,7 @@ export function applyCodex(
         d.upsert({
           key: "turn-interrupted:" + id,
           kind: "notice",
-          text: "Interrupted by user",
+          text: tr("transcript.notice.interruptedByUser"),
         });
       // A turn another client was still running can read back as
       // interrupted; its real end replaces that.
@@ -522,7 +543,10 @@ export function applyCodex(
           input: {
             files:
               files.length > 3
-                ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more`
+                ? tr("transcript.fileListMore", {
+                    files: files.slice(0, 3).join(", "),
+                    count: files.length - 3,
+                  })
                 : files.join(", "),
           },
           status: "ok",
@@ -543,12 +567,12 @@ export function applyCodex(
       if (status === "completed" && !said.length) return;
       const what =
         status === "blocked"
-          ? "blocked this step"
+          ? tr("transcript.hook.blockedStep")
           : status === "stopped"
-            ? "stopped the turn"
+            ? tr("transcript.hook.stoppedTurn")
             : status === "failed"
-              ? "failed"
-              : "said";
+              ? tr("transcript.hook.failedWord")
+              : tr("transcript.hook.saidWord");
       // What the hook said explains it; its status message ("Loading …")
       // only names what it was doing.
       const message = [...said, text(run.statusMessage)].filter(Boolean)[0];
@@ -556,7 +580,11 @@ export function applyCodex(
         key: "hook:" + (text(run.id) || ctx.seq),
         kind: "notice",
         tone: status === "completed" ? undefined : "warn",
-        text: `The ${text(run.eventName)} hook ${what}${message ? `: ${message}` : ""}`,
+        text: tr("transcript.hook.did", {
+          event: text(run.eventName),
+          what,
+          said: message ? tr("transcript.hook.said", { message }) : "",
+        }),
         local: true,
       });
       return;
@@ -566,8 +594,22 @@ export function applyCodex(
       const review = record(p.review);
       const status = text(review.status);
       const risk = text(review.riskLevel);
-      const target = reviewTarget(record(p.action));
-      const head = `Auto-review ${REVIEW_WORDS[status] ?? status}${target ? ": " + (target.length > 160 ? target.slice(0, 159) + "…" : target) : ""}${risk ? ` (${risk} risk)` : ""}`;
+      const target = reviewTarget(record(p.action), tr);
+      const wordKey = REVIEW_WORDS[status];
+      const word = wordKey ? tr(wordKey) : status;
+      const shownTarget = target
+        ? tr("transcript.review.target", {
+            target: target.length > 160 ? target.slice(0, 159) + "…" : target,
+          })
+        : "";
+      const riskName = /^(low|medium|high)$/.test(risk)
+        ? tr("transcript.risk." + risk)
+        : risk;
+      const head = tr("transcript.review.head", {
+        word,
+        target: shownTarget,
+        risk: riskName ? tr("transcript.review.risk", { risk: riskName }) : "",
+      });
       d.upsert({
         key: "review:" + (text(p.reviewId) || ctx.seq),
         kind: "notice",
@@ -603,7 +645,7 @@ export function applyCodex(
       d.upsert({
         key: "compacted:" + ctx.seq,
         kind: "notice",
-        text: "Context compacted",
+        text: tr("transcript.notice.contextCompacted"),
         local: true,
       });
       return;
@@ -612,7 +654,9 @@ export function applyCodex(
         key: "rerouted:" + ctx.seq,
         kind: "notice",
         tone: "warn",
-        text: `Model rerouted to ${text(p.toModel)}`,
+        text: tr("transcript.notice.modelRerouted", {
+          model: text(p.toModel),
+        }),
         local: true,
       });
       return;
@@ -625,12 +669,20 @@ export function reconnecting(
   error: Record<string, unknown>,
   message: string,
 ): string {
-  let out = "Reconnecting to the model";
-  const attempt = /(\d+)\s*\/\s*(\d+)/.exec(message);
-  if (attempt) out += ` (${attempt[1]}/${attempt[2]})`;
+  const tr = liveT();
+  let attempt = "";
+  const m = /(\d+)\s*\/\s*(\d+)/.exec(message);
+  if (m)
+    attempt = tr("transcript.reconnect.attempt", {
+      current: m[1],
+      total: m[2],
+    });
   let why = text(error.additionalDetails).trim();
   const end = why.indexOf(". ");
   if (end > 0) why = why.slice(0, end);
   why = why.replace(/\.$/, "");
-  return why ? `${out} · ${why}` : out;
+  return tr("transcript.reconnect.title", {
+    attempt,
+    why: why ? tr("transcript.reconnect.why", { why }) : "",
+  });
 }

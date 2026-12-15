@@ -14,6 +14,7 @@ import {
 } from "./model";
 import type { Context, Draft } from "./reducer";
 import { stripAnsi } from "./ansi";
+import { liveT } from "./liveI18n";
 
 export function imageMedia(c: Record<string, unknown>): Media {
   if (c.omitted === true)
@@ -97,7 +98,10 @@ export function shapeUserText(raw: string): {
       ? { kind: "notice", text: stripAnsi(out).trim() }
       : { kind: "skip", text: "" };
   if (/^\[Request interrupted by user/.test(s))
-    return { kind: "notice", text: "Interrupted by user" };
+    return {
+      kind: "notice",
+      text: liveT()("transcript.notice.interruptedByUser"),
+    };
   return { kind: "user", text: s };
 }
 
@@ -120,34 +124,57 @@ export function injectedKind(
 export function peerNotice(data: Record<string, unknown>): Block {
   const from = text(data.from);
   const handback = data.handback === true;
+  const tr = liveT();
+  const name = text(data.name) || from;
   return {
     key: text(data.key),
     kind: "notice",
     markdown: true,
-    label: handback ? "subagent" : "session",
+    label: handback
+      ? tr("transcript.label.subagent")
+      : tr("transcript.label.session"),
     from: handback
-      ? `From subagent ${text(data.name) || from}`.trim()
-      : `From another session${from ? ` ${from}` : ""}`,
+      ? name
+        ? tr("transcript.peer.fromSubagent", { name })
+        : tr("transcript.peer.fromSubagentPlain")
+      : from
+        ? tr("transcript.peer.fromSessionWith", { from })
+        : tr("transcript.peer.fromSession"),
     text: text(data.body),
   };
 }
 
 // The harness telling the model a background task ended.
 export function taskNotice(data: Record<string, unknown>): Block {
+  const tr = liveT();
   const status = text(data.status);
   const tools = Number(data.toolUses) || 0;
   const tokens = Number(data.tokens) || 0;
   const ms = Number(data.durationMs) || 0;
   const parts = [
-    text(data.summary) || `Background task ${status || "updated"}`,
+    text(data.summary) ||
+      (status
+        ? tr("transcript.task.background", { status })
+        : tr("transcript.task.backgroundUpdated")),
   ];
-  if (tools) parts.push(`${tools} tool use${tools === 1 ? "" : "s"}`);
-  if (tokens) parts.push(`${compact(tokens)} tokens`);
+  if (tools)
+    parts.push(
+      tr(
+        tools === 1
+          ? "transcript.task.toolUseOne"
+          : "transcript.task.toolUseMany",
+        { count: tools },
+      ),
+    );
+  if (tokens)
+    parts.push(
+      tr("transcript.task.tokens", { count: compact(tokens) }),
+    );
   if (ms) parts.push(formatDuration(ms));
   return {
     key: text(data.key),
     kind: "notice",
-    label: "task",
+    label: tr("transcript.label.task"),
     text: parts.join(" · "),
     tone: /fail|error|kill/i.test(status) ? "warn" : undefined,
     detail: text(data.detail) || undefined,
@@ -250,7 +277,11 @@ function user(d: Draft, data: Record<string, unknown>, ctx: Context) {
   const key = text(data.uuid) || "u:" + ctx.seq;
   const parent = text(data.parent_tool_use_id) || undefined;
   if (data.isCompactSummary === true) {
-    d.upsert({ key, kind: "notice", text: "Conversation compacted" });
+    d.upsert({
+      key,
+      kind: "notice",
+      text: liveT()("transcript.notice.conversationCompacted"),
+    });
     return;
   }
   const content =
@@ -380,17 +411,17 @@ export function applyClaude(
         d.upsert({
           key: "compact:" + (text(data.uuid) || ctx.seq),
           kind: "notice",
-          text: "Conversation compacted",
+          text: liveT()("transcript.notice.conversationCompacted"),
         });
       return systemRecord(d, data, ctx);
   }
 }
 
 const AUTO_REASONS: Record<string, string> = {
-  outside_reads_blocked: "reads outside the project are blocked",
-  memory_paused: "memory is paused",
-  classifier_transcript_too_long: "the conversation is too long for its check",
-  auto_mode_no_check_in_session: "its safety check does not run here",
+  outside_reads_blocked: "transcript.auto.outsideReads",
+  memory_paused: "transcript.auto.memoryPaused",
+  classifier_transcript_too_long: "transcript.auto.transcriptTooLong",
+  auto_mode_no_check_in_session: "transcript.auto.noCheckInSession",
 };
 
 const QUIET_HOOKS = new Set([
@@ -402,18 +433,19 @@ const QUIET_HOOKS = new Set([
 ]);
 
 const FALLBACK_TRIGGERS: Record<string, string> = {
-  model_not_found: "the model is not available",
-  permission_denied: "no access to the model",
-  overloaded: "the model is overloaded",
-  server_error: "server errors",
-  last_resort: "an error",
-  model_blocked: "the model is blocked",
-  refusal: "the model declined",
+  model_not_found: "transcript.fallback.modelUnavailable",
+  permission_denied: "transcript.fallback.noAccess",
+  overloaded: "transcript.fallback.overloaded",
+  server_error: "transcript.fallback.serverError",
+  last_resort: "transcript.fallback.error",
+  model_blocked: "transcript.fallback.modelBlocked",
+  refusal: "transcript.fallback.modelDeclined",
 };
 
 // The system records worth a line in the conversation: warnings, a model
 // switch, a failed hook, a step auto mode blocked, long instructions.
 function systemRecord(d: Draft, data: Record<string, unknown>, ctx: Context) {
+  const tr = liveT();
   const key = (name: string) => `${name}:${text(data.uuid) || ctx.seq}`;
   const notice = (name: string, line: string, warn = false) =>
     d.upsert({
@@ -427,19 +459,23 @@ function systemRecord(d: Draft, data: Record<string, unknown>, ctx: Context) {
     case "permission_denied": {
       const tool = text(data.tool_use_id);
       const code = text(data.decision_reason_code);
+      const reasonKey = AUTO_REASONS[code];
       const why =
-        AUTO_REASONS[code] ??
+        (reasonKey ? tr(reasonKey) : undefined) ??
         (text(data.decision_reason_type) === "classifier"
-          ? "its safety check said no"
-          : text(data.decision_reason_type) || "not allowed");
-      const note = `Blocked by auto mode: ${why}`;
+          ? tr("transcript.auto.safetySaidNo")
+          : text(data.decision_reason_type) || tr("transcript.auto.notAllowed"));
+      const note = tr("transcript.auto.blocked", { why });
       if (d.get(tool)?.tool) {
         d.patchTool(tool, { status: "declined", note });
         return;
       }
       return notice(
         "denied",
-        `${text(data.tool_name)} ${note.toLowerCase()}`,
+        tr("transcript.auto.blockedTool", {
+          tool: text(data.tool_name),
+          why,
+        }),
         true,
       );
     }
@@ -469,10 +505,18 @@ function systemRecord(d: Draft, data: Record<string, unknown>, ctx: Context) {
     case "model_fallback":
     case "model_refusal_fallback":
     case "model_consent_fallback": {
-      const why = FALLBACK_TRIGGERS[text(data.trigger)];
+      const whyKey = FALLBACK_TRIGGERS[text(data.trigger)];
+      const from = text(data.original_model);
+      const to = text(data.fallback_model);
       return notice(
         "fallback",
-        `Switched from ${text(data.original_model)} to ${text(data.fallback_model)}${why ? ` (${why})` : ""}`,
+        whyKey
+          ? tr("transcript.fallback.switchedWhy", {
+              from,
+              to,
+              why: tr(whyKey),
+            })
+          : tr("transcript.fallback.switched", { from, to }),
         true,
       );
     }
@@ -486,9 +530,19 @@ function systemRecord(d: Draft, data: Record<string, unknown>, ctx: Context) {
       const said = (text(data.stderr) || text(data.output) || text(data.stdout))
         .trim()
         .split("\n")[0];
+      const event = text(data.hook_event);
+      const hookName = text(data.hook_name);
       return notice(
         "hook",
-        `The ${text(data.hook_event)} hook${text(data.hook_name) && text(data.hook_name) !== text(data.hook_event) ? ` (${text(data.hook_name)})` : ""} failed${code ? ` with exit code ${code}` : ""}${said ? `: ${said}` : ""}`,
+        tr("transcript.hook.failed", {
+          event,
+          name:
+            hookName && hookName !== event
+              ? tr("transcript.hook.withName", { name: hookName })
+              : "",
+          code: code ? tr("transcript.hook.withExitCode", { code }) : "",
+          said: said ? tr("transcript.hook.said", { message: said }) : "",
+        }),
         true,
       );
     }
@@ -498,7 +552,14 @@ function systemRecord(d: Draft, data: Record<string, unknown>, ctx: Context) {
       const files = Number(data.file_count) || 0;
       return notice(
         "instructions",
-        `Instruction files (CLAUDE.md and rules${files > 1 ? `, ${files} files` : ""}) are ${total.toLocaleString("en")} characters, over the ${limit.toLocaleString("en")} recommended for this model`,
+        tr("transcript.instructions.over", {
+          files:
+            files > 1
+              ? tr("transcript.instructions.files", { count: files })
+              : "",
+          total: total.toLocaleString("en"),
+          limit: limit.toLocaleString("en"),
+        }),
         true,
       );
     }

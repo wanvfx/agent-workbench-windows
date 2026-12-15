@@ -5,6 +5,18 @@ import type { AgentId } from "./agents";
 import { AGENT_IDS } from "./agents";
 import { api } from "./api";
 import type { Options } from "../agentOptions";
+import { libPart } from "../i18n/parts/lib";
+import { assistantsPart } from "../i18n/parts/assistants";
+import type { Translate } from "../routines/when";
+
+// English fallback for callers outside a provider (tests).
+const EN: Record<string, string> = {
+  ...(libPart.en as unknown as Record<string, string>),
+  ...(assistantsPart.en as unknown as Record<string, string>),
+};
+const fillVars = (s: string, v?: Record<string, string | number>) =>
+  v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : s;
+const enT: Translate = (key, vars) => fillVars(EN[key] ?? key, vars);
 
 export type Assistant = {
   dir: string;
@@ -66,14 +78,15 @@ export type CatalogUpdate = {
   }[];
 };
 
+// Keys: translate with t() at render time.
 export const UPDATE_RESULT: Record<string, string> = {
-  update: "the catalog's new version",
-  merge: "the catalog's change merged into yours",
-  add: "new",
-  same: "new, already the same here",
-  delete: "removed",
-  kept: "removed there, yours kept",
-  conflict: "changed there and here: choose",
+  update: "lib.assistants.update.update",
+  merge: "lib.assistants.update.merge",
+  add: "lib.assistants.update.add",
+  same: "lib.assistants.update.same",
+  delete: "lib.assistants.update.delete",
+  kept: "lib.assistants.update.kept",
+  conflict: "lib.assistants.update.conflict",
 };
 
 type Agent = AgentId;
@@ -366,20 +379,46 @@ export const changesChanged = () =>
   window.dispatchEvent(new CustomEvent("workbench:changes"));
 
 // What a change did, in a few words (its title is shown beside it).
-export function changeText(c: AssistantChange): string {
+export function changeText(
+  c: AssistantChange,
+  t: Translate = enT,
+): string {
   const memory = c.kind === "ingest";
   switch (c.status) {
     case "running":
-      return memory ? "Updating memory…" : "Running…";
-    case "failed":
-      return `${memory ? "Memory update failed" : "Failed"}${c.error ? `: ${c.error}` : ""}`;
+      return t(
+        memory
+          ? "lib.assistants.change.memoryRunning"
+          : "lib.assistants.change.running",
+      );
+    case "failed": {
+      const prefix = t(
+        memory
+          ? "lib.assistants.change.memoryFailed"
+          : "lib.assistants.change.failed",
+      );
+      return c.error ? `${prefix}${t("assistants.colon")}${c.error}` : prefix;
+    }
     case "undone":
-      return memory ? "Memory update undone" : "Undone";
+      return t(
+        memory
+          ? "lib.assistants.change.memoryUndone"
+          : "lib.assistants.change.undone",
+      );
     case "done":
       if (!c.files?.length)
-        return memory ? "Nothing new to remember" : "Nothing changed";
-      if (memory) return `Memory updated${c.summary ? `: ${c.summary}` : ""}`;
-      return c.summary || "Done";
+        return t(
+          memory
+            ? "lib.assistants.change.nothingNew"
+            : "lib.assistants.change.nothingChanged",
+        );
+      if (memory)
+        return c.summary
+          ? t("lib.assistants.change.memoryUpdatedWith", {
+              summary: c.summary,
+            })
+          : t("lib.assistants.change.memoryUpdated");
+      return c.summary || t("lib.assistants.change.done");
   }
 }
 
@@ -395,38 +434,77 @@ export function latestFor(
 // Ways to start with the personal assistant (assistants/QuickStart.tsx):
 // each puts the start of a message in the composer, to finish and send.
 // A start either fills in text, or (action) opens something.
-export type Starter = { label: string; text: string; action?: "routine" };
+export type Starter = {
+  label: string;
+  text: string;
+  action?: "routine";
+  // Translation keys for the built-in starts; assistant examples carry none.
+  labelKey?: string;
+  textKey?: string;
+};
 // Starts Moss always offers, besides the requests to try on its card.
 export const MAIN_ACTIONS: Starter[] = [
   {
     label: "Install an assistant",
     text: "Which ready-made assistants would suit me? List them and recommend some.",
+    labelKey: "lib.assistants.starter.install.label",
+    textKey: "lib.assistants.starter.install.text",
   },
-  { label: "Schedule a routine", text: "", action: "routine" },
+  {
+    label: "Schedule a routine",
+    text: "",
+    action: "routine",
+    labelKey: "lib.assistants.starter.schedule.label",
+  },
 ];
+
+// A start in the interface's language; data-supplied labels and texts stay.
+export function localizeStarter(s: Starter, t: Translate): Starter {
+  return {
+    ...s,
+    label: s.labelKey ? t(s.labelKey) : s.label,
+    text: s.textKey ? t(s.textKey) : s.text,
+  };
+}
 
 // Moss's starts: its card's requests to try, then the actions; the
 // built-in ones when its card has none.
-export function mainStarters(examples: string[] | undefined): Starter[] {
-  if (!examples?.length) return MAIN_STARTERS;
+export function mainStarters(
+  examples: string[] | undefined,
+  t?: Translate,
+): Starter[] {
+  if (!examples?.length)
+    return t ? MAIN_STARTERS.map((s) => localizeStarter(s, t)) : MAIN_STARTERS;
   const own = examples.map((e) => ({ label: e, text: e }));
-  return [...own, ...MAIN_ACTIONS.filter((s) => !examples.includes(s.label))];
+  const actions = MAIN_ACTIONS.filter((s) => !examples.includes(s.label));
+  return [...own, ...(t ? actions.map((s) => localizeStarter(s, t)) : actions)];
 }
 
 export const MAIN_STARTERS: Starter[] = [
-  { label: "Remind me", text: "Remind me in 2 hours to " },
+  {
+    label: "Remind me",
+    text: "Remind me in 2 hours to ",
+    labelKey: "lib.assistants.starter.remind.label",
+    textKey: "lib.assistants.starter.remind.text",
+  },
   ...MAIN_ACTIONS,
   {
     label: "New assistant",
     text: "I'd like an assistant for a job I keep doing: ",
+    labelKey: "lib.assistants.starter.newAssistant.label",
+    textKey: "lib.assistants.starter.newAssistant.text",
   },
   {
     label: "My assistants",
     text: "Which assistants do I have, and what does each do?",
+    labelKey: "lib.assistants.starter.myAssistants.label",
+    textKey: "lib.assistants.starter.myAssistants.text",
   },
   {
     label: "What can you do?",
     text: "What can you do for me? Give me a few examples.",
+    labelKey: "lib.assistants.starter.whatCan.label",
+    textKey: "lib.assistants.starter.whatCan.text",
   },
 ];
 

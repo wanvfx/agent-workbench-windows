@@ -4,6 +4,8 @@
 export type AgentId = "claude" | "codex" | "agy";
 export const AGENT_IDS: AgentId[] = ["claude", "codex", "agy"];
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 export type SignIn = {
   checked: boolean;
   signedIn: boolean;
@@ -82,24 +84,38 @@ export function sameSetup(a: AgentsSetup, b: AgentsSetup): boolean {
 }
 
 // The automatic home, in words.
-export function automaticHome(home: AgentView["home"]): string {
+export function automaticHome(home: AgentView["home"], tr?: Tr): string {
   return home.env
-    ? `From the environment: ${home.env}`
-    : `Default: ${home.default}`;
+    ? tr
+      ? tr("lib.agents.home.env", { env: home.env })
+      : `From the environment: ${home.env}`
+    : tr
+      ? tr("lib.agents.home.default", { path: home.default })
+      : `Default: ${home.default}`;
 }
 
 // What the CLI says of its login.
-export function signInText(s: SignIn | undefined): string {
+export function signInText(s: SignIn | undefined, tr?: Tr): string {
   if (!s || (!s.checked && !s.error)) return "";
   if (s.error) return s.error;
-  if (!s.signedIn) return "Not signed in";
-  return ["Signed in", s.method, s.account].filter(Boolean).join(" · ");
+  if (!s.signedIn) return tr ? tr("lib.agents.notSignedIn") : "Not signed in";
+  return [tr ? tr("lib.agents.signedIn") : "Signed in", s.method, s.account]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export const LOGIN_METHODS = [
-  { id: "claudeai", label: "Claude subscription" },
-  { id: "console", label: "Anthropic Console (API billing)" },
-  { id: "sso", label: "Single sign-on" },
+  {
+    id: "claudeai",
+    label: "Claude subscription",
+    labelKey: "lib.agents.method.claudeai",
+  },
+  {
+    id: "console",
+    label: "Anthropic Console (API billing)",
+    labelKey: "lib.agents.method.console",
+  },
+  { id: "sso", label: "Single sign-on", labelKey: "lib.agents.method.sso" },
 ];
 
 // Whether a login still needs the page.
@@ -110,24 +126,30 @@ export function loginActive(l?: LoginState): boolean {
   );
 }
 
-export function loginText(l: LoginState): string {
+export function loginText(l: LoginState, tr?: Tr): string {
   switch (l.state) {
     case "starting":
-      return "Starting the sign-in…";
+      return tr
+        ? tr("lib.agents.login.starting")
+        : "Starting the sign-in…";
     case "waiting":
       return l.needsCode
-        ? "Open the sign-in page, sign in, then paste the code it shows."
-        : "Open the link on any device and enter the code.";
+        ? tr
+          ? tr("lib.agents.login.waitingCode")
+          : "Open the sign-in page, sign in, then paste the code it shows."
+        : tr
+          ? tr("lib.agents.login.waiting")
+          : "Open the link on any device and enter the code.";
     case "verifying":
-      return "Checking the code…";
+      return tr ? tr("lib.agents.login.verifying") : "Checking the code…";
     case "done":
-      return "Signed in.";
+      return tr ? tr("lib.agents.login.done") : "Signed in.";
     case "cancelled":
-      return "Sign-in cancelled.";
+      return tr ? tr("lib.agents.login.cancelled") : "Sign-in cancelled.";
     case "expired":
-      return l.message || "The sign-in expired.";
+      return l.message || (tr ? tr("lib.agents.login.expired") : "The sign-in expired.");
     case "failed":
-      return l.message || "The sign-in failed.";
+      return l.message || (tr ? tr("lib.agents.login.failed") : "The sign-in failed.");
   }
   return "";
 }

@@ -1,6 +1,7 @@
 import { CornerDownRight, Play, Send, X, Zap } from "lucide-react";
 import { uploadUrl } from "./attachments";
 import type { ViewItem } from "../transcript/media";
+import { useI18n } from "../i18n";
 
 // images: upload ids of the images added to it.
 export type Queued = { id: string; text: string; images?: string[] };
@@ -27,20 +28,21 @@ export function QueueList({
   onSteer: (id: string) => void;
   onView?: (items: ViewItem[], index: number) => void;
 }) {
+  const { t: tr } = useI18n();
   if (!items.length) return null;
   const steer = running && !paused;
   return (
-    <div className="queue" aria-label="Queued messages">
+    <div className="queue" aria-label={tr("composer.queue.queuedAria")}>
       <div className="queue-head">
         <span>
           {paused
-            ? "Queued · paused after interrupt"
-            : "Queued · sends when this turn ends"}
+            ? tr("composer.queue.paused")
+            : tr("composer.queue.queued")}
           {note && <span className="queue-note"> · {note}</span>}
         </span>
         {paused && (
           <button type="button" className="queue-resume" onClick={onResume}>
-            <Play size={11} /> Send next
+            <Play size={11} /> {tr("composer.queue.sendNext")}
           </button>
         )}
       </div>
@@ -54,13 +56,13 @@ export function QueueList({
                   key={image + i}
                   type="button"
                   className="queue-image"
-                  aria-label="View image"
+                  aria-label={tr("composer.queue.viewImage")}
                   onClick={() =>
                     onView?.(
                       all.map((id) => ({
                         kind: "image",
                         src: uploadUrl(id),
-                        title: "Image",
+                        title: tr("composer.queue.image"),
                       })),
                       i,
                     )
@@ -75,16 +77,20 @@ export function QueueList({
           <button
             type="button"
             className="queue-steer"
-            title={steer ? "Send into the running turn now" : "Send now"}
+            title={
+              steer
+                ? tr("composer.queue.steerTitle")
+                : tr("composer.queue.sendNowTitle")
+            }
             onClick={() => onSteer(q.id)}
           >
             {steer ? <Zap size={11} /> : <Send size={11} />}
-            {steer ? "Steer" : "Send now"}
+            {steer ? tr("composer.queue.steer") : tr("composer.queue.sendNow")}
           </button>
           <button
             type="button"
-            aria-label="Remove queued message"
-            title="Remove"
+            aria-label={tr("composer.queue.removeAria")}
+            title={tr("composer.remove")}
             onClick={() => onRemove(q.id)}
           >
             <X size={12} />

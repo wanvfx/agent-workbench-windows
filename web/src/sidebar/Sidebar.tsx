@@ -7,7 +7,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useT } from "../i18n";
 import {
   AlarmClock,
   Archive,
@@ -45,7 +44,7 @@ import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
-import { ATTENTION_LABEL } from "../attention";
+import { useI18n } from "../i18n";
 import type { FooterConnection } from "../lib/connection";
 import {
   assistantsChanged,
@@ -76,19 +75,26 @@ import {
   type Project,
   type Session,
   needsYou,
+  type Translate,
 } from "./tree";
 
 export const statusLabels: Record<string, string> = {
-  external: "Active elsewhere · Read only",
-  external_running: "Running elsewhere · Read only",
-  sleeping: "Sleeping",
-  starting: "Connecting",
-  idle: "Idle",
-  running: "Running",
-  waiting: "Awaiting approval",
-  stopping: "Stopping",
-  stopped: "Stopped",
-  error: "Error",
+  external: "sidebar.status.external",
+  external_running: "sidebar.status.external_running",
+  sleeping: "sidebar.status.sleeping",
+  starting: "sidebar.status.starting",
+  idle: "side.status.idle",
+  running: "side.status.running",
+  waiting: "sidebar.status.waiting",
+  stopping: "sidebar.status.stopping",
+  stopped: "sidebar.status.stopped",
+  error: "sidebar.status.error",
+};
+
+const ATTENTION_KEYS: Record<string, string> = {
+  approval: "sidebar.attention.approval",
+  question: "sidebar.attention.question",
+  plan: "sidebar.attention.plan",
 };
 
 const readStored = (key: string): Record<string, boolean> => {
@@ -162,6 +168,7 @@ function RowMenu({
   actions: Actions;
   onClose: () => void;
 }) {
+  const { t: tr } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -215,7 +222,7 @@ function RowMenu({
   const item = (icon: React.ReactNode, label: string, run: () => void) => (
     <button type="button" role="menuitem" onClick={run}>
       {icon}
-      <span>{copied === label ? "Copied" : label}</span>
+      <span>{copied === label ? tr("sidebar.copied") : label}</span>
     </button>
   );
   return createPortal(
@@ -226,18 +233,18 @@ function RowMenu({
         role="menu"
         style={{ top: pos.top, left: pos.left }}
       >
-        {item(<Pencil size={14} />, "Rename", () => {
+        {item(<Pencil size={14} />, tr("sidebar.rename"), () => {
           actions.setEditing(editKey);
           onClose();
         })}
-        {item(<Terminal size={14} />, "Copy resume command", () =>
-          copy("Copy resume command", resumeCommand(session)),
+        {item(<Terminal size={14} />, tr("sidebar.copyResume"), () =>
+          copy(tr("sidebar.copyResume"), resumeCommand(session)),
         )}
-        {item(<Copy size={14} />, "Copy session ID", () =>
-          copy("Copy session ID", session.nativeId),
+        {item(<Copy size={14} />, tr("sidebar.copySessionId"), () =>
+          copy(tr("sidebar.copySessionId"), session.nativeId),
         )}
         {!session.readOnly &&
-          item(<AlarmClock size={14} />, "Schedule message…", () => {
+          item(<AlarmClock size={14} />, tr("sidebar.scheduleMessage"), () => {
             actions.onSchedule(session);
             onClose();
           })}
@@ -249,7 +256,9 @@ function RowMenu({
             ) : (
               <Archive size={14} />
             ),
-            session.archived ? "Unarchive" : "Archive",
+            session.archived
+              ? tr("sidebar.unarchive")
+              : tr("folder.archive"),
             () => {
               actions.onArchive(session, !session.archived);
               onClose();
@@ -259,7 +268,9 @@ function RowMenu({
         {(!canArchive || hidden) &&
           item(
             hidden ? <Eye size={14} /> : <EyeOff size={14} />,
-            hidden ? "Show in sidebar" : "Hide from sidebar",
+            hidden
+              ? tr("sidebar.showInSidebar")
+              : tr("sidebar.hideFromSidebar"),
             () => {
               actions.onPrefs(hidden ? "unhide" : "hide", session.id);
               onClose();
@@ -276,7 +287,7 @@ function RowMenu({
             }}
           >
             <Trash2 size={14} />
-            <span>Delete…</span>
+            <span>{tr("sidebar.delete")}</span>
           </button>
         )}
       </div>
@@ -299,6 +310,7 @@ const SessionRow = memo(function SessionRow({
   context?: string;
   actions: Actions;
 }) {
+  const { t: tr } = useI18n();
   const s = node.session;
   const selected = s.id === actions.activeId;
   const childSelected = node.children.some(
@@ -327,6 +339,12 @@ const SessionRow = memo(function SessionRow({
   // Cross-project sessions get a second line naming the subprojects they touched.
   const related = s.related?.length ? "↗ " + s.related.join(", ") : undefined;
   const line2 = context ?? related;
+  const stateKey = s.attention ? ATTENTION_KEYS[s.attention] : undefined;
+  const stateLabel = stateKey
+    ? tr(stateKey)
+    : statusLabels[s.status]
+      ? tr(statusLabels[s.status])
+      : s.status;
   return (
     <>
       <div
@@ -347,8 +365,8 @@ const SessionRow = memo(function SessionRow({
             className="tree-toggle"
             aria-label={
               open
-                ? "Collapse subsessions"
-                : `Show ${node.children.length} subsessions`
+                ? tr("sidebar.collapseSubsessions")
+                : tr("sidebar.showSubsessions", { n: node.children.length })
             }
             aria-expanded={open}
             onClick={() => setOpen(!open)}
@@ -361,7 +379,7 @@ const SessionRow = memo(function SessionRow({
         {editing ? (
           <input
             className="rename-input"
-            aria-label="Session name"
+            aria-label={tr("sidebar.sessionName")}
             defaultValue={node.title}
             autoFocus
             onFocus={(e) => e.currentTarget.select()}
@@ -387,7 +405,7 @@ const SessionRow = memo(function SessionRow({
             type="button"
             className="session-main"
             aria-current={selected ? "page" : undefined}
-            title={`${node.title} · ${s.agent === "codex" ? "Codex" : s.agent === "agy" ? "Antigravity" : "Claude"} · ${(s.attention && ATTENTION_LABEL[s.attention]) || statusLabels[s.status] || s.status}`}
+            title={`${node.title} · ${s.agent === "codex" ? "Codex" : s.agent === "agy" ? "Antigravity" : "Claude"} · ${stateLabel}`}
             onClick={() => actions.onSelect(s.id)}
           >
             <AgentIcon agent={s.agent} size={16} />
@@ -407,9 +425,9 @@ const SessionRow = memo(function SessionRow({
                   {[
                     line2,
                     node.children.length && !open
-                      ? `${node.children.length} sub`
+                      ? tr("sidebar.subCount", { n: node.children.length })
                       : "",
-                    relativeTime(s.updated, actions.now),
+                    relativeTime(s.updated, actions.now, tr),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -422,7 +440,7 @@ const SessionRow = memo(function SessionRow({
                 </span>
                 {node.children.length > 0 && !open && (
                   <span className="session-kids">
-                    {node.children.length} sub
+                    {tr("sidebar.subCount", { n: node.children.length })}
                   </span>
                 )}
                 {statusLabel[s.status] || s.attention || s.background ? (
@@ -433,7 +451,7 @@ const SessionRow = memo(function SessionRow({
                   />
                 ) : (
                   <span className="session-time">
-                    {relativeTime(s.updated, actions.now)}
+                    {relativeTime(s.updated, actions.now, tr)}
                   </span>
                 )}
               </>
@@ -445,8 +463,12 @@ const SessionRow = memo(function SessionRow({
             <button
               type="button"
               className="row-pin"
-              aria-label={pinned ? "Unpin session" : "Pin session"}
-              title={pinned ? "Unpin" : "Pin"}
+              aria-label={
+                pinned
+                  ? tr("sidebar.unpinSession")
+                  : tr("sidebar.pinSession")
+              }
+              title={pinned ? tr("sidebar.unpin") : tr("sidebar.pin")}
               aria-pressed={pinned}
               onClick={() =>
                 actions.onPrefs(pinned ? "unpinSession" : "pinSession", s.id)
@@ -457,7 +479,7 @@ const SessionRow = memo(function SessionRow({
             <button
               type="button"
               className="row-more"
-              aria-label="Session actions"
+              aria-label={tr("sidebar.sessionActions")}
               aria-haspopup="menu"
               aria-expanded={actions.menu === menuKey}
               onClick={(e) => {
@@ -524,6 +546,7 @@ function ProjectNode({
   forceOpen: boolean;
   depth?: number;
 }) {
+  const { t: tr } = useI18n();
   const holdsActive = holds(project, actions.activeId);
   const [open, setOpen] = useState(
     () =>
@@ -594,7 +617,7 @@ function ProjectNode({
             <Pin
               size={11}
               className="project-pin"
-              aria-label="Pinned project"
+              aria-label={tr("sidebar.pinnedProject")}
             />
           )}
           <span className="project-count">
@@ -610,8 +633,16 @@ function ProjectNode({
           <button
             type="button"
             className="row-more"
-            aria-label={project.pinned ? "Unpin project" : "Pin project"}
-            title={project.pinned ? "Unpin project" : "Pin project"}
+            aria-label={
+              project.pinned
+                ? tr("sidebar.unpinProject")
+                : tr("sidebar.pinProject")
+            }
+            title={
+              project.pinned
+                ? tr("sidebar.unpinProject")
+                : tr("sidebar.pinProject")
+            }
             onClick={() => actions.onPrefs(pinOp, project.path)}
           >
             {project.pinned ? <PinOff size={13} /> : <Pin size={13} />}
@@ -619,8 +650,8 @@ function ProjectNode({
           <button
             type="button"
             className="row-more"
-            aria-label="New session in this project"
-            title="New session here"
+            aria-label={tr("sidebar.newSessionInProject")}
+            title={tr("sidebar.newSessionHere")}
             onClick={() => actions.onNew(project.path)}
           >
             <Plus size={14} />
@@ -628,7 +659,7 @@ function ProjectNode({
           <button
             type="button"
             className="row-more"
-            aria-label="Project actions"
+            aria-label={tr("sidebar.projectActions")}
             aria-haspopup="menu"
             aria-expanded={actions.menu === menuKey}
             onClick={(e) => {
@@ -644,7 +675,7 @@ function ProjectNode({
         <PopMenu
           anchor={anchor}
           onClose={() => actions.setMenu(null)}
-          label="Project actions"
+          label={tr("sidebar.projectActions")}
         >
           <button
             type="button"
@@ -652,7 +683,7 @@ function ProjectNode({
             onClick={() => folder("archive")}
           >
             <Archive size={14} />
-            <span>Archive all sessions…</span>
+            <span>{tr("sidebar.archiveAllSessions")}</span>
           </button>
           <button
             type="button"
@@ -661,7 +692,7 @@ function ProjectNode({
             onClick={() => folder("delete")}
           >
             <Trash2 size={14} />
-            <span>Delete all sessions…</span>
+            <span>{tr("sidebar.deleteAllSessions")}</span>
           </button>
         </PopMenu>
       )}
@@ -701,14 +732,14 @@ function ProjectNode({
                 className="related-toggle"
                 style={{ paddingLeft: 22 + depth * 12 }}
                 aria-expanded={showRelated}
-                title="Sessions launched elsewhere that worked in this project"
+                title={tr("sidebar.relatedTitle")}
                 onClick={() => setRelatedOpen(!relatedOpen)}
               >
                 <ChevronRight
                   size={11}
                   className={showRelated ? "chev open" : "chev"}
                 />
-                Related · {project.related.length}
+                {tr("sidebar.related", { n: project.related.length })}
               </button>
               {showRelated &&
                 related.map((n) => (
@@ -746,7 +777,7 @@ function ProjectNode({
                 className="project-empty"
                 style={{ paddingLeft: 36 + depth * 12 }}
               >
-                No sessions yet
+                {tr("sidebar.noSessions")}
               </span>
             )}
         </div>
@@ -1019,6 +1050,7 @@ function AssistantRow({
   // bell, or alone.
   running?: RunningRun[];
 }) {
+  const { t: tr } = useI18n();
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(LIST_SHOWN);
   // Searching: its matching sessions are listed, all of them, as a
@@ -1041,7 +1073,7 @@ function AssistantRow({
   const runTitle = running
     .map(
       (r) =>
-        `${r.name}: ${whereRuns(r.run)} · ${since(r.run.started, actions.now)}`,
+        `${r.name}: ${whereRuns(r.run, tr)} · ${since(r.run.started, actions.now, tr)}`,
     )
     .join("\n");
   const pulse = (
@@ -1098,7 +1130,9 @@ function AssistantRow({
             type="button"
             className="tree-toggle"
             aria-label={
-              listed ? "Hide its sessions" : `Show its ${nodes.length} sessions`
+              listed
+                ? tr("sidebar.hideItsSessions")
+                : tr("sidebar.showItsSessions", { n: nodes.length })
             }
             aria-expanded={listed}
             onClick={() => setOpen(!listed)}
@@ -1115,8 +1149,8 @@ function AssistantRow({
             a.error
               ? `${a.dir}/assistant.toml: ${a.error}`
               : a.enabled === false
-                ? `${a.name} · turned off`
-                : `${a.name} · ${a.sessions === "continuous" ? "one ongoing conversation" : "a new session for each request"}`
+                ? tr("sidebar.turnedOff", { name: a.name })
+                : `${a.name} · ${tr(a.sessions === "continuous" ? "sidebar.ongoingConversation" : "sidebar.newSessionPerRequest")}`
           }
           onClick={() => onOpen(a.dir)}
         >
@@ -1128,7 +1162,7 @@ function AssistantRow({
               name={a.name}
             />
           ) : (
-            <TriangleAlert size={14} aria-label="Has an error" />
+            <TriangleAlert size={14} aria-label={tr("sidebar.hasError")} />
           )}
           <span className="session-name">
             <Highlight text={a.name} query={actions.query} />
@@ -1144,9 +1178,11 @@ function AssistantRow({
           ) : running.length > 0 ? (
             pulse
           ) : a.enabled === false ? (
-            <span className="session-time">off</span>
+            <span className="session-time">{tr("sidebar.off")}</span>
           ) : !a.ready && !a.error ? (
-            <span className="session-time assistant-setup-hint">set up</span>
+            <span className="session-time assistant-setup-hint">
+              {tr("sidebar.setUpHint")}
+            </span>
           ) : shown &&
             (statusLabel[shown.status] ||
               shown.attention ||
@@ -1159,9 +1195,9 @@ function AssistantRow({
           ) : (
             <span className="session-time">
               {a.error
-                ? "error"
+                ? tr("sidebar.error")
                 : latest
-                  ? relativeTime(latest.updated, actions.now)
+                  ? relativeTime(latest.updated, actions.now, tr)
                   : ""}
             </span>
           )}
@@ -1170,7 +1206,7 @@ function AssistantRow({
           <button
             type="button"
             className="row-more"
-            aria-label={`${a.name} actions`}
+            aria-label={tr("sidebar.assistantActions", { name: a.name })}
             aria-haspopup="menu"
             aria-expanded={actions.menu === menuKey}
             onClick={(e) => {
@@ -1183,15 +1219,21 @@ function AssistantRow({
         </div>
       </div>
       {actions.menu === menuKey && anchor && (
-        <PopMenu anchor={anchor} onClose={close} label={`${a.name} actions`}>
+        <PopMenu
+          anchor={anchor}
+          onClose={close}
+          label={tr("sidebar.assistantActions", { name: a.name })}
+        >
           {a.enabled !== false &&
             !a.error &&
-            item(<FolderOpen size={14} />, "Open", () => onOpen(a.dir))}
+            item(<FolderOpen size={14} />, tr("sidebar.open"), () =>
+              onOpen(a.dir),
+            )}
           {a.enabled !== false &&
             a.sessions === "continuous" &&
             item(
               <MessageSquarePlus size={14} />,
-              "Start fresh",
+              tr("sidebar.startFresh"),
               () =>
                 void api(`assistants/${a.dir}/topic`, "POST").then(() =>
                   onOpen(a.dir),
@@ -1199,7 +1241,7 @@ function AssistantRow({
             )}
           {a.enabled !== false &&
             !a.error &&
-            item(<AlarmClock size={14} />, "New routine for it…", () =>
+            item(<AlarmClock size={14} />, tr("sidebar.newRoutineForIt"), () =>
               newRoutine(a.dir),
             )}
           {a.enabled !== false &&
@@ -1207,23 +1249,25 @@ function AssistantRow({
             !a.ready &&
             item(
               <Wrench size={14} />,
-              "Set up…",
+              tr("sidebar.setUpEllipsis"),
               () => void setUpAssistant(a.dir),
             )}
           {!a.error &&
-            item(<Settings size={14} />, "Settings…", () =>
+            item(<Settings size={14} />, tr("sidebar.settings"), () =>
               openAssistantSettings(a.dir),
             )}
           {a.dir === "main" &&
             item(
               <RefreshCw size={14} />,
-              "Reload assistants",
+              tr("sidebar.reloadAssistants"),
               () => void reloadAssistants(),
             )}
           {!a.error && (
             <>
               <div className="row-menu-sep" />
-              <div className="row-menu-label">Default agent</div>
+              <div className="row-menu-label">
+                {tr("sidebar.defaultAgent")}
+              </div>
               {(["claude", "codex", "agy"] as const).map((v) => (
                 <button
                   key={v}
@@ -1250,7 +1294,7 @@ function AssistantRow({
                       : v === "codex"
                         ? "Codex"
                         : "Antigravity"}
-                    {installed?.[v] === false && " (not installed)"}
+                    {installed?.[v] === false && tr("sidebar.notInstalled")}
                   </span>
                 </button>
               ))}
@@ -1260,18 +1304,22 @@ function AssistantRow({
             <>
               <div className="row-menu-sep" />
               {at > 1 &&
-                item(<ArrowUp size={14} />, "Move up", () =>
+                item(<ArrowUp size={14} />, tr("sidebar.moveUp"), () =>
                   move(order[at - 1]),
                 )}
               {at >= 0 &&
                 at < order.length - 1 &&
-                item(<ArrowDown size={14} />, "Move down", () =>
+                item(<ArrowDown size={14} />, tr("sidebar.moveDown"), () =>
                   move(order[at + 1]),
                 )}
               <div className="row-menu-sep" />
               {a.enabled === false
-                ? item(<Power size={14} />, "Turn on", () => toggle(true))
-                : item(<PowerOff size={14} />, "Turn off", () => toggle(false))}
+                ? item(<Power size={14} />, tr("sidebar.turnOn"), () =>
+                    toggle(true),
+                  )
+                : item(<PowerOff size={14} />, tr("sidebar.turnOff"), () =>
+                    toggle(false),
+                  )}
             </>
           )}
         </PopMenu>
@@ -1310,11 +1358,13 @@ export function holdsNode(n: Node, id?: string | null): boolean {
 export const keepsNode = (n: Node, id?: string | null): boolean =>
   holdsNode(n, id) || needsYou(n);
 
-function needsYouBadge(nodes: Node[]) {
-  return countBadge(nodes.filter(needsYou).length);
+function needsYouBadge(nodes: Node[], tr: Translate) {
+  return countBadge(nodes.filter(needsYou).length, tr);
 }
-const countBadge = (n: number) =>
-  n ? `${n} need${n === 1 ? "s" : ""} you` : undefined;
+const countBadge = (n: number, tr: Translate) =>
+  n
+    ? tr(n === 1 ? "sidebar.needYou.one" : "sidebar.needYou.other", { n })
+    : undefined;
 
 function Section({
   id,
@@ -1411,10 +1461,8 @@ export function Sidebar({
   connection: FooterConnection;
   onReconnect: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [query, setQuery] = useState("");
-  // The page's language (i18n/index.ts): the section headings are the first
-  // text a reader sees, so they are the ones worth translating first.
-  const t = useT();
   const [showHidden, setShowHidden] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
@@ -1535,8 +1583,8 @@ export function Sidebar({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="New routine"
-          title="New routine"
+          aria-label={tr("sidebar.newRoutine")}
+          title={tr("sidebar.newRoutine")}
           className="brand-routine"
           onClick={() => newRoutine()}
         >
@@ -1545,8 +1593,8 @@ export function Sidebar({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="New session"
-          title="New session"
+          aria-label={tr("sidebar.newSession")}
+          title={tr("sidebar.newSession")}
           onClick={() => onNew()}
         >
           <Plus size={16} />
@@ -1556,8 +1604,8 @@ export function Sidebar({
         <Search size={14} />
         <input
           ref={search}
-          aria-label="Search sessions"
-          placeholder="Search sessions"
+          aria-label={tr("sidebar.searchSessions")}
+          placeholder={tr("sidebar.searchSessions")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -1570,7 +1618,7 @@ export function Sidebar({
         {query ? (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={tr("sidebar.clearSearch")}
             onClick={() => setQuery("")}
           >
             <X size={13} />
@@ -1579,11 +1627,15 @@ export function Sidebar({
           <kbd>/</kbd>
         )}
       </div>
-      <nav className="sidebar-scroll" aria-label="Sessions">
+      <nav className="sidebar-scroll" aria-label={tr("sidebar.sessions")}>
         {/* Not set up: the personal assistant is offered, and set up on
             first use (assistants/SetUpDialog.tsx). */}
         {assistantsReady && !assistantRoot && !model.searching && (
-          <Section id="assistants" title={t("sidebar.assistants")} forceOpen={false}>
+          <Section
+            id="assistants"
+            title={tr("sidebar.section.assistants")}
+            forceOpen={false}
+          >
             <div
               className="session-row assistant-row"
               style={{ paddingLeft: 6 }}
@@ -1592,12 +1644,12 @@ export function Sidebar({
               <button
                 type="button"
                 className="session-main"
-                title="Set up your personal assistant"
+                title={tr("sidebar.setUpPersonalAssistant")}
                 onClick={setUpAssistants}
               >
                 <Sparkles size={15} aria-hidden />
                 <span className="session-name">{MAIN_NAME}</span>
-                <span className="session-time">{t("sidebar.setUp")}</span>
+                <span className="session-time">{tr("sidebar.setUp")}</span>
               </button>
             </div>
           </Section>
@@ -1605,9 +1657,9 @@ export function Sidebar({
         {assistants.length > 0 && (
           <Section
             id="assistants"
-            title={t("sidebar.assistants")}
+            title={tr("sidebar.section.assistants")}
             count={assistants.length - offCount}
-            badge={countBadge(rows.waiting)}
+            badge={countBadge(rows.waiting, tr)}
             forceOpen={false}
           >
             {rows.listed.map((r) => (
@@ -1632,7 +1684,9 @@ export function Sidebar({
                 className="show-more"
                 onClick={() => setShowOff(!showOff)}
               >
-                {showOff ? "Show less" : `Show ${rows.folded} more (off)`}
+                {showOff
+                  ? tr("sidebar.showLess")
+                  : tr("sidebar.showMoreOff", { n: rows.folded })}
               </button>
             )}
           </Section>
@@ -1640,9 +1694,9 @@ export function Sidebar({
         {model.pinned.length > 0 && (
           <Section
             id="pinned"
-            title="Pinned"
+            title={tr("sidebar.section.pinned")}
             count={model.pinned.length}
-            badge={needsYouBadge(model.pinned)}
+            badge={needsYouBadge(model.pinned, tr)}
             forceOpen={model.searching}
           >
             {model.pinned.map((n) => (
@@ -1660,9 +1714,9 @@ export function Sidebar({
         {model.active.length > 0 && (
           <Section
             id="active"
-            title="Active"
+            title={tr("sidebar.section.active")}
             count={model.active.length}
-            badge={needsYouBadge(model.active)}
+            badge={needsYouBadge(model.active, tr)}
             forceOpen={model.searching}
           >
             {model.active.map((n) => (
@@ -1679,7 +1733,7 @@ export function Sidebar({
         )}
         <Section
           id="projects"
-          title={t("sidebar.projects")}
+          title={tr("sidebar.section.projects")}
           count={model.projects.length}
           forceOpen={model.searching}
         >
@@ -1695,16 +1749,20 @@ export function Sidebar({
         {otherCount > 0 && (
           <Section
             id="other"
-            title="Other"
+            title={tr("sidebar.section.other")}
             count={otherCount}
             forceOpen={model.searching}
             defaultOpen={false}
           >
             {(
               [
-                ["other:chats", "Chats", model.other.chats],
-                ["other:automated", "Automated runs", model.other.automated],
-                ["other:temporary", "Temporary", model.other.temporary],
+                ["other:chats", "sidebar.group.chats", model.other.chats],
+                [
+                  "other:automated",
+                  "sidebar.group.automated",
+                  model.other.automated,
+                ],
+                ["other:temporary", "sidebar.group.temporary", model.other.temporary],
               ] as const
             ).map(
               ([id, label, nodes]) =>
@@ -1712,7 +1770,7 @@ export function Sidebar({
                   <OtherGroup
                     key={id}
                     id={id}
-                    label={label}
+                    label={tr(label)}
                     nodes={[...nodes]}
                     actions={actions}
                     forceOpen={model.searching}
@@ -1722,11 +1780,13 @@ export function Sidebar({
           </Section>
         )}
         {nothing && (
-          <p className="sidebar-empty">No sessions match “{query}”.</p>
+          <p className="sidebar-empty">
+            {tr("sidebar.noMatch", { query })}
+          </p>
         )}
         {!sessions.length && !model.searching && (
           <p className="sidebar-empty">
-            Create a session with your agent and working directory.
+            {tr("sidebar.createHint")}
           </p>
         )}
       </nav>
@@ -1744,7 +1804,7 @@ export function Sidebar({
               className="hidden-toggle"
               onClick={onReconnect}
             >
-              Retry
+              {tr("sidebar.retry")}
             </button>
           )}
         </span>
@@ -1756,7 +1816,9 @@ export function Sidebar({
             onClick={() => setShowHidden(!showHidden)}
           >
             {showHidden ? <EyeOff size={12} /> : <Eye size={12} />}
-            {showHidden ? "Hide hidden" : `Hidden ${model.hiddenCount}`}
+            {showHidden
+              ? tr("sidebar.hideHidden")
+              : tr("sidebar.hiddenCount", { n: model.hiddenCount })}
           </button>
         )}
         {model.archivedCount > 0 && (
@@ -1767,7 +1829,9 @@ export function Sidebar({
             onClick={() => setShowArchived(!showArchived)}
           >
             <Archive size={12} />
-            {showArchived ? t("sidebar.hideArchived") : t("sidebar.archivedCount", { count: model.archivedCount })}
+            {showArchived
+              ? tr("sidebar.hideArchived")
+              : tr("sidebar.archivedCount", { n: model.archivedCount })}
           </button>
         )}
       </div>

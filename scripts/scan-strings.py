@@ -66,6 +66,15 @@ def strip_comments(text: str) -> str:
 
 def ui_strings(path: Path) -> list[str]:
     text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+    # Import specifiers and module paths are never shown: drop every quoted
+    # string on a line that is part of an import, so the list is only UI text.
+    lines = []
+    for line in text.split("\n"):
+        s = line.lstrip()
+        if s.startswith(("import ", "export ", "} from ", "from ")) or " from \"" in line:
+            continue
+        lines.append(line)
+    text = "\n".join(lines)
     seen: list[str] = []
     for m in LITERAL.finditer(text):
         body = m.group("body")
@@ -73,6 +82,9 @@ def ui_strings(path: Path) -> list[str]:
         if "\n" in body or not body.strip():
             continue
         s = body.strip()
+        # Module paths, urls, css and identifiers are not UI text.
+        if re.match(r"^(\.{1,2}/|https?:|/api/|/assets/|@/|[\w-]+/[\w-]+)", s):
+            continue
         if NOT_UI.match(s):
             continue
         if not SENTENCE.search(s) and not s[0].isupper():

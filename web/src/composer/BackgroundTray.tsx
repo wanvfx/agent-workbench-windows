@@ -17,9 +17,9 @@ import { api } from "../lib/api";
 import { openSessionLater } from "../lib/assistants";
 import { AnsiText } from "../transcript/Timeline";
 import {
-  KIND_LABEL,
   backgroundChanged,
   elapsed,
+  kindLabel,
   running,
   stoppable,
   summary,
@@ -27,6 +27,7 @@ import {
   taskTitle,
   type BackgroundTask,
 } from "./background";
+import { useI18n } from "../i18n";
 
 const ICONS: Record<string, typeof Bot> = {
   shell: SquareTerminal,
@@ -47,6 +48,7 @@ function TaskOutput({
   sessionId: string;
   task: BackgroundTask;
 }) {
+  const { t: tr } = useI18n();
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const box = useRef<HTMLPreElement>(null);
@@ -75,10 +77,15 @@ function TaskOutput({
     if (el) el.scrollTop = el.scrollHeight;
   }, [text]);
   if (error) return <p className="bg-output-note">{error}</p>;
-  if (text === null) return <p className="bg-output-note">Loading…</p>;
+  if (text === null)
+    return <p className="bg-output-note">{tr("composer.background.loading")}</p>;
   return (
     <pre className="bg-output" ref={box}>
-      {text ? <AnsiText text={text} /> : "No output yet."}
+      {text ? (
+        <AnsiText text={text} />
+      ) : (
+        tr("composer.background.noOutput")
+      )}
     </pre>
   );
 }
@@ -93,6 +100,7 @@ export function BackgroundTray({
   tasks: BackgroundTask[];
   readOnly: boolean;
 }) {
+  const { t: tr, uiLanguage } = useI18n();
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -138,7 +146,9 @@ export function BackgroundTray({
           onClick={() => setOpen(!open)}
         >
           <PixelPulse live={live.length > 0} />
-          <span className="bg-summary">{summary(tasks, now)}</span>
+          <span className="bg-summary">
+            {summary(tasks, now, tr, uiLanguage)}
+          </span>
           <ChevronRight
             size={12}
             className={open ? "fold-chevron open" : "fold-chevron"}
@@ -151,7 +161,7 @@ export function BackgroundTray({
             disabled={busy !== null}
             onClick={() => void stop()}
           >
-            Stop all
+            {tr("composer.background.stopAll")}
           </button>
         )}
         {!readOnly && live.length === 1 && !open && stoppable(live[0]) && (
@@ -159,10 +169,12 @@ export function BackgroundTray({
             type="button"
             className="goal-action"
             disabled={busy !== null}
-            title={`Stop ${taskTitle(live[0])}`}
+            title={tr("composer.background.stopTitle", {
+              task: taskTitle(live[0], tr),
+            })}
             onClick={() => void stop(live[0].id)}
           >
-            Stop
+            {tr("composer.background.stop")}
           </button>
         )}
       </div>
@@ -175,25 +187,25 @@ export function BackgroundTray({
                 <div className="bg-task-row">
                   <Icon size={13} className="bg-kind" aria-hidden />
                   <span className="bg-kind-label">
-                    {KIND_LABEL[t.kind] ?? t.kind}
+                    {kindLabel(t.kind, tr)}
                   </span>
                   <span className="bg-title" title={t.description}>
-                    {taskTitle(t)}
+                    {taskTitle(t, tr)}
                   </span>
                   <span className="bg-time">{elapsed(t, now)}</span>
                   <span className="bg-state" title={t.summary}>
-                    {taskState(t)}
+                    {taskState(t, tr, uiLanguage)}
                   </span>
                   <span className="bg-actions">
                     {t.session && (
                       <button
                         type="button"
                         className="goal-action"
-                        title="Open its conversation"
+                        title={tr("composer.background.openConversation")}
                         onClick={() => openSessionLater(t.session!)}
                       >
                         <ExternalLink size={11} />
-                        Open
+                        {tr("composer.background.open")}
                       </button>
                     )}
                     {t.output && (
@@ -204,7 +216,7 @@ export function BackgroundTray({
                         onClick={() => setShown(shown === t.id ? null : t.id)}
                       >
                         <FileText size={11} />
-                        Output
+                        {tr("composer.background.output")}
                       </button>
                     )}
                     {!readOnly && stoppable(t) && (
@@ -215,7 +227,7 @@ export function BackgroundTray({
                         onClick={() => void stop(t.id)}
                       >
                         <Square size={9} fill="currentColor" />
-                        Stop
+                        {tr("composer.background.stop")}
                       </button>
                     )}
                   </span>

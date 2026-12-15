@@ -16,6 +16,7 @@ import {
   tildePath,
   type RecentProject,
 } from "./recent";
+import { useI18n } from "../i18n";
 
 type Option =
   | { kind: "recent"; project: RecentProject }
@@ -33,6 +34,7 @@ export function ProjectPicker({
   recent: RecentProject[];
   onChange: (path: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [open, setOpen] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState("");
@@ -118,7 +120,7 @@ export function ProjectPicker({
   const current = recent.find((p) => p.path === value);
   const label =
     current?.name ??
-    (value.split("/").filter(Boolean).pop() || "Choose a project");
+    (value.split("/").filter(Boolean).pop() || tr("projectPicker.choose"));
 
   return (
     <div className="project-picker" ref={root}>
@@ -154,8 +156,8 @@ export function ProjectPicker({
               <input
                 ref={input}
                 className="picker-input"
-                aria-label="Search projects or type a path"
-                placeholder="Search projects, or type a path like ~/work/app"
+                aria-label={tr("projectPicker.searchAria")}
+                placeholder={tr("projectPicker.searchPlaceholder")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -183,9 +185,15 @@ export function ProjectPicker({
                   }
                 }}
               />
-              <div className="picker-list" role="listbox" aria-label="Projects">
+              <div
+                className="picker-list"
+                role="listbox"
+                aria-label={tr("projectPicker.projects")}
+              >
                 {!pathMode && !query && recent.length > 0 && (
-                  <div className="picker-group">Recent projects</div>
+                  <div className="picker-group">
+                    {tr("projectPicker.recent")}
+                  </div>
                 )}
                 {options.map((o, i) => (
                   <button
@@ -233,9 +241,11 @@ export function ProjectPicker({
                       <>
                         <Folder size={13} />
                         <span className="picker-item-main">
-                          <span className="picker-item-name">Use {o.path}</span>
+                          <span className="picker-item-name">
+                            {tr("projectPicker.usePath", { path: o.path })}
+                          </span>
                           <span className="picker-item-path">
-                            Tab completes a highlighted folder
+                            {tr("projectPicker.tabHint")}
                           </span>
                         </span>
                       </>
@@ -243,7 +253,7 @@ export function ProjectPicker({
                   </button>
                 ))}
                 {!options.length && (
-                  <p className="dir-empty">No matching projects</p>
+                  <p className="dir-empty">{tr("projectPicker.none")}</p>
                 )}
               </div>
               <button
@@ -251,7 +261,7 @@ export function ProjectPicker({
                 className="picker-browse"
                 onClick={() => setBrowsing(true)}
               >
-                <FolderSearch size={14} /> Browse folders…
+                <FolderSearch size={14} /> {tr("projectPicker.browse")}
               </button>
             </>
           )}

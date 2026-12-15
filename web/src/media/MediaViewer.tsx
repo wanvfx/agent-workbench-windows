@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { refusalHint, type ViewItem } from "../transcript/media";
 import { composerInbox } from "../composer/inbox";
+import { useI18n } from "../i18n";
 import {
   centered,
   fit,
@@ -54,12 +55,12 @@ import {
 import { MarkLayer } from "./MarkLayer";
 import { animated, dataBytes, restart } from "./animated";
 
-const TOOLS: { tool: Tool; label: string; Icon: typeof Hand }[] = [
-  { tool: "move", label: "Move", Icon: Hand },
-  { tool: "rect", label: "Box", Icon: Square },
-  { tool: "arrow", label: "Arrow", Icon: MoveUpRight },
-  { tool: "pen", label: "Pen", Icon: PenLine },
-  { tool: "text", label: "Text", Icon: Type },
+const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Hand }[] = [
+  { tool: "move", label: "Move", key: "media.tool.move", Icon: Hand },
+  { tool: "rect", label: "Box", key: "media.tool.box", Icon: Square },
+  { tool: "arrow", label: "Arrow", key: "media.tool.arrow", Icon: MoveUpRight },
+  { tool: "pen", label: "Pen", key: "media.tool.pen", Icon: PenLine },
+  { tool: "text", label: "Text", key: "media.tool.text", Icon: Type },
 ];
 
 // Workspace images are fetched afresh each time the viewer opens one:
@@ -105,6 +106,7 @@ export function MediaViewer({
   // downloads.
   here?: boolean;
 }) {
+  const { t: tr } = useI18n();
   const [at, setAt] = useState(index);
   const item = items[at] ?? items[0];
   const [natural, setNatural] = useState<Size | null>(null);
@@ -182,7 +184,7 @@ export function MediaViewer({
   };
   // Leaving with marks drawn asks first.
   const close = () => {
-    if (marked && !confirm("Discard your markup?")) return;
+    if (marked && !confirm(tr("media.discardMarkup"))) return;
     onClose();
   };
   const commitTyping = () => {
@@ -282,7 +284,7 @@ export function MediaViewer({
   });
 
   // The image as shown, marks and all, at its own size.
-  const render = () => exportPng(image.current!, natural!, history.done);
+  const render = () => exportPng(image.current!, natural!, history.done, tr);
   const copy = async () => {
     if (!ready) return;
     try {
@@ -294,7 +296,7 @@ export function MediaViewer({
         a.download = exportName(item.title, marked);
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        say("Downloaded: copying images needs HTTPS or this computer");
+        say(tr("media.copyDownloaded"));
         return;
       }
       // The promise goes in as is: Safari wants the clipboard write to
@@ -302,9 +304,13 @@ export function MediaViewer({
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": render() }),
       ]);
-      say("Copied");
+      say(tr("media.copied"));
     } catch (e) {
-      say("Couldn't copy: " + (e instanceof Error ? e.message : String(e)));
+      say(
+        tr("media.copyFailed", {
+          message: e instanceof Error ? e.message : String(e),
+        }),
+      );
     }
   };
   const paste = async () => {
@@ -318,7 +324,11 @@ export function MediaViewer({
       else inbox.add([file]);
       onClose();
     } catch (e) {
-      say("Couldn't add it: " + (e instanceof Error ? e.message : String(e)));
+      say(
+        tr("media.addFailed", {
+          message: e instanceof Error ? e.message : String(e),
+        }),
+      );
     }
   };
 
@@ -326,14 +336,14 @@ export function MediaViewer({
   const dir = item.title.includes("/")
     ? item.title.slice(0, item.title.lastIndexOf("/") + 1)
     : "";
-  const notLocal = "This image comes from another site";
+  const notLocal = tr("media.foreignImage");
   return (
     <div
       ref={dialog}
       className="viewer"
       role="dialog"
       aria-modal="true"
-      aria-label={`Viewing ${name}`}
+      aria-label={tr("media.viewing", { name })}
       tabIndex={-1}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement;
@@ -389,10 +399,14 @@ export function MediaViewer({
           </span>
         )}
         {item.kind === "image" && view && (
-          <div className="viewer-zoom" role="group" aria-label="Zoom">
+          <div
+            className="viewer-zoom"
+            role="group"
+            aria-label={tr("media.zoom")}
+          >
             <button
               type="button"
-              title="Zoom out (−)"
+              title={tr("media.zoomOut")}
               onClick={() => zoomBy(0.8)}
             >
               <ZoomOut size={15} />
@@ -400,15 +414,19 @@ export function MediaViewer({
             <span className="viewer-scale">{Math.round(view.s * 100)}%</span>
             <button
               type="button"
-              title="Zoom in (+)"
+              title={tr("media.zoomIn")}
               onClick={() => zoomBy(1.25)}
             >
               <ZoomIn size={15} />
             </button>
-            <button type="button" title="Fit (0)" onClick={toFit}>
+            <button type="button" title={tr("media.fit")} onClick={toFit}>
               <Maximize size={14} />
             </button>
-            <button type="button" title="Actual size (1)" onClick={toActual}>
+            <button
+              type="button"
+              title={tr("media.actualSize")}
+              onClick={toActual}
+            >
               1:1
             </button>
           </div>
@@ -419,19 +437,19 @@ export function MediaViewer({
               {moving && (
                 <button
                   type="button"
-                  title="Play the animation again (R)"
-                  aria-label="Play again"
+                  title={tr("media.playAgainTitle")}
+                  aria-label={tr("media.playAgain")}
                   disabled={!shown}
                   onClick={replay}
                 >
                   <RotateCcw size={15} />
-                  <span>Play again</span>
+                  <span>{tr("media.playAgain")}</span>
                 </button>
               )}
               <button
                 type="button"
-                title={local ? "Mark up this image" : notLocal}
-                aria-label="Mark up"
+                title={local ? tr("media.markUpTitle") : notLocal}
+                aria-label={tr("media.markUp")}
                 aria-pressed={editing}
                 disabled={!ready}
                 className={editing ? "on" : undefined}
@@ -441,17 +459,17 @@ export function MediaViewer({
                 }}
               >
                 <Pencil size={15} />
-                <span>Mark up</span>
+                <span>{tr("media.markUp")}</span>
               </button>
               <button
                 type="button"
-                title={local ? "Copy the image" : notLocal}
-                aria-label="Copy"
+                title={local ? tr("media.copyImageTitle") : notLocal}
+                aria-label={tr("media.copy")}
                 disabled={!ready}
                 onClick={() => void copy()}
               >
                 <Copy size={15} />
-                <span>Copy</span>
+                <span>{tr("media.copy")}</span>
               </button>
               {inbox && (
                 <button
@@ -460,18 +478,22 @@ export function MediaViewer({
                     !local
                       ? notLocal
                       : item.attachment
-                        ? "Put this copy in place of the image in your message"
-                        : "Add the image to your message"
+                        ? tr("media.replaceInMessageTitle")
+                        : tr("media.addToMessageTitle")
                   }
                   aria-label={
-                    item.attachment ? "Replace in message" : "Add to message"
+                    item.attachment
+                      ? tr("media.replaceInMessage")
+                      : tr("media.addToMessage")
                   }
                   disabled={!ready}
                   onClick={() => void paste()}
                 >
                   <ClipboardPaste size={15} />
                   <span>
-                    {item.attachment ? "Replace in message" : "Add to message"}
+                    {item.attachment
+                      ? tr("media.replaceInMessage")
+                      : tr("media.addToMessage")}
                   </span>
                 </button>
               )}
@@ -482,16 +504,18 @@ export function MediaViewer({
               <button
                 type="button"
                 title={
-                  here ? "Show in Files (opens on this computer)" : "Download"
+                  here ? tr("media.showInFilesTitle") : tr("files.download")
                 }
                 onClick={() => onReveal(item)}
               >
                 {here ? <FolderOpen size={15} /> : <Download size={15} />}
-                <span>{here ? "Show in Files" : "Download"}</span>
+                <span>
+                  {here ? tr("media.showInFiles") : tr("files.download")}
+                </span>
               </button>
               <button
                 type="button"
-                title="Open in side panel"
+                title={tr("media.openInSidePanel")}
                 onClick={() => onPanel(item)}
               >
                 <PanelRight size={15} />
@@ -500,8 +524,8 @@ export function MediaViewer({
           )}
           <button
             type="button"
-            title="Close (Esc)"
-            aria-label="Close"
+            title={tr("media.closeTitle")}
+            aria-label={tr("common.close")}
             onClick={close}
           >
             <X size={17} />
@@ -509,13 +533,17 @@ export function MediaViewer({
         </div>
       </div>
       {editing && item.kind === "image" && (
-        <div className="viewer-tools" role="toolbar" aria-label="Mark up">
-          {TOOLS.map(({ tool: t, label, Icon }) => (
+        <div
+          className="viewer-tools"
+          role="toolbar"
+          aria-label={tr("media.markUp")}
+        >
+          {TOOLS.map(({ tool: t, key, Icon }) => (
             <button
               key={t}
               type="button"
-              title={label}
-              aria-label={label}
+              title={tr(key)}
+              aria-label={tr(key)}
               aria-pressed={tool === t}
               className={tool === t ? "on" : undefined}
               onClick={() => {
@@ -532,8 +560,8 @@ export function MediaViewer({
               key={c.value}
               type="button"
               className={"viewer-swatch" + (color === c.value ? " on" : "")}
-              title={c.name}
-              aria-label={c.name}
+              title={tr(c.key)}
+              aria-label={tr(c.key)}
               aria-pressed={color === c.value}
               onClick={() => setColor(c.value)}
             >
@@ -543,8 +571,8 @@ export function MediaViewer({
           <span className="viewer-sep" />
           <button
             type="button"
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo"
+            title={tr("media.undoTitle")}
+            aria-label={tr("media.undo")}
             disabled={!marked}
             onClick={() => setHistory(undo)}
           >
@@ -552,8 +580,8 @@ export function MediaViewer({
           </button>
           <button
             type="button"
-            title="Redo (Ctrl+Shift+Z)"
-            aria-label="Redo"
+            title={tr("media.redoTitle")}
+            aria-label={tr("media.redo")}
             disabled={!history.undone.length}
             onClick={() => setHistory(redo)}
           >
@@ -699,17 +727,17 @@ export function MediaViewer({
         {failed ? (
           <div className="viewer-error">
             <ImageOff size={28} />
-            <p>Couldn't load {name}</p>
+            <p>{tr("media.loadFailed", { name })}</p>
             {refusalHint(status) && <p>{refusalHint(status)}</p>}
             {item.path && (
               <button type="button" onClick={() => onReveal(item)}>
                 {here ? (
                   <>
-                    <FolderOpen size={14} /> Show in Files
+                    <FolderOpen size={14} /> {tr("media.showInFiles")}
                   </>
                 ) : (
                   <>
-                    <Download size={14} /> Download
+                    <Download size={14} /> {tr("files.download")}
                   </>
                 )}
               </button>
@@ -769,8 +797,8 @@ export function MediaViewer({
           <input
             key={typing.id}
             className="viewer-text-input"
-            aria-label="Text to add to the image"
-            placeholder="Type, then Enter"
+            aria-label={tr("media.textLabel")}
+            placeholder={tr("media.textPlaceholder")}
             autoFocus
             value={typing.text}
             style={{
@@ -802,7 +830,7 @@ export function MediaViewer({
             <button
               type="button"
               className="viewer-nav prev"
-              aria-label="Previous"
+              aria-label={tr("media.previous")}
               onClick={() => go(-1)}
             >
               <ChevronLeft size={22} />
@@ -810,7 +838,7 @@ export function MediaViewer({
             <button
               type="button"
               className="viewer-nav next"
-              aria-label="Next"
+              aria-label={tr("media.next")}
               onClick={() => go(1)}
             >
               <ChevronRight size={22} />

@@ -22,6 +22,8 @@ import {
 } from "./media";
 import { rehypeLines, useHighlighter, type LineTarget } from "./highlight";
 import { rehypeBlockWhitespace } from "./whitespace";
+import { useI18n } from "../i18n";
+import type { Translate } from "./liveI18n";
 
 export { CopyButton };
 
@@ -43,15 +45,19 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const env = useEnv();
   const base = useBase();
   const stamp = useStamp();
+  const { t: tr } = useI18n();
   if (!src) return null;
   if (/^(https?:|data:image\/)/i.test(src))
     return (
       <button
         type="button"
         className="media-thumb"
-        title="View image"
+        title={tr("transcript.viewImage")}
         onClick={() =>
-          env.view([{ kind: "image", src, title: alt || "Image" }], 0)
+          env.view(
+            [{ kind: "image", src, title: alt || tr("transcript.image") }],
+            0,
+          )
         }
       >
         <img className="md-image" src={src} alt={alt ?? ""} loading="lazy" />
@@ -64,7 +70,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
       <button
         type="button"
         className="media-thumb"
-        title={`View ${rel}`}
+        title={tr("transcript.viewPath", { path: rel ?? "" })}
         onClick={() => env.view([item], 0)}
       >
         <img src={item.src} alt={alt ?? rel ?? ""} loading="lazy" />
@@ -85,7 +91,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   return <PathChip path={src} />;
 }
 
-const components: Components = {
+const markdownComponents = (tr: Translate): Components => ({
   a: ({ href, children }) => <UrlLink href={href ?? ""}>{children}</UrlLink>,
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === "string" ? src : undefined} alt={alt} />
@@ -108,7 +114,7 @@ const components: Components = {
       >
         <CopyButton
           text={nodeText(children).replace(/\n$/, "")}
-          label="Copy code"
+          label={tr("transcript.copyCode")}
         />
         <pre>{children}</pre>
       </div>
@@ -129,7 +135,7 @@ const components: Components = {
       <table>{children}</table>
     </div>
   ),
-};
+});
 
 export const Markdown = memo(function Markdown({
   text,
@@ -143,6 +149,8 @@ export const Markdown = memo(function Markdown({
   // preview panel).
   lines?: LineTarget;
 }) {
+  const { t: tr } = useI18n();
+  const components = useMemo(() => markdownComponents(tr), [tr]);
   const highlight = useHighlighter(text);
   const line = lines?.line;
   const end = lines?.end;

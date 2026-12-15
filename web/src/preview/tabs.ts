@@ -47,6 +47,8 @@ export type PreviewTab = {
 
 export type PreviewTabs = { tabs: PreviewTab[]; active: number };
 
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
 export const MAX_TABS = 6;
 export const NO_TABS: PreviewTabs = { tabs: [], active: -1 };
 
@@ -142,30 +144,54 @@ export function tabFromPreview(p: Preview): PreviewTab {
   return { kind: "file", path: p.entry.replace(/^\//, "") };
 }
 
-export function tabTitle(t: PreviewTab): string {
-  if (t.kind === "terminal") return t.title || "Terminal";
-  if (t.kind === "file") return (t.path ?? "").split("/").pop() || "file";
+export function tabTitle(t: PreviewTab, tr?: Tr): string {
+  if (t.kind === "terminal")
+    return t.title || (tr ? tr("preview.tab.terminal") : "Terminal");
+  if (t.kind === "file")
+    return (
+      (t.path ?? "").split("/").pop() || (tr ? tr("preview.tab.file") : "file")
+    );
   if (t.command) return `:${t.port} ${t.command.split(/\s+/)[0] ?? ""}`.trim();
   try {
     const u = new URL(t.target ?? "");
     return u.host + (u.pathname === "/" ? "" : u.pathname);
   } catch {
-    return t.target ?? "service";
+    return t.target ?? (tr ? tr("preview.tab.service") : "service");
   }
 }
 
-export function tabLabel(t: PreviewTab): string {
-  if (t.kind === "terminal") return t.title || "Terminal";
+export function tabLabel(t: PreviewTab, tr?: Tr): string {
+  if (t.kind === "terminal")
+    return t.title || (tr ? tr("preview.tab.terminal") : "Terminal");
   if (t.kind === "file") return t.path ?? "";
-  return t.command ? `${t.command} (port ${t.port})` : (t.target ?? "");
+  return t.command
+    ? tr
+      ? tr("preview.tab.port", { command: t.command, port: t.port ?? "" })
+      : `${t.command} (port ${t.port})`
+    : (t.target ?? "");
 }
 
 // Widths a page is laid out at; Fit is the space there is.
 export const VIEWPORTS = [
-  { id: "fit", label: "Fit", width: 0 },
-  { id: "desktop", label: "Desktop", width: 1280 },
-  { id: "tablet", label: "Tablet", width: 768 },
-  { id: "phone", label: "Phone", width: 390 },
+  { id: "fit", label: "Fit", labelKey: "preview.viewport.fit", width: 0 },
+  {
+    id: "desktop",
+    label: "Desktop",
+    labelKey: "preview.viewport.desktop",
+    width: 1280,
+  },
+  {
+    id: "tablet",
+    label: "Tablet",
+    labelKey: "preview.viewport.tablet",
+    width: 768,
+  },
+  {
+    id: "phone",
+    label: "Phone",
+    labelKey: "preview.viewport.phone",
+    width: 390,
+  },
 ] as const;
 export type ViewportId = (typeof VIEWPORTS)[number]["id"];
 

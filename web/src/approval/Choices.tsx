@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 // A numbered list of choices, as the CLIs show them.
 export function Choices({
   options,
@@ -8,8 +10,13 @@ export function Choices({
   selected: number;
   onChoose: (i: number) => void;
 }) {
+  const { t: tr } = useI18n();
   return (
-    <div className="approval-options" role="listbox" aria-label="Choices">
+    <div
+      className="approval-options"
+      role="listbox"
+      aria-label={tr("approval.choices")}
+    >
       {options.map((o, i) => (
         <button
           key={o.label}

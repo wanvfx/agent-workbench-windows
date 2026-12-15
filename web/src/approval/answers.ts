@@ -1,5 +1,6 @@
 // Answers to an agent's questions, with the note a user may add to the
 // option they picked, in each CLI's own form.
+import { liveT } from "../transcript/liveI18n";
 
 // Codex keeps a note among the answers, as its own client does.
 export const CODEX_NOTE = "user_note: ";
@@ -39,4 +40,6 @@ export function claudeAnswers(
 
 // An answer sent later as a message: the note on its own line.
 export const withNote = (answer: string, note?: string) =>
-  note?.trim() ? `${answer}\nNote: ${note.trim()}` : answer;
+  note?.trim()
+    ? `${answer}\n${liveT()("approval.answers.note", { note: note.trim() })}`
+    : answer;

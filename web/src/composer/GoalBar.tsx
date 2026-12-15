@@ -8,6 +8,7 @@ import {
   goalTone,
   type Goal,
 } from "./goal";
+import { useI18n } from "../i18n";
 
 // Goals the user closed after they ended, per browser.
 const dismissKey = (session: string) => "workbench:goal-dismissed:" + session;
@@ -42,6 +43,7 @@ export function GoalBar({
   onSend: (text: string, how: "send") => Promise<unknown>;
   onInterrupt: () => void;
 }) {
+  const { t: tr, uiLanguage } = useI18n();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(() => dismissedFor(sessionId));
   // Claude takes /goal clear between turns: stop the turn, then clear.
@@ -59,7 +61,7 @@ export function GoalBar({
   const done = goalDone(goal.status);
   if (done && dismissed === goalKey(goal)) return null;
   const codex = agent === "codex";
-  const meta = goalMeta(goal);
+  const meta = goalMeta(goal, tr, uiLanguage);
   const run = (args: string) => void onCommand("goal", args).catch(() => {});
   // Stop: the goal ends and so does the turn pursuing it.
   const stop = () => {
@@ -95,7 +97,7 @@ export function GoalBar({
           type="button"
           className="goal-head"
           aria-expanded={open}
-          title={open ? "Hide details" : goal.objective}
+          title={open ? tr("composer.goal.hideDetails") : goal.objective}
           onClick={() => setOpen(!open)}
         >
           <Target
@@ -106,7 +108,9 @@ export function GoalBar({
             }
             aria-hidden
           />
-          <span className="goal-label">{goalLabel(agent, goal.status)}</span>
+          <span className="goal-label">
+            {goalLabel(agent, goal.status, tr)}
+          </span>
           {!open && <span className="goal-objective">{goal.objective}</span>}
           {meta && <span className="goal-meta">{meta}</span>}
           <ChevronRight
@@ -122,7 +126,7 @@ export function GoalBar({
                 className="goal-action"
                 onClick={() => run("pause")}
               >
-                Pause
+                {tr("composer.goal.pause")}
               </button>
             )}
             {resumable && (
@@ -131,7 +135,7 @@ export function GoalBar({
                 className="goal-action"
                 onClick={() => run("resume")}
               >
-                Resume
+                {tr("composer.goal.resume")}
               </button>
             )}
             {codex && !done && (
@@ -142,7 +146,7 @@ export function GoalBar({
                   compose(sessionId, `/goal edit ${goal.objective}`)
                 }
               >
-                Edit
+                {tr("composer.goal.edit")}
               </button>
             )}
             {!done && (
@@ -152,20 +156,20 @@ export function GoalBar({
                 disabled={clearAfterStop}
                 title={
                   running
-                    ? "Stop pursuing the goal, and stop the current turn"
-                    : "Stop pursuing the goal"
+                    ? tr("composer.goal.stopRunningTitle")
+                    : tr("composer.goal.stopTitle")
                 }
                 onClick={stop}
               >
-                Stop
+                {tr("composer.goal.stop")}
               </button>
             )}
             {done && (
               <button
                 type="button"
                 className="goal-action icon"
-                aria-label="Close"
-                title="Close"
+                aria-label={tr("composer.goal.close")}
+                title={tr("composer.goal.close")}
                 onClick={dismiss}
               >
                 <X size={12} />
@@ -180,7 +184,7 @@ export function GoalBar({
           {meta && <p className="goal-reason">{meta}</p>}
           {goal.lastReason && (
             <p className="goal-reason">
-              <span>Last check</span> {goal.lastReason}
+              <span>{tr("composer.goal.lastCheck")}</span> {goal.lastReason}
             </p>
           )}
         </div>
