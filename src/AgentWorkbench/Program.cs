@@ -27,8 +27,8 @@ Commands:
 
 Flags:
   --data-dir PATH      private state directory
-  --listen HOST:PORT   listen address (default 127.0.0.1:17880)
-  --port PORT          the port the window opens (default 17880)
+  --listen HOST:PORT   listen address (default 127.0.0.1:17890)
+  --port PORT          the port the window opens (default 17890)
 """;
 
     // Single instance: the one client that is running, so a second start
@@ -44,7 +44,7 @@ Flags:
         var rest = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
 
         string? dataDir = null;
-        var listen = "127.0.0.1:17880";
+        var listen = "127.0.0.1:17890";
         for (var i = 0; i < rest.Length; i++)
         {
             switch (rest[i])
@@ -115,7 +115,7 @@ Flags:
         using var store = new Store(Paths.Database);
         using var manager = new Manager(store);
         var catalog = new NativeCatalog();
-        var port = int.TryParse(listen[(listen.LastIndexOf(':') + 1)..], out var p) ? p : 17880;
+        var port = int.TryParse(listen[(listen.LastIndexOf(':') + 1)..], out var p) ? p : 17890;
         var host = listen[..listen.LastIndexOf(':')];
         using var server = new Server(manager, catalog, host, port);
         try
@@ -126,6 +126,15 @@ Flags:
         {
             Log.Info("cannot listen: " + ex.Message);
             Console.Error.WriteLine(ex.Message);
+            if (window)
+            {
+                // A double-click has no console: say why the window did not open.
+                System.Windows.MessageBox.Show(
+                    ex.Message,
+                    "Agent Workbench",
+                    System.Windows.MessageBoxButton.OK,
+                    System.Windows.MessageBoxImage.Warning);
+            }
             return 1;
         }
         store.Prune();
