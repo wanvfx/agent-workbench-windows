@@ -74,10 +74,18 @@ jobs:
             Write-Output 'manual run: tagging unconditionally'
             exit 0
           }
-          $before = git show HEAD~1:UPSTREAM.md 2>$null
-          $prev = if ($before) {
-            ([regex]::Match(($before -join "`n"), '(?m)^pinned-tag:\s*(\S+)')).Groups[1].Value
-          } else { '' }
+          # The first commit on a fresh repository has no parent: asking git
+          # for HEAD~1 there exits non-zero, and under GitHub's pwsh the
+          # NativeCommandError that follows fails the step. Ask whether a
+          # parent exists first, and treat "none" as "the tag is new".
+          $prev = ''
+          $hasParent = git rev-parse --verify -q HEAD~1 2>$null
+          if ($LASTEXITCODE -eq 0 -and $hasParent) {
+            $before = git show HEAD~1:UPSTREAM.md 2>$null
+            if ($LASTEXITCODE -eq 0 -and $before) {
+              $prev = ([regex]::Match(($before -join "`n"), '(?m)^pinned-tag:\s*(\S+)')).Groups[1].Value
+            }
+          }
           $now = '${{ steps.pin.outputs.tag }}'
           Write-Output "previous: '$prev' -> now: '$now'"
           if ($prev -eq $now) {
@@ -108,3 +116,11 @@ jobs:
           git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $(Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value"
           git push origin "refs/tags/$tag"
           Write-Output "pushed $tag"
+
+          # A tag pushed by a token does not start the workflow it would
+          # start when a person pushes it: GitHub suppresses the run so a
+          # workflow cannot trigger itself in a loop. Without this dispatch the
+          # client tag would exist and no Windows build would ever be made from
+          # it, which is exactly the gap this step closes.
+          gh workflow run ci.yml --ref $tag
+          Write-Output "asked CI to build $tag"

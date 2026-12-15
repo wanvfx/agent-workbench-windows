@@ -121,6 +121,17 @@ def line(result: dict[str, object]) -> str:
 
 def main(argv: list[str]) -> int:
     as_json = "--json" in argv
+    # --github-output PATH writes the same facts as step outputs, which is how
+    # the follow job learns the head commit it has to pin. Before this existed
+    # the workflow read steps.check.outputs.head from a flag the script did not
+    # answer, so it always got an empty string and the bump could not run.
+    output_path = ""
+    if "--github-output" in argv:
+        at = argv.index("--github-output")
+        if at + 1 >= len(argv):
+            print("check_upstream: --github-output needs a path", file=sys.stderr)
+            return 1
+        output_path = argv[at + 1]
     try:
         repo, pinned = read_pin()
         result = compare(repo, pinned)
@@ -128,6 +139,14 @@ def main(argv: list[str]) -> int:
         print(f"check_upstream: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2) if as_json else line(result))
+    if output_path:
+        # current is the only thing a workflow branches on; head and tag are
+        # what a bump needs. A "true"/"false" string is what GitHub compares
+        # against, so it is written as one, not as a JSON boolean.
+        with open(output_path, "a", encoding="utf-8") as out:
+            out.write(f"current={'true' if result['current'] else 'false'}\n")
+            out.write(f"head={result['head']}\n")
+            out.write(f"tag={result['tag']}\n")
     return 0
 
 
