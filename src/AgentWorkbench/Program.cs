@@ -39,7 +39,9 @@ Flags:
     private static int Main(string[] args)
     {
         var action = args.Length > 0 && !args[0].StartsWith('-') ? args[0] : "start";
-        var rest = action == "start" && action != args[0] ? args : args.Length > 0 ? args[1..] : args;
+        // The first argument is the command only when it is not a flag; with no
+        // arguments (a double-click) there is nothing to skip.
+        var rest = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
 
         string? dataDir = null;
         var listen = "127.0.0.1:17880";
@@ -98,11 +100,17 @@ Flags:
     {
         Paths.EnsureDataDir();
         using var single = new Mutex(true, "AgentWorkbench.Single", out var first);
-        if (!first && window)
+        if (!first)
         {
-            // Another client runs: ask it to show itself and go.
-            Log.Info("another client runs; showing its window");
-            return 0;
+            if (window)
+            {
+                // Another client runs: ask it to show itself and go.
+                Log.Info("another client runs; showing its window");
+                return 0;
+            }
+            Log.Info("another client runs; not starting a second server");
+            Console.Error.WriteLine("Agent Workbench 已在运行（同一数据目录只能有一个实例）。");
+            return 1;
         }
         using var store = new Store(Paths.Database);
         using var manager = new Manager(store);
@@ -110,7 +118,16 @@ Flags:
         var port = int.TryParse(listen[(listen.LastIndexOf(':') + 1)..], out var p) ? p : 17880;
         var host = listen[..listen.LastIndexOf(':')];
         using var server = new Server(manager, catalog, host, port);
-        server.Start();
+        try
+        {
+            server.Start();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Info("cannot listen: " + ex.Message);
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
         store.Prune();
         Log.Info($"listening on {server.Url}, data in {Paths.DataDir}");
         if (!window)
