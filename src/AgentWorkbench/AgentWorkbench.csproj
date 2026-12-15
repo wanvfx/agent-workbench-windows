@@ -9,6 +9,14 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
+    <!--
+      A publish is one file (PublishSingleFile + SelfContained, set by the
+      release workflow). WPF's DirectWriteForwarder.dll is a mixed-mode
+      assembly: packing it inside the single file and reading it back fails
+      with BadImageFormatException, so a publish must pass
+      IncludeAllContentForSelfExtract=true. The workflow's Publish step says
+      the same thing; keep the two in step.
+    -->
     <RootNamespace>AgentWorkbench</RootNamespace>
     <AssemblyName>AgentWorkbench</AssemblyName>
     <Nullable>enable</Nullable>
