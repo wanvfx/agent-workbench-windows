@@ -31,6 +31,11 @@ internal sealed partial class Manager : IDisposable
     // after a restart). Set by the server, which owns the catalog.
     public Func<string, Session?>? FindNative { get; set; }
 
+    // DeleteNative removes a session's own record through the agent's reader
+    // (a file or folder this client owns the knowledge of). Set by the
+    // server, which owns the catalog.
+    public Func<string, string, bool>? DeleteNative { get; set; }
+
     public Manager(Store store)
     {
         Store = store;

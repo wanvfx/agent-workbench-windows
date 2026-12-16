@@ -2705,9 +2705,13 @@ export default function App() {
                 <strong>{displayTitle(deleting, sidebarPrefs.prefs)}</strong>{" "}
                 {deleting.agent === "agy"
                   ? tr("app.delete.agy")
-                  : tr("app.delete.codex")}
+                  : deleting.agent === "codex"
+                    ? tr("app.delete.codex")
+                    : tr("app.delete.generic", {
+                        agent: agentName(deleting.agent),
+                      })}
               </p>
-              {!deleting.archived && (
+              {deleting.agent === "codex" && !deleting.archived && (
                 <p className="subtle">
                   {tr("app.delete.archiveHint")}
                 </p>
@@ -2720,7 +2724,7 @@ export default function App() {
                 >
                   {tr("common.cancel")}
                 </Button>
-                {!deleting.archived && (
+                {deleting.agent === "codex" && !deleting.archived && (
                   <Button
                     variant="ghost"
                     disabled={deleteBusy}

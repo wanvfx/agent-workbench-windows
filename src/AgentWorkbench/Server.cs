@@ -63,6 +63,7 @@ internal sealed class Server : IDisposable
         // record this client has no row for) is looked up among the CLIs' own
         // records, so sending to it reaches an engine again.
         manager.FindNative = id => catalog.Find(id);
+        manager.DeleteNative = (agent, native) => catalog.Delete(agent, native);
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
@@ -536,6 +537,39 @@ internal sealed class Server : IDisposable
                     // Approvals and the running turn's start: this client keeps
                     // them in the event stream only, so nothing is pending here.
                     await SendJson(res, 200, new JsonObject { ["pending"] = new JsonArray() }).ConfigureAwait(false);
+                    return;
+                case "archive" when m == "POST":
+                    try
+                    {
+                        manager.Archive(id, true);
+                        await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
+                    return;
+                case "unarchive" when m == "POST":
+                    try
+                    {
+                        manager.Archive(id, false);
+                        await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
+                    return;
+                case "delete" when m == "POST":
+                    try
+                    {
+                        manager.Delete(id);
+                        await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
                     return;
                 case "commands" when m == "GET":
                     await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
