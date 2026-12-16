@@ -18,13 +18,18 @@ internal sealed record AgentRun(string Binary, string? Env)
     {
         "codex" => ["app-server"],
         "agy" => ["acp", "--disable-telemetry"],
+        "codebuddy" => ClaudeArgs(s, "codebuddy"),
         _ => ClaudeArgs(s),
     };
 
     // ClaudeArgs is `claude -p` with stream-json both ways: the CLI's own
     // headless protocol, the same one the Go workbench drives (manager.go).
-    private static string[] ClaudeArgs(Session s)
+    // A tool that speaks the same protocol but not every flag (CodeBuddy has
+    // no --permission-prompt-tool) passes its binary name and gets only what
+    // its own --help lists.
+    private static string[] ClaudeArgs(Session s, string binary = "claude")
     {
+        var isCodebuddy = binary == "codebuddy";
         var args = new List<string>
         {
             "-p",
@@ -32,12 +37,15 @@ internal sealed record AgentRun(string Binary, string? Env)
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
-            "--permission-prompt-tool", "stdio",
-            // The messages the client's own `awb` command sends to other
-            // sessions, allowed without an approval (claudeMessageRules).
-            "--allowedTools=Bash(awb reply *),Bash(awb ask *)",
         };
-        args.AddRange(ClaudeTakes.Run("--include-hook-events", "--prompt-suggestions"));
+        if (!isCodebuddy)
+        {
+            args.AddRange(["--permission-prompt-tool", "stdio"]);
+        }
+        // The messages the client's own `awb` command sends to other
+        // sessions, allowed without an approval (claudeMessageRules).
+        args.Add("--allowedTools=Bash(awb reply *),Bash(awb ask *)");
+        args.AddRange(ClaudeTakes.Run(binary, "--include-hook-events", "--prompt-suggestions"));
         if (!string.IsNullOrEmpty(s.NativeID))
         {
             args.AddRange(["--resume", s.NativeID]);
@@ -110,25 +118,25 @@ internal static class ClaudeTakes
     private static string key = "";
     private static string text = "";
 
-    public static IEnumerable<string> Run(params string[] flags)
+    public static IEnumerable<string> Run(string binary, params string[] flags)
     {
-        var binary = Proc.LookPath("claude");
-        if (binary == null)
+        var path = Proc.LookPath(binary);
+        if (path == null)
         {
             return [];
         }
-        var info = new FileInfo(binary);
+        var info = new FileInfo(path);
         if (!info.Exists)
         {
             return [];
         }
-        var k = $"{binary}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        var k = $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
         lock (Mu)
         {
             if (key != k)
             {
                 key = k;
-                text = Help(binary);
+                text = Help(path);
             }
         }
         var taken = new List<string>();
