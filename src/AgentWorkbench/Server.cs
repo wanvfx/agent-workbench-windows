@@ -421,11 +421,14 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonObject { ["model"] = "", ["effort"] = "", ["mode"] = "", ["permissions"] = "" }).ConfigureAwait(false);
                 return;
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/capabilities", StringComparison.Ordinal):
-                // The composer's model menu: models, modes and skills come
-                // from a probe this client has not ported. An empty list is
-                // the honest answer, and the composer keeps its own defaults.
-                await SendJson(res, 200, new JsonObject { ["models"] = new JsonArray(), ["modes"] = new JsonArray(), ["skills"] = new JsonArray(), ["commands"] = new JsonArray() }).ConfigureAwait(false);
-                return;
+                // The composer's model menu: models come from the CC Switch
+                // database when it has providers for this agent (read-only);
+                // modes, skills and commands stay empty.
+                {
+                    var capAgent = p["agents/".Length..^"/capabilities".Length];
+                    await SendJson(res, 200, CcSwitch.Capabilities(capAgent)).ConfigureAwait(false);
+                    return;
+                }
             case "events":
                 await Events(req, res, q["session"] ?? "", q["after"] ?? "").ConfigureAwait(false);
                 return;
