@@ -23,6 +23,8 @@ internal sealed class Server : IDisposable
 
     private HttpListener listener;
     private readonly Manager manager;
+    // The assistants this client keeps (MOSS): stored here, not in files.
+    private readonly Assistants assistants;
     private readonly NativeCatalog catalog;
     private readonly DateTime started = DateTime.UtcNow;
     private readonly string listen;
@@ -64,6 +66,7 @@ internal sealed class Server : IDisposable
         // records, so sending to it reaches an engine again.
         manager.FindNative = id => catalog.Find(id);
         manager.DeleteNative = (agent, native) => catalog.Delete(agent, native);
+        assistants = new Assistants(manager.Store);
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
@@ -414,15 +417,53 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
                 return;
             case "assistants":
-                await SendJson(res, 200, new JsonObject { ["root"] = "", ["assistants"] = new JsonArray() }).ConfigureAwait(false);
+                await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
                 return;
             case "assistants/reload":
                 // The page reads the answer as the list itself
                 // (useAssistants: api<Assistants>("assistants/reload")), not
                 // as {ok}, so an "ok" body leaves .assistants undefined and
                 // the composer's target list takes the whole page down.
-                await SendJson(res, 200, new JsonObject { ["root"] = "", ["assistants"] = new JsonArray() }).ConfigureAwait(false);
+                await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
                 return;
+            case "assistants/settings" when m == "PATCH":
+                {
+                    // The advisor's own settings (its language, for one):
+                    // stored and handed back in the page's shape.
+                    var set = await Read(req).ConfigureAwait(false);
+                    foreach (var kv in set)
+                    {
+                        manager.Store.Set("assistant.settings." + kv.Key,
+                            kv.Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : kv.Value?.ToJsonString() ?? "");
+                    }
+                    await SendJson(res, 200, AssistantSettingsView()).ConfigureAwait(false);
+                    return;
+                }
+            case "assistants/settings":
+                await SendJson(res, 200, AssistantSettingsView()).ConfigureAwait(false);
+                return;
+            case "assistants/catalogs":
+            case "assistants/changes":
+            case "assistants/migrate":
+            case "assistants/sync":
+                // Catalogues, pending changes and sync are not read by this
+                // client; the page asks for them on load, so an empty list is
+                // the honest answer (a 404 is its "the server is broken" path).
+                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                return;
+            case "assistants/setup":
+                await SendJson(res, 200, new JsonObject { ["session"] = null, ["root"] = AssistantRoot() }).ConfigureAwait(false);
+                return;
+            case "assistants/install":
+                await Read(req).ConfigureAwait(false);
+                await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
+                return;
+            case var ap when ap.StartsWith("assistants/", StringComparison.Ordinal):
+                if (await AssistantRoute(req, res, ap["assistants/".Length..], m).ConfigureAwait(false))
+                {
+                    return;
+                }
+                break;
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/defaults", StringComparison.Ordinal):
                 // Settings → Agents shows what a new session starts with; this
                 // client starts from the built-in defaults.
@@ -926,6 +967,135 @@ internal sealed class Server : IDisposable
             }
         }
         return result;
+    }
+
+    // AssistantsView is what the page's list reads: the assistants' folder and
+    // the assistants themselves (useAssistants).
+    private JsonObject AssistantsView() => new()
+    {
+        ["root"] = AssistantRoot(),
+        ["assistants"] = new JsonArray([.. assistants.All().Select(a => (JsonNode)a.DeepClone())]),
+    };
+
+    // AssistantSettingsView is the advisor's own settings: the page keeps a
+    // language here.
+    private JsonObject AssistantSettingsView() => new()
+    {
+        ["language"] = manager.Store.Get("assistant.settings.language") ?? "auto",
+        ["root"] = AssistantRoot(),
+    };
+
+    private static string AssistantRoot() => Agents.Home("assistants");
+
+    // AssistantRoute answers the per-assistant calls: {dir} itself (PATCH),
+    // and the actions under it. True when it answered.
+    private async Task<bool> AssistantRoute(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    {
+        var slash = rest.IndexOf('/');
+        var dir = slash < 0 ? rest : rest[..slash];
+        var action = slash < 0 ? "" : rest[(slash + 1)..];
+        dir = Uri.UnescapeDataString(dir);
+        if (dir.Length == 0)
+        {
+            return false;
+        }
+        switch (action)
+        {
+            case "" when m == "PATCH":
+                {
+                    var change = await Read(req).ConfigureAwait(false);
+                    assistants.Patch(dir, change);
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return true;
+                }
+            case "" when m == "GET":
+                await SendJson(res, 200, assistants.Ensure(dir)).ConfigureAwait(false);
+                return true;
+            case "options" when m == "GET":
+                await SendJson(res, 200, new JsonObject { ["model"] = "", ["effort"] = "", ["mode"] = "", ["permissions"] = "" }).ConfigureAwait(false);
+                return true;
+            case "icon" when m == "DELETE":
+                assistants.Patch(dir, new JsonObject { ["icon"] = "moss" });
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                return true;
+            case "icon" when m == "GET":
+                // An uploaded image is not kept by this client: the drawing
+                // named in the record is what the page draws, so no bytes.
+                await Text(res, 404, "no uploaded icon").ConfigureAwait(false);
+                return true;
+            case "topic" when m == "POST":
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                return true;
+            case "setup" when m == "POST":
+                {
+                    // Setting this assistant up: it gets a record and a folder,
+                    // and a session starts there when there is a first message.
+                    var body = await Read(req).ConfigureAwait(false);
+                    var root = Json.Str(body["root"]);
+                    var a = assistants.Ensure(dir);
+                    assistants.Patch(dir, new JsonObject
+                    {
+                        ["name"] = Json.Str(body["name"]).Length > 0 ? Json.Str(body["name"]) : Json.Str(a["name"]),
+                        ["agent"] = Json.Str(body["agent"]).Length > 0 ? Json.Str(body["agent"]) : Json.Str(a["agent"]),
+                        ["memory"] = Json.Str(body["memory"]).Length > 0 ? Json.Str(body["memory"]) : Json.Str(a["memory"]),
+                        ["ready"] = true,
+                    });
+                    var folder = root.Length > 0 ? root : AssistantRoot();
+                    var text = Json.Str(body["message"]);
+                    if (text.Trim().Length == 0)
+                    {
+                        await SendJson(res, 200, new JsonObject { ["session"] = null }).ConfigureAwait(false);
+                        return true;
+                    }
+                    var agent = Json.Str(assistants.Ensure(dir)["agent"]);
+                    if (agent.Length == 0)
+                    {
+                        await Text(res, 400, "no agent is set for this assistant").ConfigureAwait(false);
+                        return true;
+                    }
+                    var s = manager.Create(agent, folder, Json.Str(assistants.Ensure(dir)["name"]), text, null);
+                    _ = manager.Send(s.ID, text, null, false, false);
+                    await SendJson(res, 200, new JsonObject { ["session"] = s.ID }).ConfigureAwait(false);
+                    return true;
+                }
+            case "open" when m == "POST":
+                await SendJson(res, 200, new JsonObject { ["session"] = null }).ConfigureAwait(false);
+                return true;
+            case "memory" when m == "GET":
+                await SendJson(res, 200, new JsonObject { ["entries"] = new JsonArray() }).ConfigureAwait(false);
+                return true;
+            case "memory" when m == "POST":
+                // A memory note an assistant's answer carries: read so the
+                // page's notice settles, and kept nowhere (this client has no
+                // wiki of its own).
+                await Read(req).ConfigureAwait(false);
+                await SendJson(res, 200, new JsonObject { ["entries"] = new JsonArray(), ["saved"] = false }).ConfigureAwait(false);
+                return true;
+            case "message" when m == "POST":
+                // A message to an assistant opens (or continues) a session in
+                // its folder; this client starts a plain new session there.
+                {
+                    var body = await Read(req).ConfigureAwait(false);
+                    var text = Json.Str(body["text"]);
+                    var a = assistants.Ensure(dir);
+                    var agent = Json.Str(a["agent"]);
+                    var cwd = Agents.Home("assistants");
+                    var s = manager.Create(agent, cwd, Json.Str(a["name"]), text, null);
+                    if (text.Trim().Length > 0)
+                    {
+                        _ = manager.Send(s.ID, text, null, false, false);
+                    }
+                    await SendJson(res, 200, s.ToJson()).ConfigureAwait(false);
+                    return true;
+                }
+            case "welcome" when m == "POST":
+                await SendJson(res, 200, new JsonObject { ["session"] = "" }).ConfigureAwait(false);
+                return true;
+            case "update" when m == "POST":
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                return true;
+        }
+        return false;
     }
 
     // Files lists one folder for the preview panel: name, path, directory and
