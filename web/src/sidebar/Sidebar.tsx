@@ -43,7 +43,7 @@ import { ManualCopyDialog } from "../components/ManualCopyDialog";
 import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
 import { agentName } from "../lib/about";
-import { sessionOps, type AgentsView } from "../lib/agents";
+import { sessionOps, pickable, type AgentsView } from "../lib/agents";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
 import { useI18n } from "../i18n";
@@ -1277,9 +1277,12 @@ function AssistantRow({
                 {tr("sidebar.defaultAgent")}
               </div>
               {(actions.agents
-                ? Object.keys(actions.agents).filter(
-                    (id) => actions.agents![id].enabled !== false,
-                  )
+                ? (() => {
+                    const ids = Object.keys(actions.agents!).filter((id) =>
+                      pickable(actions.agents![id]),
+                    );
+                    return ids.includes(a.agent) ? ids : [...ids, a.agent];
+                  })()
                 : ["claude", "codex", "agy"]
               ).map((v) => (
                 <button
@@ -1546,6 +1549,7 @@ export function Sidebar({
       onSelect,
       onPrefs,
       onRename,
+      agents,
       onArchive,
       onDelete,
       onFolder,
@@ -1564,6 +1568,7 @@ export function Sidebar({
       onSelect,
       onPrefs,
       onRename,
+      agents,
       onArchive,
       onDelete,
       onFolder,
