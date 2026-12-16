@@ -38,6 +38,9 @@ export type LoginState = {
 
 export type AgentView = {
   name: string;
+  // Whether this client can drive the agent in a conversation; false means
+  // detected and configurable only (multi-tool plan §5.3).
+  conversation?: boolean;
   program: {
     value?: string;
     source: "setting" | "path";

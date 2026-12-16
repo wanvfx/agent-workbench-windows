@@ -131,6 +131,16 @@ export function NewSession({
     const ids = agentIds(agents).filter((id) => agents[id].program.path);
     return ids.includes(agent) ? ids : [...ids, agent];
   }, [agents, agent]);
+  // A remembered or assistant-chosen agent that cannot be driven in a
+  // conversation falls back to the first installed one that can.
+  useEffect(() => {
+    if (!agents) return;
+    if (agents[agent]?.conversation !== false) return;
+    const first = agentIds(agents).find(
+      (id) => agents[id].program.path && agents[id].conversation !== false,
+    );
+    if (first) setAgent(first);
+  }, [agents, agent]);
   const toolName = (id: Agent) =>
     agents?.[id]?.name ??
     (id === "claude"
@@ -143,15 +153,19 @@ export function NewSession({
   const [chosenCwd, setCwd] = useState(
     initialCwd || saved.cwd || recent[0]?.path || "",
   );
-  // Why an assistant's request cannot choose an agent, if it cannot.
+  // Why an assistant's request cannot choose an agent, if it cannot; and
+  // whether the tool can be driven in a conversation at all (multi-tool plan
+  // §5.3: detected and configurable, no chat yet).
   const unavailable = (a: Agent): string | undefined =>
-    !assistant
-      ? undefined
-      : !agentsOf(assistant).includes(a)
-        ? tr("newSession.notForAgent", { name: assistant.name })
-        : installed?.[a] === false
-          ? tr("newSession.notInstalled")
-          : undefined;
+    agents?.[a]?.conversation === false
+      ? tr("newSession.configOnly")
+      : !assistant
+        ? undefined
+        : !agentsOf(assistant).includes(a)
+          ? tr("newSession.notForAgent", { name: assistant.name })
+          : installed?.[a] === false
+            ? tr("newSession.notInstalled")
+            : undefined;
   const cwd = assistant?.path ?? chosenCwd;
   const [options, setOptions] = useState<Options>({});
   // An assistant's settings as they were loaded, to offer saving changes

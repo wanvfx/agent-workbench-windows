@@ -319,6 +319,9 @@ internal static class Agents
         return new JsonObject
         {
             ["name"] = spec.Name,
+            // Whether this client can drive the agent in a conversation, or
+            // only detect and configure it (multi-tool plan §5.3).
+            ["conversation"] = Protocols.Supports(name),
             ["program"] = new JsonObject
             {
                 ["value"] = chosenProgram,

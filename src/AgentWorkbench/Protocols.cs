@@ -44,6 +44,11 @@ internal static class Protocols
         _ => Claude,
     };
 
+    // Supports says whether this client can drive the agent in a conversation
+    // (multi-tool plan §5.3). The other installed tools are configuration-only
+    // until a protocol adapter for them lands.
+    public static bool Supports(string agent) => agent is "claude" or "codex" or "agy" or "codebuddy";
+
     // Text is one text block of a message, the shape every agent takes.
     public static JsonObject Text(string text) => new() { ["type"] = "text", ["text"] = text };
 
