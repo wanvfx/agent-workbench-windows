@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -77,7 +77,7 @@ internal sealed partial class Manager
             // with them, and so does this client.
             var keys = CcSwitch.EnvKeys("dsh");
             started = DirectProcess.Start(
-                run.Binary, DshCli.Args(r.Session, text), r.Session.Cwd, run.Env,
+                run.Binary, DshCli.Args(r.Session, text, r.Options.Permissions), r.Session.Cwd, run.Env,
                 keys.Count > 0 ? keys : null,
                 msg => OnMessage(r, msg),
                 err => OnExit(r, err, started));
@@ -334,8 +334,9 @@ internal sealed partial class Manager
         {
             return;
         }
-        // DeepSeek Harness runs one headless process per message; there is no
-        // live engine to send settings to.
+        // DeepSeek Harness runs one headless process per message: its settings
+        // go on that command line (DshCli.Args takes the permission preset),
+        // so there is no live engine to send them to.
         if (r.Session.Agent == "dsh")
         {
             return;
