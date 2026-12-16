@@ -693,10 +693,12 @@ export default function App() {
   }, [live]);
   useEffect(() => {
     if (!paired || !active) return;
-    setPath("");
+    // The panel starts in the session's own folder: an empty path would list
+    // nothing, and the breadcrumb would have no root to go back to.
+    setPath(current?.cwd ?? "");
     setLocated(undefined);
     setExpanded(false);
-  }, [active, paired]);
+  }, [active, paired, current?.cwd]);
   // New outputs usually appear when a turn ends; refresh the file list then.
   const status = current?.status;
   const [filesVersion, setFilesVersion] = useState(0);
