@@ -70,6 +70,8 @@ internal sealed class Server : IDisposable
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
+        // And each tool's mode roster, which is read by asking the CLI.
+        _ = System.Threading.Tasks.Task.Run(ToolModes.Warm);
     }
 
     private bool Flag(string key, bool fallback = false)
