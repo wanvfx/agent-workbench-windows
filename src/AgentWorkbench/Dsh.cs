@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Nodes;
@@ -197,11 +197,12 @@ internal static class DshCli
     }
 
     // Args is the one-shot headless command for one user message:
-    //   node bin.js --profile headless [--patch <model>] --json [--session-id <native>] <text>
+    //   node bin.js --profile headless [--patch <model>] --json
+    //     [--permission-mode <preset>] [--session-id <native>] <text>
     // The profile form is used (not `headless`) because only the launcher
     // takes --patch. --json writes newline-delimited run events (session,
     // status, thinking, text, tool_call, tool_result, final).
-    public static string[] Args(Session s, string text)
+    public static string[] Args(Session s, string text, string permissions = "")
     {
         var args = new List<string> { BinJs ?? "", "--profile", "headless" };
         if (HeadlessOverlay() is { } overlay)
@@ -210,6 +211,13 @@ internal static class DshCli
             args.Add(overlay);
         }
         args.Add("--json");
+        // The permission choice is one of DSH's presets (read-only,
+        // workspace-write, danger-full-access), as its own flag takes it.
+        if (permissions.Length > 0)
+        {
+            args.Add("--permission-mode");
+            args.Add(permissions);
+        }
         if (!string.IsNullOrEmpty(s.NativeID))
         {
             args.Add("--session-id");
