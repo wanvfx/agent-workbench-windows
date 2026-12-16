@@ -44,15 +44,15 @@ internal static class About
     {
         var view = Agents.View();
         var list = new JsonArray();
-        foreach (var name in new[] { "claude", "codex", "agy" })
+        foreach (var spec in Registry.All)
         {
-            var v = view[name] as JsonObject;
+            var v = view[spec.Id] as JsonObject;
             var program = v?["program"] as JsonObject;
             var home = v?["home"] as JsonObject;
             var path = program?["path"]?.GetValue<string>() ?? "";
             list.Add(new JsonObject
             {
-                ["name"] = name,
+                ["name"] = spec.Id,
                 ["path"] = path,
                 ["version"] = program?["version"]?.GetValue<string>() ?? "",
                 ["error"] = path.Length == 0

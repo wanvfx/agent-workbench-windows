@@ -336,11 +336,11 @@ internal sealed class Server : IDisposable
             case "agents/setup" when m == "PUT":
                 {
                     var abody = await Read(req).ConfigureAwait(false);
-                    foreach (var name in new[] { "claude", "codex", "agy" })
+                    foreach (var spec in Registry.All)
                     {
-                        if (abody[name] is not JsonObject o) continue;
-                        manager.Store.Set("agents.program." + name, Json.Str(o["path"]).Trim());
-                        manager.Store.Set("agents.home." + name, Json.Str(o["home"]).Trim());
+                        if (abody[spec.Id] is not JsonObject o) continue;
+                        manager.Store.Set("agents.program." + spec.Id, Json.Str(o["path"]).Trim());
+                        manager.Store.Set("agents.home." + spec.Id, Json.Str(o["home"]).Trim());
                     }
                     await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
                     return;

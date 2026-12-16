@@ -58,6 +58,48 @@ internal sealed record AgentRun(string Binary, string? Env)
     }
 }
 
+// AgentSpec is one entry of the tool registry: a CLI this client can find on
+// the machine and how it is identified. Protocol and native-record support
+// live elsewhere (Protocols.cs, Native.cs); an entry here is just discovery.
+internal sealed record AgentSpec(
+    string Id,          // the page's agent id, the key of agents/setup
+    string Name,        // display name shown in the picker and Settings
+    string Binary,      // the executable's name on PATH (claude, codex, ...)
+    string HomeEnv,     // the environment variable that moves home; "" = none
+    string DefaultHome  // home folder relative to the user profile ("~/.claude")
+);
+
+// Registry is the tool registry (multi-tool plan §5.1): the three engines this
+// client drives, then the other installed CLIs it can detect and configure.
+// View() walks this list, so a new tool is one line here instead of a switch
+// branch in every file.
+internal static class Registry
+{
+    public static readonly AgentSpec[] All =
+    [
+        new("claude", "Claude Code", "claude", "CLAUDE_CONFIG_DIR", ".claude"),
+        new("codex", "Codex", "codex", "CODEX_HOME", ".codex"),
+        new("agy", "Antigravity", "agy", "AGY_HOME", Path.Combine(".gemini", "antigravity-cli")),
+        new("gemini", "Gemini CLI", "gemini", "", ".gemini"),
+        new("opencode", "OpenCode", "opencode", "", ".opencode"),
+        new("kimi", "Kimi Code", "kimi", "", ".kimi-code"),
+        new("grok", "Grok Build", "grok", "", ".grok"),
+        new("codebuddy", "CodeBuddy CLI", "codebuddy", "", ".codebuddy"),
+        new("copilot", "GitHub Copilot CLI", "copilot", "", ".copilot"),
+        new("mcode", "MiniMax Code", "mcode", "", ".minimax-code"),
+        new("omp", "Oh My Pi", "omp", "", ".omp"),
+        new("pi", "Pi", "pi", "", ".pi"),
+        new("hermes", "Hermes Agent", "hermes", "", ".hermes"),
+        new("dsh", "DeepSeek", "dsh", "", ".dsh"),
+        new("openclaw", "OpenClaw", "openclaw", "", ".openclaw"),
+        new("qoder", "Qoder CLI", "qoder", "", ".qoder"),
+        new("zcode", "ZCode", "zcode", "", ".zcode"),
+        new("workbuddy", "WorkBuddy", "workbuddy", "", ".workbuddy"),
+    ];
+
+    public static AgentSpec? Find(string id) => Array.Find(All, s => s.Id == id);
+}
+
 // ClaudeTakes keeps the optional flags the claude binary lists in its help: a
 // CLI exits on a flag it does not know, and these came in later versions
 // (claudeTakes, manager.go). The answer is kept by the binary's size and
@@ -212,11 +254,11 @@ internal static class Agents
     public static JsonObject View()
     {
         var view = new JsonObject();
-        foreach (var name in new[] { "claude", "codex", "agy" })
+        foreach (var spec in Registry.All)
         {
-            view[name] = One(name,
-                Setting?.Invoke("agents.program." + name) ?? "",
-                Setting?.Invoke("agents.home." + name) ?? "");
+            view[spec.Id] = One(spec,
+                Setting?.Invoke("agents.program." + spec.Id) ?? "",
+                Setting?.Invoke("agents.home." + spec.Id) ?? "");
         }
         return view;
     }
@@ -224,19 +266,17 @@ internal static class Agents
     // One is the view of a single agent with the given program and home: the
     // saved ones for View, or the typed ones for the check endpoint.
     public static JsonObject One(string name, string chosenProgram, string chosenHome)
+        => One(Registry.Find(name) ?? new AgentSpec(name, name, name, "", ""), chosenProgram, chosenHome);
+
+    public static JsonObject One(AgentSpec spec, string chosenProgram, string chosenHome)
     {
-        var path = chosenProgram.Length > 0 ? chosenProgram : (Proc.LookPath(name) ?? "");
-        var (homeEnv, homeDefault) = name switch
+        var name = spec.Id;
+        var path = chosenProgram.Length > 0 ? chosenProgram : (Proc.LookPath(spec.Binary) ?? "");
+        if (chosenHome.Length == 0 && spec.HomeEnv.Length > 0)
         {
-            "claude" => ("CLAUDE_CONFIG_DIR", ".claude"),
-            "codex" => ("CODEX_HOME", ".codex"),
-            _ => ("AGY_HOME", Path.Combine(".gemini", "antigravity-cli")),
-        };
-        if (chosenHome.Length == 0)
-        {
-            chosenHome = Environment.GetEnvironmentVariable(homeEnv) ?? "";
+            chosenHome = Environment.GetEnvironmentVariable(spec.HomeEnv) ?? "";
         }
-        var defaultHome = Home(homeDefault);
+        var defaultHome = Home(spec.DefaultHome);
         var homePath = string.IsNullOrEmpty(chosenHome) ? defaultHome : chosenHome;
         return new JsonObject
         {
@@ -258,7 +298,7 @@ internal static class Agents
                 ["value"] = chosenHome,
                 ["source"] = string.IsNullOrEmpty(chosenHome) ? "default" : "setting",
                 ["path"] = homePath,
-                ["env"] = string.IsNullOrEmpty(chosenHome) ? null : homeEnv,
+                ["env"] = string.IsNullOrEmpty(chosenHome) || spec.HomeEnv.Length == 0 ? null : spec.HomeEnv,
                 ["default"] = defaultHome,
                 ["exists"] = Directory.Exists(homePath),
                 ["signIn"] = new JsonObject { ["checked"] = false, ["signedIn"] = false },
@@ -275,29 +315,23 @@ internal static class Agents
     // chose a home, that home in the environment (agents_setup.go runFor).
     public static AgentRun? RunFor(string agent)
     {
+        var spec = Registry.Find(agent);
+        var binaryName = spec?.Binary ?? agent;
         var chosenProgram = Setting?.Invoke("agents.program." + agent) ?? "";
         var binary = chosenProgram.Length > 0
             ? (File.Exists(chosenProgram) ? chosenProgram : null)
-            : Proc.LookPath(agent);
+            : Proc.LookPath(binaryName);
         if (binary == null)
         {
             return null;
         }
         var chosenHome = Setting?.Invoke("agents.home." + agent) ?? "";
-        if (chosenHome.Length == 0)
+        if (chosenHome.Length == 0 && spec is { HomeEnv.Length: > 0 })
         {
-            chosenHome = agent switch
-            {
-                "claude" => Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? "",
-                "codex" => Environment.GetEnvironmentVariable("CODEX_HOME") ?? "",
-                _ => "",
-            };
+            chosenHome = Environment.GetEnvironmentVariable(spec.HomeEnv) ?? "";
         }
-        return new AgentRun(binary, agent switch
-        {
-            "claude" => chosenHome.Length > 0 ? "CLAUDE_CONFIG_DIR=" + chosenHome : null,
-            "codex" => chosenHome.Length > 0 ? "CODEX_HOME=" + chosenHome : null,
-            _ => null,
-        });
+        return new AgentRun(binary, spec?.HomeEnv.Length > 0 && chosenHome.Length > 0
+            ? spec.HomeEnv + "=" + chosenHome
+            : null);
     }
 }
