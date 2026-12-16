@@ -30,7 +30,7 @@ import {
   type Assistant,
 } from "../lib/assistants";
 import { OPTION_KEYS } from "../agentOptions";
-import type { AgentId } from "../lib/agents";
+import { agentIds, type AgentsView, type AgentId } from "../lib/agents";
 import { QuickStart } from "../assistants/QuickStart";
 import { AssistantHome } from "../assistants/lazy";
 import { CommandMenu } from "../composer/CommandMenu";
@@ -43,7 +43,7 @@ import {
 } from "../composer/snippets";
 import { useI18n } from "../i18n";
 
-type Agent = "claude" | "codex" | "agy";
+type Agent = string;
 const STORE = "workbench-new";
 
 function remembered(): { agent?: Agent; cwd?: string } {
@@ -96,6 +96,18 @@ export function NewSession({
     [sessions, prefs, workspaces],
   );
   const saved = remembered();
+  // Every tool the registry knows, with its display name and whether it is
+  // installed (multi-tool plan §5.1): the picker lists the installed ones.
+  const [agents, setAgents] = useState<AgentsView | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<AgentsView>("agents/setup")
+      .then((v) => live && setAgents(v))
+      .catch(() => live && setAgents({}));
+    return () => {
+      live = false;
+    };
+  }, []);
   // An assistant's request starts on its default agent each time; another
   // can be chosen for this session (docs/usage.md#assistants).
   const [agent, setAgent] = useState<Agent>(
@@ -111,6 +123,23 @@ export function NewSession({
     setStarted(null);
     setSavedDefault(false);
   }, [assistant?.agent]);
+  // The tools the picker offers: the installed ones, plus the current choice
+  // so the select always has a matching option. Before the list loads, the
+  // three core engines keep the old behaviour.
+  const installedAgents = useMemo<Agent[]>(() => {
+    if (!agents) return ["claude", "codex", "agy"];
+    const ids = agentIds(agents).filter((id) => agents[id].program.path);
+    return ids.includes(agent) ? ids : [...ids, agent];
+  }, [agents, agent]);
+  const toolName = (id: Agent) =>
+    agents?.[id]?.name ??
+    (id === "claude"
+      ? "Claude Code"
+      : id === "codex"
+        ? "Codex"
+        : id === "agy"
+          ? "Antigravity"
+          : id);
   const [chosenCwd, setCwd] = useState(
     initialCwd || saved.cwd || recent[0]?.path || "",
   );
@@ -255,12 +284,7 @@ export function NewSession({
       setBusy(false);
     }
   };
-  const agentName =
-    agent === "claude"
-      ? "Claude Code"
-      : agent === "codex"
-        ? "Codex"
-        : "Antigravity";
+  const agentName = toolName(agent);
   return (
     <div className="new-session">
       <div className="new-hero">
@@ -384,46 +408,39 @@ export function NewSession({
         />
         <div className="composer-bottom">
           <AddFiles disabled={busy} onFiles={images.add} />
-          <div
-            className="agent-switch"
-            role="radiogroup"
-            aria-label={tr("newSession.agent")}
-          >
-            {(["claude", "codex", "agy"] as Agent[]).map((a) => {
-              const name =
-                a === "claude"
-                  ? "Claude"
-                  : a === "codex"
-                    ? "Codex"
-                    : "Antigravity";
-              const why = agent === a ? undefined : unavailable(a);
-              return (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={agent === a}
-                  // Narrow screens show only the icon of agents not chosen.
-                  aria-label={name}
-                  title={why ? `${name}: ${why}` : name}
-                  key={a}
-                  className={agent === a ? "on" : ""}
-                  disabled={busy || !!why}
-                  onClick={() => {
-                    if (a === agent) return;
-                    setAgent(a);
-                    setOptions({});
-                    if (assistant) {
-                      // Its settings for that agent load again.
-                      setStarted(null);
-                      setSavedDefault(false);
-                    } else remember({ agent: a });
-                  }}
-                >
-                  <AgentIcon agent={a} size={16} decorative />
-                  <span className="agent-switch-name">{name}</span>
-                </button>
-              );
-            })}
+          <div className="agent-switch" aria-label={tr("newSession.agent")}>
+            <select
+              className="agent-select"
+              aria-label={tr("newSession.agent")}
+              value={agent}
+              disabled={busy}
+              onChange={(e) => {
+                const a = e.target.value;
+                if (a === agent) return;
+                setAgent(a);
+                setOptions({});
+                if (assistant) {
+                  // Its settings for that agent load again.
+                  setStarted(null);
+                  setSavedDefault(false);
+                } else remember({ agent: a });
+              }}
+            >
+              {installedAgents.map((a) => {
+                const why = a === agent ? undefined : unavailable(a);
+                return (
+                  <option
+                    key={a}
+                    value={a}
+                    disabled={!!why}
+                    title={why ? `${toolName(a)}: ${why}` : toolName(a)}
+                  >
+                    {toolName(a)}
+                    {why ? ` (${why})` : ""}
+                  </option>
+                );
+              })}
+            </select>
           </div>
           {assistant ? (
             <NewSessionOptions

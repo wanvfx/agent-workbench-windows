@@ -27,15 +27,17 @@ const render = (
     />,
   );
 
-const radio = (html: string, name: string) =>
-  html.match(new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`))?.[0] ?? "";
+const option = (html: string, value: string) =>
+  html.match(
+    new RegExp(`<option[^>]*value="${value}"[^>]*>[^<]*</option>`),
+  )?.[0] ?? "";
 
 describe("a request to an assistant (docs/usage.md#assistants)", () => {
   it("starts on its default agent and offers the others", () => {
     const html = render({ agent: "codex" });
-    expect(radio(html, "Codex")).toContain('aria-checked="true"');
-    expect(radio(html, "Claude")).toContain('aria-checked="false"');
-    expect(radio(html, "Claude")).not.toContain("disabled");
+    expect(option(html, "codex")).toContain("selected");
+    expect(option(html, "claude")).not.toContain("selected");
+    expect(option(html, "claude")).not.toContain("disabled");
   });
 
   it("offers only the agents its author made it for, and installed ones", () => {
@@ -43,10 +45,10 @@ describe("a request to an assistant (docs/usage.md#assistants)", () => {
       { agent: "claude", agents: ["claude", "codex"] },
       { claude: true, codex: false, agy: true },
     );
-    expect(radio(html, "Claude")).not.toContain("disabled");
-    expect(radio(html, "Codex")).toContain("disabled");
-    expect(radio(html, "Codex")).toContain("not installed");
-    expect(radio(html, "Antigravity")).toContain("disabled");
-    expect(radio(html, "Antigravity")).toContain("not made for it");
+    expect(option(html, "claude")).not.toContain("disabled");
+    expect(option(html, "codex")).toContain("disabled");
+    expect(option(html, "codex")).toContain("not installed");
+    expect(option(html, "agy")).toContain("disabled");
+    expect(option(html, "agy")).toContain("not made for it");
   });
 });
