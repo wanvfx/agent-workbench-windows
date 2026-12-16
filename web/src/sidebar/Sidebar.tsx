@@ -42,6 +42,7 @@ import { Button } from "../components/ui/button";
 import { ManualCopyDialog } from "../components/ManualCopyDialog";
 import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
+import { agentName } from "../lib/about";
 import { sessionOps, type AgentsView } from "../lib/agents";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
@@ -1275,13 +1276,17 @@ function AssistantRow({
               <div className="row-menu-label">
                 {tr("sidebar.defaultAgent")}
               </div>
-              {(["claude", "codex", "agy"] as const).map((v) => (
+              {(actions.agents
+                ? Object.keys(actions.agents).filter(
+                    (id) => actions.agents![id].enabled !== false,
+                  )
+                : ["claude", "codex", "agy"]
+              ).map((v) => (
                 <button
                   key={v}
                   type="button"
                   role="menuitemradio"
                   aria-checked={a.agent === v}
-                  disabled={installed?.[v] === false && a.agent !== v}
                   onClick={() => {
                     close();
                     if (a.agent !== v)
@@ -1295,14 +1300,7 @@ function AssistantRow({
                   ) : (
                     <AgentIcon agent={v} size={14} />
                   )}
-                  <span>
-                    {v === "claude"
-                      ? "Claude"
-                      : v === "codex"
-                        ? "Codex"
-                        : "Antigravity"}
-                    {installed?.[v] === false && tr("sidebar.notInstalled")}
-                  </span>
+                  <span>{agentName(v)}</span>
                 </button>
               ))}
             </>
