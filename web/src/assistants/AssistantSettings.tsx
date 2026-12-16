@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { agentName } from "../lib/about";
+import { AgentPicker } from "../components/AgentPicker";
 import { api } from "../lib/api";
 import { agentIds, pickable, type AgentsView } from "../lib/agents";
 import { NewSessionOptions } from "../AgentControls";
@@ -270,18 +271,12 @@ export function AssistantSettings({
               {tr("assistantSettings.defaultAgent")}
             </span>
             <div className="agent-switch">
-              <select
-                className="agent-select"
-                aria-label={tr("assistantSettings.defaultAgent")}
+              <AgentPicker
                 value={agent}
-                onChange={(e) => setAgent(e.target.value)}
-              >
-                {agentChoices.map((v) => (
-                  <option key={v} value={v}>
-                    {agentName(v)}
-                  </option>
-                ))}
-              </select>
+                options={agentChoices}
+                label={tr("assistantSettings.defaultAgent")}
+                onChange={setAgent}
+              />
             </div>
           </div>
           <div className="assistant-settings-block">

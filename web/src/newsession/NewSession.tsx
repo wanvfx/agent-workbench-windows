@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Loader2 } from "lucide-react";
+import { ArrowUp, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { NewSessionOptions, type Options } from "../AgentControls";
 import { api } from "../lib/api";
@@ -13,6 +13,7 @@ import {
 } from "../sidebar/tree";
 import { ProjectPicker } from "./ProjectPicker";
 import { AgentIcon } from "../components/AgentIcon";
+import { AgentPicker } from "../components/AgentPicker";
 import { recentProjects } from "./recent";
 import { pastedImages, useAttachments } from "../composer/attachments";
 import { useComposerInbox } from "../composer/inbox";
@@ -161,23 +162,6 @@ export function NewSession({
     const first = agentIds(agents).find((id) => pickable(agents[id]));
     if (first) setAgent(first);
   }, [agents, agent]);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const down = (e: MouseEvent) => {
-      if (!pickerRef.current?.contains(e.target as Node)) setPickerOpen(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPickerOpen(false);
-    };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key);
-    };
-  }, [pickerOpen]);
   const toolName = (id: Agent) =>
     agents?.[id]?.name ??
     (id === "claude"
@@ -459,67 +443,23 @@ export function NewSession({
         <div className="composer-bottom">
           <AddFiles disabled={busy} onFiles={images.add} />
           <div className="agent-switch" aria-label={tr("newSession.agent")}>
-            <div className="agent-picker" ref={pickerRef}>
-              <button
-                type="button"
-                className="agent-picker-trigger"
-                aria-label={tr("newSession.agent")}
-                aria-haspopup="listbox"
-                aria-expanded={pickerOpen}
-                disabled={busy}
-                onClick={() => setPickerOpen((o) => !o)}
-              >
-                <AgentIcon agent={agent} size={16} decorative />
-                <span className="agent-picker-name">{toolName(agent)}</span>
-                <ChevronDown size={13} className="agent-picker-chevron" />
-              </button>
-              <div
-                className="agent-picker-list"
-                role="listbox"
-                aria-label={tr("newSession.agent")}
-                hidden={!pickerOpen}
-              >
-                {installedAgents.map((a) => {
-                  const why = a === agent ? undefined : unavailable(a);
-                  return (
-                    <button
-                      key={a}
-                      type="button"
-                      role="option"
-                      aria-selected={a === agent}
-                      data-agent={a}
-                      disabled={!!why}
-                      title={why ? `${toolName(a)}: ${why}` : toolName(a)}
-                      className={
-                        "agent-picker-item" +
-                        (a === agent ? " on" : "") +
-                        (why ? " disabled" : "")
-                      }
-                      onClick={() => {
-                        if (why) return;
-                        setPickerOpen(false);
-                        if (a === agent) return;
-                        setAgent(a);
-                        setOptions({});
-                        if (assistant) {
-                          // Its settings for that agent load again.
-                          setStarted(null);
-                          setSavedDefault(false);
-                        } else remember({ agent: a });
-                      }}
-                    >
-                      <AgentIcon agent={a} size={16} decorative />
-                      <span className="agent-picker-item-name">
-                        {toolName(a)}
-                      </span>
-                      {why && (
-                        <small className="agent-picker-item-why">{why}</small>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <AgentPicker
+              value={agent}
+              options={installedAgents}
+              label={tr("newSession.agent")}
+              disabled={Object.fromEntries(
+                installedAgents.map((a) => [a, unavailable(a)]),
+              )}
+              onChange={(a) => {
+                setAgent(a);
+                setOptions({});
+                if (assistant) {
+                  // Its settings for that agent load again.
+                  setStarted(null);
+                  setSavedDefault(false);
+                } else remember({ agent: a });
+              }}
+            />
           </div>
           {assistant ? (
             <NewSessionOptions
