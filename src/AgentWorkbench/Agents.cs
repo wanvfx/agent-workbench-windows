@@ -15,20 +15,32 @@ internal sealed record AgentRun(string Binary, string? Env)
 {
     // ArgumentList is the engine's command line and the record of what it was
     // started with, for the log: a fork and a resume differ only here.
-    public string[] Args(Session s) => s.Agent switch
+    public string[] Args(Session s, Options? options = null) => s.Agent switch
     {
         "codex" => ["app-server"],
-        "agy" => ["acp", "--disable-telemetry"],
-        "codebuddy" => ClaudeArgs(s, "codebuddy"),
-        _ => ClaudeArgs(s),
+        // agy takes its execution mode on the command line (--mode).
+        "agy" => AgyArgs(options),
+        "codebuddy" => ClaudeArgs(s, "codebuddy", options),
+        _ => ClaudeArgs(s, "claude", options),
     };
+
+    private static string[] AgyArgs(Options? options)
+    {
+        var args = new List<string> { "acp", "--disable-telemetry" };
+        var mode = options?.Mode ?? "";
+        if (mode.Length > 0)
+        {
+            args.AddRange(["--mode", mode]);
+        }
+        return [.. args];
+    }
 
     // ClaudeArgs is `claude -p` with stream-json both ways: the CLI's own
     // headless protocol, the same one the Go workbench drives (manager.go).
     // A tool that speaks the same protocol but not every flag (CodeBuddy has
     // no --permission-prompt-tool) passes its binary name and gets only what
     // its own --help lists.
-    private static string[] ClaudeArgs(Session s, string binary = "claude")
+    private static string[] ClaudeArgs(Session s, string binary = "claude", Options? options = null)
     {
         var isCodebuddy = binary == "codebuddy";
         var args = new List<string>
@@ -42,6 +54,13 @@ internal sealed record AgentRun(string Binary, string? Env)
         if (!isCodebuddy)
         {
             args.AddRange(["--permission-prompt-tool", "stdio"]);
+        }
+        // The chosen mode: CodeBuddy names a tool strategy (--tool-mode),
+        // Claude an agent (--agent). Both take the id its own roster lists.
+        var mode = options?.Mode ?? "";
+        if (mode.Length > 0)
+        {
+            args.AddRange(isCodebuddy ? ["--tool-mode", mode] : ["--agent", mode]);
         }
         // The messages the client's own `awb` command sends to other
         // sessions, allowed without an approval (claudeMessageRules).

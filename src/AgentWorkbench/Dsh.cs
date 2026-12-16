@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace AgentWorkbench;
@@ -162,9 +163,11 @@ internal static class DshCli
 
     // HeadlessOverlay is a patch that gives the headless profile the desktop
     // app's default model, so `dsh headless` answers with the route that
-    // already carries a key (the app's own). Written to a temp file, applied
-    // with --patch, and left alone when the desktop app names no model.
-    public static string? HeadlessOverlay()
+    // already carries a key (the app's own). The chosen mode rides along as a
+    // system-prompt suffix: DSH's plan mode is a projection the launcher
+    // cannot set, so its guidance is given to the model directly. Written to a
+    // temp file and applied with --patch.
+    public static string? HeadlessOverlay(string mode = "")
     {
         var (provider, model) = DefaultModel();
         if (provider.Length == 0 || model.Length == 0)
@@ -173,7 +176,8 @@ internal static class DshCli
         }
         var dir = Path.Combine(Path.GetTempPath(), "agent-workbench");
         Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, "dsh-headless-model.yml");
+        var name = mode.Length > 0 ? $"dsh-headless-{mode}.yml" : "dsh-headless-model.yml";
+        var file = Path.Combine(dir, name);
         var text =
             "# Written by Agent Workbench for one dsh headless run: the desktop app's\n" +
             "# default model, so headless uses the same keyed route it does.\n" +
@@ -182,6 +186,21 @@ internal static class DshCli
             "  config:\n" +
             $"    provider: {provider}\n" +
             $"    model: {model}\n";
+        if (ModeGuidance(mode) is { Length: > 0 } guidance)
+        {
+            text +=
+                "- id: system-prompt\n" +
+                "  name: \"@deepseek-ai/dsh-system-prompt\"\n" +
+                "  config:\n" +
+                "    personaSuffix: |\n" +
+                string.Join("\n", guidance.Split('\n').Select(l => "      " + l)) + "\n";
+        }
+        // A DSH mode is an agent preset: its plugin rows are applied as this
+        // run's patch, which is what the preset would have mounted.
+        if (mode.Length > 0 && DshPresets.Find(mode) is { Rows.Length: > 0 } preset)
+        {
+            text += preset.Rows + "\n";
+        }
         try
         {
             if (!File.Exists(file) || File.ReadAllText(file) != text)
@@ -196,26 +215,62 @@ internal static class DshCli
         return file;
     }
 
+    // ModeGuidance is the extra guidance for a collaboration state that is not
+    // one of DSH's presets (plan, accept-edits, auto): a preset carries its own
+    // plugins and needs nothing added.
+    private static string ModeGuidance(string mode)
+    {
+        if (mode.Length == 0 || DshPresets.Find(mode) != null)
+        {
+            return "";
+        }
+        return mode switch
+        {
+            "plan" =>
+                "You are in plan mode. Stay in plan mode until the user approves your plan\n" +
+                "or switches the session mode. Imperative language to implement changes\n" +
+                "means plan the implementation, not execute it. Do not mutate files or run\n" +
+                "commands that change state; read, investigate and present the plan.",
+            "accept-edits" =>
+                "You are in accept-edits mode. File edits inside the working directory are\n" +
+                "pre-approved: make them without asking. Still ask before anything that\n" +
+                "reaches outside the working directory or cannot be undone.",
+            "auto" =>
+                "You are in auto mode. Act on the task without asking for confirmation at\n" +
+                "each step, including edits and commands, and report what you did.",
+            _ => "",
+        };
+    }
+
     // Args is the one-shot headless command for one user message:
-    //   node bin.js --profile headless [--patch <model>] --json [--session-id <native>] <text>
-    // The profile form is used (not `headless`) because only the launcher
-    // takes --patch. --json writes newline-delimited run events (session,
-    // status, thinking, text, tool_call, tool_result, final).
-    public static string[] Args(Session s, string text)
+    //   node bin.js --profile headless [--patch <model+mode>] --json
+    //     [--permission-mode <preset>] [--session-id <native>] -
+    // The trailing "-" reads the task from stdin: a Windows command line
+    // cannot carry every character a message may hold (non-ASCII becomes "?"),
+    // and stdin is written as UTF-8. The profile form is used (not `headless`)
+    // because only the launcher takes --patch.
+    public static string[] Args(Session s, string text, string permissions = "", string mode = "")
     {
         var args = new List<string> { BinJs ?? "", "--profile", "headless" };
-        if (HeadlessOverlay() is { } overlay)
+        if (HeadlessOverlay(mode) is { } overlay)
         {
             args.Add("--patch");
             args.Add(overlay);
         }
         args.Add("--json");
+        // The permission choice is one of DSH's presets (read-only,
+        // workspace-write, danger-full-access), as its own flag takes it.
+        if (permissions.Length > 0)
+        {
+            args.Add("--permission-mode");
+            args.Add(permissions);
+        }
         if (!string.IsNullOrEmpty(s.NativeID))
         {
             args.Add("--session-id");
             args.Add(s.NativeID);
         }
-        args.Add(text);
+        args.Add("-");
         return [.. args];
     }
 }
@@ -225,7 +280,7 @@ internal static class DshCli
 // drives it directly and these records are never sent to a process.
 internal sealed class DshProtocol : IAgentClient
 {
-    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images) => new JsonObject();
+    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options) => new JsonObject();
 
     public JsonNode Answer(Session s, string requestId, JsonNode request, string decision, string message, JsonNode? answers, string mode) => new JsonObject();
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
@@ -361,12 +362,85 @@ internal static class CcSwitch
                 ["isDefault"] = i == 0,
             });
         }
+        var modes = new JsonArray();
+        foreach (var (id, name) in AgentModes.Modes(agent))
+        {
+            modes.Add(new JsonObject { ["mode"] = id, ["name"] = name });
+        }
+        var permissions = new JsonArray();
+        foreach (var (id, name) in AgentModes.Permissions(agent))
+        {
+            permissions.Add(new JsonObject
+            {
+                ["id"] = id,
+                ["name"] = name,
+                ["displayName"] = name,
+                ["allowed"] = true,
+            });
+        }
         return new JsonObject
         {
             ["models"] = models,
-            ["modes"] = new JsonArray(),
+            ["modes"] = modes,
+            ["permissions"] = permissions,
             ["skills"] = new JsonArray(),
             ["commands"] = new JsonArray(),
         };
     }
+}
+
+// AgentModes is what each CLI takes as its mode and its permission choice,
+// in the CLI's own words (its --help lists them): Claude and CodeBuddy share
+// one vocabulary, Antigravity its own, Codex a sandbox. What a tool does not
+// have is an empty list, so the composer offers nothing it cannot take.
+internal static class AgentModes
+{
+    // Modes: the execution mode a session starts in, read from each tool
+    // itself (ToolModes asks the CLI; DshPresets reads its preset roster).
+    public static List<(string Id, string Name)> Modes(string agent) => agent switch
+    {
+        // DSH's modes are its agent presets: the shipped five and whatever the
+        // user made, read from the install and ~/.dsh/.agent-presets.
+        "dsh" => [.. DshPresets.All().Select(p => (p.Id, p.Name))],
+        _ => ToolModes.Modes(agent),
+    };
+
+    // Permissions: how far the CLI may act without asking. The ids are the
+    // values ManagerTurns sends the engine (ClaudeMode, agy's thought level,
+    // Codex's sandbox policy).
+    public static List<(string Id, string Name)> Permissions(string agent) => agent switch
+    {
+        "claude" or "codebuddy" =>
+        [
+            ("default", "Ask every time"),
+            ("acceptEdits", "Accept edits"),
+            ("plan", "Plan"),
+            ("auto", "Auto"),
+            ("dontAsk", "Don't ask"),
+            ("bypassPermissions", "Bypass permissions"),
+        ],
+        "agy" =>
+        [
+            ("default", "Ask every time"),
+            ("acceptEdits", "Accept edits"),
+            ("plan", "Plan"),
+            ("auto", "Auto"),
+            ("bypassPermissions", "Bypass permissions"),
+        ],
+        "codex" =>
+        [
+            ("read-only", "Read only"),
+            ("workspace-write", "Workspace write"),
+            ("danger-full-access", "Full access"),
+        ],
+        // DSH's headless --permission-mode takes the same three presets its
+        // permission-presets plugin defines.
+        "dsh" =>
+        [
+            ("read-only", "Read only"),
+            ("workspace-write", "Workspace write"),
+            ("danger-full-access", "Full access"),
+        ],
+        _ => [],
+    };
 }

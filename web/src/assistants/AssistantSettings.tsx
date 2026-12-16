@@ -62,9 +62,7 @@ export function AssistantSettings({
   );
   const [examples, setExamples] = useState((a.examples ?? []).join("\n"));
   const [requires, setRequires] = useState((a.requires ?? []).join("\n"));
-  const [agent, setAgent] = useState<Agent>(
-    a.agent === "codex" ? "codex" : a.agent === "agy" ? "agy" : "claude",
-  );
+  const [agent, setAgent] = useState<Agent>(a.agent || "claude");
   // The tools this assistant can be set to: the ones a conversation can start
   // with now (the picker's own rule), plus its current choice so the list
   // always has a matching entry.

@@ -510,7 +510,10 @@ export function AgentSelectors({ ctl, session }: Part) {
       {select(
         tr("app.agent.mode"),
         "mode",
-        (meta.modes ?? []).map((v) => ({ value: v.mode, label: v.name })),
+        (meta.modes ?? []).map((v) => ({
+          value: v.mode,
+          label: optionName("mode", v.mode, [{ value: v.mode, label: v.name }], tr),
+        })),
       )}
       {select(
         tr("app.agent.permissions"),
@@ -814,7 +817,10 @@ export function NewSessionOptions({
           [
             "app.agent.mode",
             "mode",
-            meta.modes?.map((m) => ({ value: m.mode, label: m.name })) ?? [],
+            meta.modes?.map((m) => ({
+              value: m.mode,
+              label: optionName("mode", m.mode, [{ value: m.mode, label: m.name }], tr),
+            })) ?? [],
           ],
           [
             "app.agent.permissions",
