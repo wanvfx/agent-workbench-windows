@@ -67,6 +67,9 @@ internal sealed class DirectProcess : IProcess
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
+            // What the engine reads is UTF-8 too: a task sent on stdin (dsh's
+            // "-") keeps every character a message may hold.
+            StandardInputEncoding = new UTF8Encoding(false),
         };
         foreach (var a in args)
         {
@@ -140,6 +143,25 @@ internal sealed class DirectProcess : IProcess
         {
             stdin.WriteLine(Json.Dump(v));
             stdin.Flush();
+        }
+    }
+
+    // WriteText sends raw text (a task read from stdin, as dsh's "-" takes it)
+    // and closes the stream, so the engine sees the end of its input.
+    public void WriteText(string text)
+    {
+        lock (mu)
+        {
+            try
+            {
+                stdin.Write(text);
+                stdin.Flush();
+                stdin.Close();
+            }
+            catch (Exception)
+            {
+                // Already closed: the engine has what it needs or is gone.
+            }
         }
     }
 
