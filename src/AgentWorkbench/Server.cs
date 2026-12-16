@@ -759,6 +759,9 @@ internal sealed class Server : IDisposable
                             ["title"] = t.Title,
                             ["running"] = !t.Exited,
                             ["code"] = t.Exited ? t.Code : null,
+                            ["pty"] = t.Pty != null,
+                            ["cols"] = t.Cols,
+                            ["rows"] = t.Rows,
                             ["output"] = terminals.History(tid),
                         }).ConfigureAwait(false);
                         return;
@@ -768,11 +771,16 @@ internal sealed class Server : IDisposable
                     await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                     return;
                 case "resize" when m == "POST":
-                    // A pipe-backed shell has no window size to set; the page
-                    // only needs the call to succeed.
-                    await Read(req).ConfigureAwait(false);
-                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-                    return;
+                    {
+                        // The tab's new size reaches the shell, so a full-screen
+                        // program redraws to fit.
+                        var rs = await Read(req).ConfigureAwait(false);
+                        var cols = (int)Json.Num(rs["cols"]);
+                        var rows = (int)Json.Num(rs["rows"]);
+                        var ok = terminals.Resize(tid, cols > 0 ? cols : 120, rows > 0 ? rows : 30);
+                        await SendJson(res, 200, new JsonObject { ["ok"] = ok }).ConfigureAwait(false);
+                        return;
+                    }
                 case "input" when m == "POST":
                     {
                         var ib = await Read(req).ConfigureAwait(false);
