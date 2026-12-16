@@ -430,6 +430,14 @@ internal static class AgentModes
             ("workspace-write", "Workspace write"),
             ("danger-full-access", "Full access"),
         ],
+        // DSH's headless --permission-mode takes the same three presets its
+        // permission-presets plugin defines.
+        "dsh" =>
+        [
+            ("read-only", "Read only"),
+            ("workspace-write", "Workspace write"),
+            ("danger-full-access", "Full access"),
+        ],
         _ => [],
     };
 }
