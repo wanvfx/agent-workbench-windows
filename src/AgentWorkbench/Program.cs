@@ -173,10 +173,12 @@ Flags:
     {
         Console.WriteLine($"AgentWorkbench {About.Version} (windows/{Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE")})");
         Console.WriteLine("data dir: " + Paths.DataDir);
-        foreach (var name in new[] { "claude", "codex", "agy" })
+        foreach (var spec in Registry.All)
         {
-            var path = Proc.LookPath(name);
-            Console.WriteLine(path == null ? $"{name}: not on PATH" : $"{name}: {path} ({Proc.Version(path)})");
+            var path = Proc.LookPath(spec.Binary);
+            Console.WriteLine(path == null
+                ? $"{spec.Id}: not on PATH"
+                : $"{spec.Id}: {path} ({Proc.Version(path)})");
         }
         Console.WriteLine("webview2: " + (WebViewRuntime.HasRuntime() ? "installed" : "missing: Windows 11 ships it; else install the Evergreen runtime"));
         Console.WriteLine("autostart: " + (Autostart.Installed() ? "at login" : "not installed"));

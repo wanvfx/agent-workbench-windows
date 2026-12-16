@@ -217,6 +217,32 @@ CC Switch 是 Tauri 2 桌面应用，支持 19 种工具（Claude Code、Claude 
 3. CC Switch `settings_config` 到各工具配置的字段映射；
 4. 本机已装工具清单（当前检测到 14 个：claude、codex、agy、gemini、opencode、kimi、copilot、codebuddy、grok、dsh、hermes、omp、mcode、pi）。
 
+### 8.1 实测结论（2026-12-16 第一轮）
+
+**安装检测可行**：扫描 PATH 实际检测到 12 个工具（claude、codex、agy、opencode、kimi、copilot、codebuddy、grok、omp、mcode、pi、openclaw）。`dsh`、`hermes`、`qoder`、`zcode` 未在 PATH（其中 dsh/hermes 之前用 Get-Command 曾检测到，本轮未命中，需再确认——可能是会话环境差异）。
+
+**协议兼容性（关键结论）**：
+
+| 工具 | `-p` | `serve` | `acp` | `stream-json` | `--output-format` | 实测 Claude stream-json 兼容 |
+|---|---|---|---|---|---|---|
+| gemini | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 支持但被自身 settings.json 配置错误阻断 |
+| kimi | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 不支持 `--verbose`（可用精简参数） |
+| grok | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ 用 `--single --output-format`（另一种协议） |
+| codebuddy | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ **完全兼容**（输出 Claude 原生 stream-json） |
+| opencode | ✅ | ✅ | ✅ | ✅ | ✅ | 待实测 |
+| omp | ✅ | ✅ | ✅ | ❌ | ❌ | 待实测 |
+| hermes | ✅ | ✅ | ✅ | ❌ | ❌ | 待实测 |
+| pi | ✅ | ✅ | ❌ | ❌ | ✅ | 待实测 |
+| mcode | ✅ | ✅ | ✅ | ❌ | ❌ | 待实测 |
+| copilot | ✅ | ✅ | ✅ | ❌ | ✅ | 待实测 |
+
+**结论**：
+- `codebuddy` 可直接复用 ClaudeProtocol（stream-json 原生兼容），M5 阶段成本最低；
+- `kimi` 大概率兼容 Claude 协议（只是参数集合不同，需去掉 `--verbose` 等不支持的 flag）；
+- `gemini` 协议兼容但配置读写需更谨慎；
+- `grok` 是 `--single` + `--output-format` 的独立协议，需单独适配；
+- 其余工具需逐个个实测 `serve`/`api` 端点格式。
+
 ---
 
 ## 9. 本机调研记录
