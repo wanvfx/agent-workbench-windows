@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { api } from "../lib/api";
 import { agentName } from "../lib/about";
+import { AgentPicker } from "../components/AgentPicker";
 import { agentIds, pickable, type AgentsView } from "../lib/agents";
 import {
   assistantsChanged,
@@ -131,18 +132,12 @@ export function SetUpDialog({
               {tr("assistants.setup.defaultAgent")}
             </span>
             <div className="agent-switch">
-              <select
-                className="agent-select"
-                aria-label={tr("assistants.setup.defaultAgent")}
+              <AgentPicker
                 value={agent}
-                onChange={(e) => setAgent(e.target.value)}
-              >
-                {agentChoices.map((a) => (
-                  <option key={a} value={a}>
-                    {agentName(a)}
-                  </option>
-                ))}
-              </select>
+                options={agentChoices}
+                label={tr("assistants.setup.defaultAgent")}
+                onChange={setAgent}
+              />
             </div>
           </div>
           <div className="routine-row">
