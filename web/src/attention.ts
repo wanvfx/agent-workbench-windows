@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { liveT, type Translate } from "./transcript/liveI18n";
+import { agentName } from "./lib/about";
 
 // Sessions that wait for the user (an approval, a question, a plan to decide
 // on; computed by the server, internal/workbench/attention.go): counted in
@@ -61,12 +62,7 @@ export function notificationFor(
   s: Waiting,
   tr: Translate = liveT(),
 ): { title: string; body: string } {
-  const agent =
-    s.agent === "codex"
-      ? "Codex"
-      : s.agent === "agy"
-        ? "Antigravity"
-        : "Claude";
+  const agent = agentName(s.agent);
   const phraseKey = ATTENTION_PHRASE[s.attention ?? ""];
   return {
     title: tr("attention.notifyTitle", {

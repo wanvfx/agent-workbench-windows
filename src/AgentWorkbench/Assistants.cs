@@ -88,8 +88,14 @@ internal sealed class Assistants
         return a;
     }
 
-    // Remove drops an assistant this client keeps.
-    public void Remove(string dir) => store.Set(Prefix + dir, "");
+    // Remove drops an assistant this client keeps: its record and its place in
+    // the id list, or the list would keep naming something no longer there.
+    public void Remove(string dir)
+    {
+        store.Set(Prefix + dir, "");
+        var ids = Ids().Where(x => !string.Equals(x, dir, StringComparison.Ordinal)).ToList();
+        store.Set("assistants.ids", new JsonArray([.. ids.Select(x => (JsonNode)JsonValue.Create(x))]).ToJsonString());
+    }
 
     private List<string> Ids()
     {

@@ -583,7 +583,18 @@ export const shortPath = (p: string) => {
 
 export function resumeCommand(s: Session) {
   const cwd = `'${s.cwd.replace(/'/g, `'\\''`)}'`;
-  if (s.agent === "codex") return `cd ${cwd} && codex resume ${s.nativeId}`;
-  if (s.agent === "agy") return `cd ${cwd} && agy --resume ${s.nativeId}`;
-  return `cd ${cwd} && claude --resume ${s.nativeId}`;
+  // Each CLI resumes in its own words; DSH takes a headless run by session id.
+  const agent: string = s.agent;
+  switch (agent) {
+    case "codex":
+      return `cd ${cwd} && codex resume ${s.nativeId}`;
+    case "agy":
+      return `cd ${cwd} && agy --resume ${s.nativeId}`;
+    case "dsh":
+      return `cd ${cwd} && dsh --profile headless --session-id ${s.nativeId}`;
+    case "claude":
+      return `cd ${cwd} && claude --resume ${s.nativeId}`;
+    default:
+      return `cd ${cwd} && ${agent} --resume ${s.nativeId}`;
+  }
 }

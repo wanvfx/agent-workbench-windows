@@ -413,7 +413,7 @@ const SessionRow = memo(function SessionRow({
             type="button"
             className="session-main"
             aria-current={selected ? "page" : undefined}
-            title={`${node.title} · ${s.agent === "codex" ? "Codex" : s.agent === "agy" ? "Antigravity" : "Claude"} · ${stateLabel}`}
+            title={`${node.title} · ${agentName(s.agent)} · ${stateLabel}`}
             onClick={() => actions.onSelect(s.id)}
           >
             <AgentIcon agent={s.agent} size={16} />

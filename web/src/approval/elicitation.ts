@@ -104,7 +104,9 @@ export function parseElicitation(
   request: unknown,
 ): Elicitation | undefined {
   const v = record(request);
-  if (agent === "claude") {
+  // CodeBuddy speaks Claude's stream-json, so its elicitations arrive in the
+  // same shape.
+  if (agent === "claude" || agent === "codebuddy") {
     const r = record(v.request);
     if (r.subtype !== "elicitation") return undefined;
     const mode = text(r.mode) || "form";

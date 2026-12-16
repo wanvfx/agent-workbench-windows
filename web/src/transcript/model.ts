@@ -106,7 +106,10 @@ export type Block = {
   cutOff?: boolean;
 };
 
-export type Agent = "claude" | "codex" | "agy" | "dsh";
+// The tools whose records the transcript reads. CodeBuddy speaks Claude's
+// stream-json, so it takes the same reader; a tool this client only lists in
+// Settings has no transcript of its own.
+export type Agent = "claude" | "codex" | "agy" | "dsh" | "codebuddy";
 
 export const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v)

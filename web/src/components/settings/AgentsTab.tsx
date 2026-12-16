@@ -396,9 +396,7 @@ function AgentBlock({
                     aria-label={tr("agentsTab.homeAria", { name })}
                     spellCheck={false}
                     autoCapitalize="off"
-                    placeholder={
-                      id === "codex" ? "~/.codex-work" : "~/.claude-work"
-                    }
+                    placeholder={`~/.${id}-work`}
                     value={draft.home ?? ""}
                     onChange={(e) => onDraft({ home: e.target.value })}
                   />

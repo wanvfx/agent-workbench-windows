@@ -310,6 +310,13 @@ internal sealed class Server : IDisposable
             case "auth/status":
                 await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = true, ["thisComputer"] = true, ["method"] = "off" }).ConfigureAwait(false);
                 return;
+            case "login" when m == "POST":
+                // Access is off for this client: it listens on this computer
+                // only, so there is no code to check and nothing to sign in
+                // to. The page's form still asks, and answers "authenticated".
+                await Read(req).ConfigureAwait(false);
+                await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = true, ["thisComputer"] = true, ["method"] = "off" }).ConfigureAwait(false);
+                return;
             case "about":
                 await SendJson(res, 200, About.View(Url, "wpf", started, manager)).ConfigureAwait(false);
                 return;
@@ -590,10 +597,19 @@ internal sealed class Server : IDisposable
                     await SendJson(res, 200, Telemetry(id, Options.From(await Read(req).ConfigureAwait(false)))).ConfigureAwait(false);
                     return;
                 case "send" when m == "POST":
-                    var body = await Read(req).ConfigureAwait(false);
-                    var result = await manager.Send(id, Json.Str(body["text"]), ImageIds(body["images"]), Json.Bool(body["queue"]), Json.Bool(body["steer"]), Json.Bool(body["now"])).ConfigureAwait(false);
-                    await SendJson(res, 200, new JsonObject { ["ok"] = true, ["steered"] = result.Steered, ["queued"] = result.Queued, ["sent"] = result.Sent, ["reason"] = result.Reason }).ConfigureAwait(false);
-                    return;
+                    {
+                        var body = await Read(req).ConfigureAwait(false);
+                        var sendText = Json.Str(body["text"]);
+                        var sendPics = ImageIds(body["images"]);
+                        if (sendText.Trim().Length == 0 && sendPics.Count == 0)
+                        {
+                            await Text(res, 400, "a message is empty").ConfigureAwait(false);
+                            return;
+                        }
+                        var result = await manager.Send(id, sendText, sendPics, Json.Bool(body["queue"]), Json.Bool(body["steer"]), Json.Bool(body["now"])).ConfigureAwait(false);
+                        await SendJson(res, 200, new JsonObject { ["ok"] = true, ["steered"] = result.Steered, ["queued"] = result.Queued, ["sent"] = result.Sent, ["reason"] = result.Reason }).ConfigureAwait(false);
+                        return;
+                    }
                 case "interrupt" when m == "POST":
                     manager.Interrupt(id);
                     await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
@@ -668,7 +684,9 @@ internal sealed class Server : IDisposable
                     await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
                     return;
                 case "terminals" when m == "GET":
-                    await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                    // The shells already open in this session's folder, so a
+                    // panel that reconnects finds them instead of none.
+                    await SendJson(res, 200, new JsonArray([.. terminals.List(manager.Get(id)?.Cwd ?? "").Select(t => JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(t))!)])).ConfigureAwait(false);
                     return;
                 case "preview-tabs" when m == "GET":
                     await SendJson(res, 200, PreviewTabs(id)).ConfigureAwait(false);
@@ -694,7 +712,14 @@ internal sealed class Server : IDisposable
                     {
                         // Send ahead of the queue: the same send, told to go now.
                         var sn = await Read(req).ConfigureAwait(false);
-                        var nowResult = await manager.Send(id, Json.Str(sn["text"]), ImageIds(sn["images"]), false, Json.Bool(sn["steer"]), true).ConfigureAwait(false);
+                        var snText = Json.Str(sn["text"]);
+                        var snPics = ImageIds(sn["images"]);
+                        if (snText.Trim().Length == 0 && snPics.Count == 0)
+                        {
+                            await Text(res, 400, "a message is empty").ConfigureAwait(false);
+                            return;
+                        }
+                        var nowResult = await manager.Send(id, snText, snPics, false, Json.Bool(sn["steer"]), true).ConfigureAwait(false);
                         await SendJson(res, 200, new JsonObject { ["ok"] = true, ["sent"] = nowResult.Sent, ["queued"] = nowResult.Queued, ["steered"] = nowResult.Steered, ["reason"] = nowResult.Reason }).ConfigureAwait(false);
                         return;
                     }
@@ -731,6 +756,17 @@ internal sealed class Server : IDisposable
             {
                 manager.RemoveQueued(id, parts[3]);
                 await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                return;
+            }
+        }
+        if (parts.Length >= 2 && parts[0] == "previews")
+        {
+            // A preview is a small server the page can open; this client does
+            // not run one, so nothing is there to authorize.
+            if (parts.Length >= 3 && parts[2] == "authorize" && m == "POST")
+            {
+                await Read(req).ConfigureAwait(false);
+                await Text(res, 404, "no such preview").ConfigureAwait(false);
                 return;
             }
         }
@@ -818,7 +854,7 @@ internal sealed class Server : IDisposable
         await Text(res, 404, "not found").ConfigureAwait(false);
     }
 
-    private static List<string>? ImageIds(JsonNode? v) => v is JsonArray a ? [.. a.Select(x => Json.Str(x))] : null;
+    private static List<string> ImageIds(JsonNode? v) => v is JsonArray a ? [.. a.Select(x => Json.Str(x))] : [];
 
     // Workspaces is the folders sessions were started in, newest first, as a
     // plain list of paths: the page reads it as string[]
@@ -1151,7 +1187,21 @@ internal sealed class Server : IDisposable
         ["root"] = AssistantRoot(),
     };
 
-    private static string AssistantRoot() => Agents.Home("assistants");
+    // AssistantRoot is the folder the assistants live in; it is made when it is
+    // asked for, so a first message can start a session there.
+    private static string AssistantRoot()
+    {
+        var dir = Agents.Home("assistants");
+        try
+        {
+            Directory.CreateDirectory(dir);
+        }
+        catch (Exception)
+        {
+            // Read-only home: the caller reports the missing folder itself.
+        }
+        return dir;
+    }
 
     // AssistantRoute answers the per-assistant calls: {dir} itself (PATCH),
     // and the actions under it. True when it answered.
@@ -1245,7 +1295,12 @@ internal sealed class Server : IDisposable
                     var text = Json.Str(body["text"]);
                     var a = assistants.Ensure(dir);
                     var agent = Json.Str(a["agent"]);
-                    var cwd = Agents.Home("assistants");
+                    if (agent.Length == 0)
+                    {
+                        await Text(res, 400, "no agent is set for this assistant").ConfigureAwait(false);
+                        return true;
+                    }
+                    var cwd = AssistantRoot();
                     var s = manager.Create(agent, cwd, Json.Str(a["name"]), text, null);
                     if (text.Trim().Length > 0)
                     {
@@ -1278,6 +1333,7 @@ internal sealed class Server : IDisposable
         using var socket = accept.WebSocket;
         var watcher = "w" + Id.Next();
         var send = new System.Threading.SemaphoreSlim(1, 1);
+        using var sendOwned = send;
         async Task Push(string text)
         {
             if (socket.State != System.Net.WebSockets.WebSocketState.Open)
@@ -1609,6 +1665,16 @@ internal sealed class Server : IDisposable
 
     public void Dispose()
     {
+        // The shells the panel opened go with it: leaving them running would
+        // keep a PowerShell alive after the window closed.
+        try
+        {
+            terminals.Dispose();
+        }
+        catch (Exception)
+        {
+            // Already gone.
+        }
         try
         {
             listener.Stop();
