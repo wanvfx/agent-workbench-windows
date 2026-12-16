@@ -13,9 +13,12 @@ namespace AgentWorkbench;
 // remove at all keeps Hide in the sidebar (archive.go).
 internal sealed partial class Manager
 {
-    // Archive hides a session in the CLI's own list; only Codex has it (its
-    // thread/archive request, made through the engine).
-    public void Archive(string id, bool archived)
+    // Archive hides a session in the CLI's own list. Codex has it as a
+    // command (`codex archive <id>`, `codex unarchive <id>`) and as its
+    // engine's thread/archive request; the tool's own command is used so the
+    // CLI sees the change even when the engine sleeps. A tool without one
+    // keeps Hide in the sidebar (archive.go).
+    public void Archive(string id, bool archived, bool throughEngine = false)
     {
         Runtime? r;
         lock (mu)
@@ -30,18 +33,33 @@ internal sealed partial class Manager
         {
             throw new InvalidOperationException($"the {r.Session.Agent} CLI has no archive; hide it from the sidebar instead");
         }
+        if (r.Session.NativeID.Length == 0)
+        {
+            throw new InvalidOperationException("the session has no Codex thread yet");
+        }
+        // Through a running engine when one is up (its own request, so the
+        // Codex app follows); otherwise the CLI command, which does the same.
+        var throughEngineNow = false;
         lock (mu)
         {
-            if (r.Proc == null || !r.Ready)
+            throughEngineNow = !throughEngine && r.Proc != null && r.Ready;
+            if (throughEngineNow)
             {
-                throw new InvalidOperationException("wake the session first: Codex archives through its engine");
+                r.Proc!.Input(new JsonObject
+                {
+                    ["id"] = "archive:" + Id.Next(),
+                    ["method"] = archived ? "thread/archive" : "thread/unarchive",
+                    ["params"] = new JsonObject { ["threadId"] = r.Session.NativeID },
+                });
             }
-            r.Proc.Input(new JsonObject
-            {
-                ["id"] = "archive:" + Id.Next(),
-                ["method"] = archived ? "thread/archive" : "thread/unarchive",
-                ["params"] = new JsonObject { ["threadId"] = r.Session.NativeID },
-            });
+        }
+        if (!throughEngineNow
+            && !CleanCommand("codex", [archived ? "archive" : "unarchive", r.Session.NativeID]))
+        {
+            throw new InvalidOperationException($"codex {(archived ? "archive" : "unarchive")} failed for this session");
+        }
+        lock (mu)
+        {
             r.Session.Archived = archived;
             Store.Save(r.Session);
             Emit(r.Session.ID, "status", r.Session.ToJson());

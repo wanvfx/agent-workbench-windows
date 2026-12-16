@@ -249,7 +249,7 @@ internal sealed class CodexNative(string home) : INativeReader
             using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source=file:{dbPath}?mode=ro");
             db.Open();
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT id,cwd,coalesce(nullif(name,''),title,''),updated_at FROM threads ORDER BY updated_at DESC LIMIT 500";
+            cmd.CommandText = "SELECT id,cwd,coalesce(nullif(name,''),title,''),updated_at,coalesce(archived,0) FROM threads ORDER BY updated_at DESC LIMIT 500";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -271,6 +271,9 @@ internal sealed class CodexNative(string home) : INativeReader
                     Title = r.GetString(2),
                     Status = "sleeping",
                     Updated = r.GetString(3),
+                    // Codex keeps the archive itself: the row says so, so the
+                    // sidebar's Unarchive appears for it.
+                    Archived = !r.IsDBNull(4) && r.GetInt64(4) != 0,
                 });
             }
         }

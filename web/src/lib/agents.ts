@@ -47,6 +47,10 @@ export type AgentView = {
   // A conversation can start now (installed, supported and configured): the
   // picker lists only these; the rest show in Settings → Agents alone.
   ready?: boolean;
+  // The CLI can archive its own sessions (Codex): the sidebar offers Archive.
+  archivable?: boolean;
+  // This client can delete the CLI's own record: the sidebar offers Delete.
+  deletable?: boolean;
   // Settings → Agents: hidden tools are left out of the picker.
   enabled?: boolean;
   program: {
@@ -92,6 +96,22 @@ export const pickable = (v: AgentView | undefined): boolean =>
 // record (Claude's .jsonl, DSH's session folder, agy's clean command, Codex's
 // thread) and then its own row. Used by the sidebar's Delete (archive.go).
 export const deletable: AgentId[] = ["claude", "codex", "agy", "codebuddy", "dsh"];
+
+// The tools whose CLI has its own archive (Codex's `codex archive <id>`).
+export const archivable: AgentId[] = ["codex"];
+
+// What the sidebar offers for a tool, from the last agents/setup answer (a
+// tool it has no answer for keeps the old default, Claude's Hide only).
+export function sessionOps(
+  view: AgentsView | null,
+  agent: string,
+): { canArchive: boolean; canDelete: boolean } {
+  const v = view?.[agent];
+  return {
+    canArchive: v?.archivable ?? archivable.includes(agent),
+    canDelete: v?.deletable ?? deletable.includes(agent),
+  };
+}
 
 // The last agents/setup answer, kept for the whole page so the picker opens
 // at once instead of waiting for the request (the server probes versions in

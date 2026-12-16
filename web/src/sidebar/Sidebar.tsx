@@ -42,7 +42,7 @@ import { Button } from "../components/ui/button";
 import { ManualCopyDialog } from "../components/ManualCopyDialog";
 import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
-import { deletable, type AgentId } from "../lib/agents";
+import { sessionOps, type AgentsView } from "../lib/agents";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
 import { useI18n } from "../i18n";
@@ -124,6 +124,9 @@ type Actions = {
   onSelect: (id: string) => void;
   onPrefs: (op: PrefsOp, id: string) => void;
   onRename: (id: string, title: string) => void;
+  // What each tool can do to its own sessions (the last agents/setup answer):
+  // a row offers Archive and Delete only where the tool has them.
+  agents?: AgentsView;
   // Native thread operations (Codex only).
   onArchive: (session: Session, archived: boolean) => void;
   onDelete: (session: Session) => void;
@@ -176,11 +179,13 @@ function RowMenu({
   const [copied, setCopied] = useState("");
   const [manual, setManual] = useState<string | null>(null);
   const hidden = actions.prefs.hidden.includes(session.id);
-  // Archive is Codex's own (its thread/archive); every tool this client can
-  // delete gets Delete, which removes the CLI's own record then our row. A
-  // tool whose records this client cannot remove keeps Hide alone (archive.go).
-  const canArchive = session.agent === "codex";
-  const canDelete = deletable.includes(session.agent as AgentId);
+  // Archive and Delete are the CLI's own operations where it has them; the
+  // sidebar offers what the last agents/setup answer allows, and Hide for the
+  // rest (archive.go).
+  const { canArchive, canDelete } = sessionOps(
+    actions.agents ?? null,
+    session.agent,
+  );
   const [pos, setPos] = useState({
     top: anchor.bottom + 4,
     left: anchor.right - 220,
@@ -1421,6 +1426,7 @@ export function Sidebar({
   onNew,
   onPrefs,
   onRename,
+  agents,
   onArchive,
   onDelete,
   onFolder,
@@ -1443,6 +1449,9 @@ export function Sidebar({
   onNew: (cwd?: string) => void;
   onPrefs: (op: PrefsOp, id: string) => void;
   onRename: (id: string, title: string) => void;
+  // What each tool can do to its own sessions (Archive for Codex, Delete for
+  // the tools this client owns); a row offers only what its tool allows.
+  agents?: AgentsView;
   onArchive: (session: Session, archived: boolean) => void;
   onDelete: (session: Session) => void;
   onFolder: (path: string, name: string, op: FolderOp) => void;

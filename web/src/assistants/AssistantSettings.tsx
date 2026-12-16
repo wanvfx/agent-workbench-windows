@@ -6,6 +6,7 @@ import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { agentName } from "../lib/about";
 import { api } from "../lib/api";
+import { agentIds, pickable, type AgentsView } from "../lib/agents";
 import { NewSessionOptions } from "../AgentControls";
 import { OPTION_KEYS, type Options } from "../agentOptions";
 import {
@@ -22,7 +23,7 @@ import { CatalogUpdatePanel } from "./CatalogUpdatePanel";
 import { DEFAULT_ICON } from "../components/AssistantIcon";
 import { useI18n } from "../i18n";
 
-type Agent = "claude" | "codex" | "agy";
+type Agent = string;
 
 // A table as assistant.toml keeps it: only the keys that are set.
 const table = (o?: Options) => {
@@ -63,6 +64,30 @@ export function AssistantSettings({
   const [agent, setAgent] = useState<Agent>(
     a.agent === "codex" ? "codex" : a.agent === "agy" ? "agy" : "claude",
   );
+  // The tools this assistant can be set to: the ones a conversation can start
+  // with now (the picker's own rule), plus its current choice so the list
+  // always has a matching entry.
+  const [agentChoices, setAgentChoices] = useState<Agent[]>([
+    "claude",
+    "codex",
+    "agy",
+  ]);
+  useEffect(() => {
+    let live = true;
+    void api<AgentsView>("agents/setup")
+      .then((v) => {
+        if (!live) return;
+        const ids = agentIds(v).filter((id) => pickable(v[id]));
+        const cur = a.agent;
+        setAgentChoices(
+          cur && !ids.includes(cur) ? [...ids, cur] : ids.length ? ids : ["claude"],
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [a.agent]);
   const [sessions, setSessions] = useState<Assistant["sessions"]>(
     a.sessions || "per-task",
   );
@@ -233,29 +258,19 @@ export function AssistantSettings({
             <span className="routine-label">
               {tr("assistantSettings.defaultAgent")}
             </span>
-            <div
-              className="agent-switch"
-              role="radiogroup"
-              aria-label={tr("assistantSettings.defaultAgent")}
-            >
-              {(["claude", "codex", "agy"] as Agent[]).map((v) => (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={agent === v}
-                  key={v}
-                  className={agent === v ? "on" : ""}
-                  disabled={installed?.[v] === false && agent !== v}
-                  title={
-                    installed?.[v] === false
-                      ? tr("assistantSettings.notInstalled")
-                      : undefined
-                  }
-                  onClick={() => setAgent(v)}
-                >
-                  {agentName(v)}
-                </button>
-              ))}
+            <div className="agent-switch">
+              <select
+                className="agent-select"
+                aria-label={tr("assistantSettings.defaultAgent")}
+                value={agent}
+                onChange={(e) => setAgent(e.target.value)}
+              >
+                {agentChoices.map((v) => (
+                  <option key={v} value={v}>
+                    {agentName(v)}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
           <div className="assistant-settings-block">

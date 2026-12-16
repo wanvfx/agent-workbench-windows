@@ -448,6 +448,9 @@ internal static class Agents
         var installed = path.Length > 0 && File.Exists(path);
         var hidden = Setting?.Invoke("agents.hidden." + name) == "1";
         var conversation = Protocols.Supports(name);
+        // Archiving is the CLI's own operation, and only Codex has one
+        // (codex archive <id>, or its thread/archive request).
+        var archivable = name == "codex";
         // Ready is "a conversation can start right now": the client has a
         // protocol for it, it is installed, and something configures it — a
         // CC Switch provider carrying a key, or the CLI's own sign-in. A tool
@@ -464,6 +467,12 @@ internal static class Agents
             // Whether a conversation can start now (installed, supported and
             // configured): the picker lists only these.
             ["ready"] = configured,
+            // Whether the CLI can archive its own sessions: the sidebar then
+            // offers Archive beside Hide.
+            ["archivable"] = archivable,
+            // Whether this client can delete the CLI's own record: the sidebar
+            // then offers Delete.
+            ["deletable"] = conversation && installed,
             // Found on this computer (or chosen in Settings): the picker lists
             // only installed tools, and the switch is only available for one.
             ["installed"] = installed,
