@@ -49,7 +49,10 @@ internal sealed partial class Manager
         return s;
     }
 
-    // Find looks a session up by its id, or by the native id it was given.
+    // Find looks a session up by its id, or by the native id it was given. A
+    // session this client has a row for but does not hold in memory (the app
+    // was restarted, or the row came from a native record) is taken back into
+    // memory here, so a send after a restart reaches it.
     private Runtime? Find(string id)
     {
         if (sessions.TryGetValue(id, out var r))
@@ -63,8 +66,44 @@ internal sealed partial class Manager
                 return x;
             }
         }
-        return null;
+        return Reattach(id);
     }
+
+    // Reattach is Find's second half: the saved row (or a native record under
+    // this id) becomes a runtime again, asleep, ready to take a message.
+    private Runtime? Reattach(string id)
+    {
+        Session? s = null;
+        foreach (var row in manager_SavedRows())
+        {
+            if (row.ID == id || (row.NativeID.Length > 0 && row.NativeID == id))
+            {
+                s = row;
+                break;
+            }
+        }
+        if (s == null)
+        {
+            // A native identity the CLIs wrote (a session the page opened
+            // from a record this client never listed): the catalog knows it.
+            s = FindNative?.Invoke(id);
+        }
+        if (s == null)
+        {
+            return null;
+        }
+        // An engine is not running for it: it starts on the next message.
+        s.Status = s.Status is "running" or "waiting" or "starting" ? "idle" : s.Status;
+        var r = new Runtime { Session = s, Options = Options.FromStored(Store.Get("options:" + s.Key)) };
+        sessions[s.ID] = r;
+        if (s.NativeID.Length > 0)
+        {
+            sessions.TryAdd(Session.NativeKey(s.Agent, s.NativeID), r);
+        }
+        return r;
+    }
+
+    private List<Session> manager_SavedRows() => Store.Saved();
 
     public Session? Get(string id)
     {

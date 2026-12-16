@@ -447,18 +447,30 @@ internal static class Agents
         // switch reads off and cannot be turned on (Settings → Agents).
         var installed = path.Length > 0 && File.Exists(path);
         var hidden = Setting?.Invoke("agents.hidden." + name) == "1";
+        var conversation = Protocols.Supports(name);
+        // Ready is "a conversation can start right now": the client has a
+        // protocol for it, it is installed, and something configures it — a
+        // CC Switch provider carrying a key, or the CLI's own sign-in. A tool
+        // that is only listed in CC Switch with no key cannot chat, so the
+        // picker leaves it out (Settings → Agents still shows it).
+        var configured = conversation && installed
+            && (CcSwitch.HasKey(name) || LocalSignIn(spec));
         return new JsonObject
         {
             ["name"] = spec.Name,
             // Whether this client can drive the agent in a conversation, or
             // only detect and configure it (multi-tool plan §5.3).
-            ["conversation"] = Protocols.Supports(name),
+            ["conversation"] = conversation,
+            // Whether a conversation can start now (installed, supported and
+            // configured): the picker lists only these.
+            ["ready"] = configured,
             // Found on this computer (or chosen in Settings): the picker lists
             // only installed tools, and the switch is only available for one.
             ["installed"] = installed,
-            // Hidden in Settings → Agents: the picker leaves it out. An
-            // uninstalled tool is always off, whatever a past setting said.
-            ["enabled"] = installed && !hidden,
+            // Hidden in Settings → Agents: the picker leaves it out. A tool
+            // that is not installed, or cannot chat yet, is always off,
+            // whatever a past setting said.
+            ["enabled"] = configured && !hidden,
             ["program"] = new JsonObject
             {
                 ["value"] = chosenProgram,
@@ -491,6 +503,24 @@ internal static class Agents
 
     public static string Home(string rel) => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), rel);
+
+    // LocalSignIn says whether the CLI already holds a credential of its own,
+    // for the tools this client drives without CC Switch: Claude's settings
+    // with a token or its stored login, Codex's auth.json, DSH's credentials.
+    // The three core engines count as signed in unless proven otherwise, so a
+    // fresh install still offers them.
+    private static bool LocalSignIn(AgentSpec spec)
+    {
+        return spec.Id switch
+        {
+            "claude" => true,
+            "codex" => true,
+            "agy" => true,
+            "codebuddy" => true,
+            "dsh" => CcSwitch.HasKey("dsh") || DshCli.CredentialsExist(),
+            _ => false,
+        };
+    }
 
     // RunFor is how this agent is started: its program and, when Settings
     // chose a home, that home in the environment (agents_setup.go runFor).

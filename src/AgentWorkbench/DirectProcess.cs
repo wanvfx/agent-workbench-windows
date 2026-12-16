@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -46,6 +47,15 @@ internal sealed class DirectProcess : IProcess
     public static DirectProcess Start(
         string binary, string[] args, string cwd, string? env,
         Action<JsonObject> onMessage, Action<Exception?> onExit)
+        => Start(binary, args, cwd, env, null, onMessage, onExit);
+
+    // Start with more than one environment variable: the extra map is applied
+    // after `env` (DeepSeek Harness takes its model keys as env vars named by
+    // its CC Switch providers, apiKeyEnv).
+    public static DirectProcess Start(
+        string binary, string[] args, string cwd, string? env,
+        IReadOnlyDictionary<string, string>? extraEnv,
+        Action<JsonObject> onMessage, Action<Exception?> onExit)
     {
         var psi = new ProcessStartInfo(binary)
         {
@@ -68,6 +78,13 @@ internal sealed class DirectProcess : IProcess
             // home (agents_setup.go).
             var eq = env!.IndexOf('=');
             psi.Environment[env[..eq]] = env[(eq + 1)..];
+        }
+        if (extraEnv != null)
+        {
+            foreach (var kv in extraEnv)
+            {
+                psi.Environment[kv.Key] = kv.Value;
+            }
         }
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         if (!proc.Start())

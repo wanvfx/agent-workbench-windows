@@ -72,8 +72,13 @@ internal sealed partial class Manager
         try
         {
             DirectProcess? started = null;
+            // DSH takes its model keys from environment variables its CC
+            // Switch providers name (apiKeyEnv); the desktop app starts it
+            // with them, and so does this client.
+            var keys = CcSwitch.EnvKeys("dsh");
             started = DirectProcess.Start(
                 run.Binary, DshCli.Args(r.Session, text), r.Session.Cwd, run.Env,
+                keys.Count > 0 ? keys : null,
                 msg => OnMessage(r, msg),
                 err => OnExit(r, err, started));
             r.Proc = started;

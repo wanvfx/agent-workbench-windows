@@ -94,15 +94,122 @@ internal static class DshCli
 
     public static string? Node => Proc.LookPath("node");
 
+    // CredentialsExist says whether DSH holds any stored credential: the
+    // desktop app writes ~/.dsh/.credentials.yaml when a model is signed in.
+    // DSH_HOME moves that folder, as it does for the app.
+    public static bool CredentialsExist()
+        => File.Exists(Path.Combine(Home, ".credentials.yaml"));
+
     public static bool Available => BinJs != null && Node != null;
 
+    // Home is the DSH data folder: DSH_HOME, else ~/.dsh.
+    public static string Home
+    {
+        get
+        {
+            var home = Environment.GetEnvironmentVariable("DSH_HOME");
+            return string.IsNullOrEmpty(home)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh")
+                : home;
+        }
+    }
+
+    // DefaultModel is the model route the desktop app runs, read from its
+    // profile: the headless profile ships the same providers but no default,
+    // so it would fall back to a route with no key. Returns (provider, model).
+    public static (string Provider, string Model) DefaultModel()
+    {
+        var file = Path.Combine(Home, "profiles", "desktop", "cordis.patch.yml");
+        if (!File.Exists(file))
+        {
+            return ("", "");
+        }
+        try
+        {
+            using var r = File.OpenText(file);
+            var inDefault = false;
+            var provider = "";
+            var model = "";
+            for (var line = r.ReadLine(); line != null; line = r.ReadLine())
+            {
+                if (line.StartsWith("- id:", StringComparison.Ordinal))
+                {
+                    inDefault = line.Contains("agent-default-model", StringComparison.Ordinal);
+                    continue;
+                }
+                if (!inDefault)
+                {
+                    continue;
+                }
+                var t = line.Trim();
+                if (t.StartsWith("provider:", StringComparison.Ordinal))
+                {
+                    provider = t["provider:".Length..].Trim().Trim('"', '\'');
+                }
+                else if (t.StartsWith("model:", StringComparison.Ordinal))
+                {
+                    model = t["model:".Length..].Trim().Trim('"', '\'');
+                    break;
+                }
+            }
+            return (provider, model);
+        }
+        catch (Exception)
+        {
+            return ("", "");
+        }
+    }
+
+    // HeadlessOverlay is a patch that gives the headless profile the desktop
+    // app's default model, so `dsh headless` answers with the route that
+    // already carries a key (the app's own). Written to a temp file, applied
+    // with --patch, and left alone when the desktop app names no model.
+    public static string? HeadlessOverlay()
+    {
+        var (provider, model) = DefaultModel();
+        if (provider.Length == 0 || model.Length == 0)
+        {
+            return null;
+        }
+        var dir = Path.Combine(Path.GetTempPath(), "agent-workbench");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "dsh-headless-model.yml");
+        var text =
+            "# Written by Agent Workbench for one dsh headless run: the desktop app's\n" +
+            "# default model, so headless uses the same keyed route it does.\n" +
+            "- id: agent-default-model\n" +
+            "  name: \"@deepseek-ai/dsh-agent-default-model\"\n" +
+            "  config:\n" +
+            $"    provider: {provider}\n" +
+            $"    model: {model}\n";
+        try
+        {
+            if (!File.Exists(file) || File.ReadAllText(file) != text)
+            {
+                File.WriteAllText(file, text);
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        return file;
+    }
+
     // Args is the one-shot headless command for one user message:
-    //   node bin.js headless --json [--session-id <native>] <text>
-    // --json writes newline-delimited run events (session, status, thinking,
-    // text, tool_call, tool_result, final).
+    //   node bin.js --profile headless [--patch <model>] --json [--session-id <native>] <text>
+    // The profile form is used (not `headless`) because only the launcher
+    // takes --patch. --json writes newline-delimited run events (session,
+    // status, thinking, text, tool_call, tool_result, final).
     public static string[] Args(Session s, string text)
     {
-        var args = new List<string> { BinJs ?? "", "headless", "--json" };
+        var args = new List<string> { BinJs ?? "", "--profile", "headless" };
+        if (HeadlessOverlay() is { } overlay)
+        {
+            args.Add("--patch");
+            args.Add(overlay);
+        }
+        args.Add("--json");
         if (!string.IsNullOrEmpty(s.NativeID))
         {
             args.Add("--session-id");

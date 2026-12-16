@@ -59,6 +59,10 @@ internal sealed class Server : IDisposable
         stopToken = Id.Next();
         KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
         Agents.Setting = manager.Store.Get;
+        // A session the page opens from history (after a restart, or a native
+        // record this client has no row for) is looked up among the CLIs' own
+        // records, so sending to it reaches an engine again.
+        manager.FindNative = id => catalog.Find(id);
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
