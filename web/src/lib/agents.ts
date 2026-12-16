@@ -41,6 +41,9 @@ export type AgentView = {
   // Whether this client can drive the agent in a conversation; false means
   // detected and configurable only (multi-tool plan §5.3).
   conversation?: boolean;
+  // Found on this computer (or chosen in Settings): only an installed tool
+  // can be shown in the picker; its switch is off and fixed otherwise.
+  installed?: boolean;
   // Settings → Agents: hidden tools are left out of the picker.
   enabled?: boolean;
   program: {

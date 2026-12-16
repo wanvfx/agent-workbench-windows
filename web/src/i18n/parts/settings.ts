@@ -102,6 +102,9 @@ export const settingsPart = {
     "agentsTab.loading": "Loading…",
     "agentsTab.showInPicker": "Show {name} in the picker",
     "agentsTab.showInPickerShort": "Show in picker",
+    "agentsTab.notInstalled": "Not installed",
+    "agentsTab.switchNeedsInstall":
+      "{name} is not installed on this computer, so it cannot be shown in the picker",
     "agentsTab.intro":
       "Which program runs each agent, and the folder it keeps its settings, login and conversations in. Automatic uses this computer's PATH and the CLI's own default. Changes apply to sessions as they start.",
     "agentsTab.saving": "Saving…",
@@ -383,6 +386,9 @@ export const settingsPart = {
     "agentsTab.loading": "正在加载…",
     "agentsTab.showInPicker": "在代理选择中显示 {name}",
     "agentsTab.showInPickerShort": "在选择器中显示",
+    "agentsTab.notInstalled": "未安装",
+    "agentsTab.switchNeedsInstall":
+      "本机未安装 {name}，无法在代理选择中显示",
     "agentsTab.intro":
       "选择运行每个代理的程序，以及它保存设置、登录信息和对话的文件夹。自动使用此电脑的 PATH 和 CLI 自身的默认设置。更改会在会话启动时生效。",
     "agentsTab.saving": "正在保存…",

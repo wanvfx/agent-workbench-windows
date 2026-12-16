@@ -4621,6 +4621,20 @@ textarea {
 .agent-visible-toggle.on .agent-visible-thumb {
   transform: translateX(12px);
 }
+.agent-visible-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.agent-missing {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 500;
+  vertical-align: middle;
+}
 .new-meta {
   display: flex;
   align-items: center;

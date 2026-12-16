@@ -242,19 +242,39 @@ function AgentBlock({
   // What is shown is the draft's check while editing, else the saved view.
   const shown = check ?? view;
   const auto = view.program.source === "path" ? view : undefined;
-  const visible = view.enabled !== false;
+  // Not found on this computer and nothing chosen in Settings: the tool
+  // cannot be shown in the picker, and its switch stays off.
+  const installed = view.installed !== false;
+  const visible = installed && view.enabled !== false;
   return (
     <section className="settings-section agent-setup" aria-label={name}>
       <div className="agent-setup-head">
-        <h3>{name}</h3>
+        <h3>
+          {name}
+          {!installed && (
+            <span className="agent-missing">{tr("agentsTab.notInstalled")}</span>
+          )}
+        </h3>
         <button
           type="button"
           role="switch"
           aria-checked={visible}
-          aria-label={tr("agentsTab.showInPicker", { name })}
-          title={tr("agentsTab.showInPicker", { name })}
+          aria-label={
+            installed
+              ? tr("agentsTab.showInPicker", { name })
+              : tr("agentsTab.switchNeedsInstall", { name })
+          }
+          title={
+            installed
+              ? tr("agentsTab.showInPicker", { name })
+              : tr("agentsTab.switchNeedsInstall", { name })
+          }
           className={"agent-visible-toggle" + (visible ? " on" : "")}
-          onClick={() => onVisible(!visible)}
+          disabled={!installed}
+          onClick={() => {
+            if (!installed) return;
+            onVisible(!visible);
+          }}
         >
           <span className="agent-visible-label">
             {tr("agentsTab.showInPickerShort")}

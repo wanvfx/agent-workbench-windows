@@ -186,26 +186,78 @@ internal static class Proc
 {
     private static readonly string[] Exts = [".exe", ".cmd", ".bat", ".ps1"];
 
+    // LookPath finds a CLI by name: on PATH, then in the folders a tool
+    // installs into without adding itself there (npm's global bin, the
+    // per-user Programs folder, the user profile's own bin folders). A tool
+    // found this way still counts as installed.
     public static string? LookPath(string name)
     {
         if (Path.IsPathRooted(name) && File.Exists(name))
         {
             return name;
         }
+        var dirs = new List<string>();
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        var dirs = path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        dirs.AddRange(path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+        dirs.AddRange(KnownBinDirs());
         foreach (var ext in Exts)
         {
             foreach (var d in dirs)
             {
                 var full = Path.Combine(d.Trim('"'), name + ext);
-                if (File.Exists(full))
+                try
                 {
-                    return full;
+                    if (File.Exists(full))
+                    {
+                        return full;
+                    }
+                }
+                catch (Exception)
+                {
+                    // A malformed entry on PATH is skipped.
                 }
             }
         }
         return null;
+    }
+
+    // KnownBinDirs are the places CLIs land without setting PATH: npm's
+    // global prefix, LocalAppData\Programs (Electron apps), and the user
+    // profile's own .local/bin and bin.
+    private static List<string> KnownBinDirs()
+    {
+        var appData = Environment.GetEnvironmentVariable("APPDATA");
+        var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var list = new List<string>();
+        void Add(string? dir)
+        {
+            if (!string.IsNullOrEmpty(dir))
+            {
+                list.Add(dir);
+            }
+        }
+        Add(appData == null ? null : Path.Combine(appData, "npm"));
+        Add(localAppData == null ? null : Path.Combine(localAppData, "Programs"));
+        Add(localAppData == null ? null : Path.Combine(localAppData, "pnpm"));
+        Add(Path.Combine(profile, ".local", "bin"));
+        Add(Path.Combine(profile, "bin"));
+        Add(Path.Combine(profile, ".bun", "bin"));
+        var profileDirs = new List<string>();
+        try
+        {
+            profileDirs.AddRange(Directory.EnumerateDirectories(profile));
+        }
+        catch (Exception)
+        {
+            // A profile that cannot be listed contributes nothing.
+        }
+        // ~/.<tool>/bin and ~/<tool>/bin, which self-updating CLIs use.
+        foreach (var d in profileDirs)
+        {
+            Add(Path.Combine(d, "bin"));
+        }
+        return list;
     }
 
     // Version asks the CLI its version, once per binary until it changes
@@ -390,14 +442,23 @@ internal static class Agents
         }
         var defaultHome = Home(spec.DefaultHome);
         var homePath = string.IsNullOrEmpty(chosenHome) ? defaultHome : chosenHome;
+        // Installed means a program found on PATH or chosen in Settings. A
+        // tool that is not installed can never be shown in the picker: its
+        // switch reads off and cannot be turned on (Settings → Agents).
+        var installed = path.Length > 0 && File.Exists(path);
+        var hidden = Setting?.Invoke("agents.hidden." + name) == "1";
         return new JsonObject
         {
             ["name"] = spec.Name,
             // Whether this client can drive the agent in a conversation, or
             // only detect and configure it (multi-tool plan §5.3).
             ["conversation"] = Protocols.Supports(name),
-            // Hidden in Settings → Agents: the picker leaves it out.
-            ["enabled"] = Setting?.Invoke("agents.hidden." + name) != "1",
+            // Found on this computer (or chosen in Settings): the picker lists
+            // only installed tools, and the switch is only available for one.
+            ["installed"] = installed,
+            // Hidden in Settings → Agents: the picker leaves it out. An
+            // uninstalled tool is always off, whatever a past setting said.
+            ["enabled"] = installed && !hidden,
             ["program"] = new JsonObject
             {
                 ["value"] = chosenProgram,

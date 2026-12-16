@@ -146,7 +146,10 @@ export function NewSession({
   const installedAgents = useMemo<Agent[]>(() => {
     if (!agents) return ["claude", "codex", "agy"];
     const ids = agentIds(agents).filter(
-      (id) => agents[id].program.path && agents[id].enabled !== false,
+      (id) =>
+        agents[id].installed !== false &&
+        agents[id].program.path &&
+        agents[id].enabled !== false,
     );
     return ids.includes(agent) ? ids : [...ids, agent];
   }, [agents, agent]);
@@ -157,12 +160,14 @@ export function NewSession({
     if (!agents) return;
     const cur = agents[agent];
     const bad =
+      cur?.installed === false ||
       cur?.conversation === false ||
       cur?.enabled === false ||
       (cur && !cur.program.path);
     if (!bad) return;
     const first = agentIds(agents).find(
       (id) =>
+        agents[id].installed !== false &&
         agents[id].program.path &&
         agents[id].conversation !== false &&
         agents[id].enabled !== false,
