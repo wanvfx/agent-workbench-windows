@@ -404,6 +404,7 @@ internal sealed class NativeCatalog
             new ClaudeNative(Home("CLAUDE_CONFIG_DIR", ".claude")),
             new CodexNative(Home("CODEX_HOME", ".codex")),
             new AgyNative(Home("AGY_HOME", Path.Combine(".gemini", "antigravity-cli"))),
+            new DshNative(Home("DSH_HOME", ".dsh")),
         ];
     }
 
@@ -442,6 +443,7 @@ internal sealed class NativeCatalog
         {
             "codex" => readers.OfType<CodexNative>().First(),
             "agy" => (INativeReader)readers.OfType<AgyNative>().First(),
+            "dsh" => (INativeReader)readers.OfType<DshNative>().First(),
             _ => readers.OfType<ClaudeNative>().First(),
         };
         return reader.History(native, agent, limit, before);

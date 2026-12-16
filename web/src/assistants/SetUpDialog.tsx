@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { api } from "../lib/api";
+import { agentName } from "../lib/about";
 import {
   assistantsChanged,
   LANGUAGES,
@@ -118,11 +119,7 @@ export function SetUpDialog({
                   className={agent === a ? "on" : ""}
                   onClick={() => setAgent(a)}
                 >
-                  {a === "claude"
-                    ? "Claude"
-                    : a === "codex"
-                      ? "Codex"
-                      : "Antigravity"}
+                  {agentName(a)}
                 </button>
               ))}
             </div>

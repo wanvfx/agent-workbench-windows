@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { agentName } from "../lib/about";
 import {
   browseCatalog,
   openAssistantSettings,
@@ -159,12 +160,7 @@ export function AssistantHome({
     reports.length +
     waiting.reduce((n, r) => n + (r.waiting?.length ?? 0), 0);
   const now = useNow(!!routines?.some(underWay));
-  const agent =
-    a.agent === "codex"
-      ? "Codex"
-      : a.agent === "agy"
-        ? "Antigravity"
-        : "Claude";
+  const agent = agentName(a.agent);
   return (
     <section
       className="assistant-home"

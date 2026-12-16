@@ -62,5 +62,6 @@
          published advisory (GHSA-2m69-gcr7-jv3q); the newer provider is
          pinned here, as MSBuild takes the highest version named. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 </Project>

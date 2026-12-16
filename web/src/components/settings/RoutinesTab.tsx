@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
+import { agentName } from "../../lib/about";
 import {
   draftOf,
   heartbeatSummary,
@@ -92,12 +93,7 @@ export function RoutinesTab({
         ? tr("routinesTab.inBackgroundAs", { assistant: t.assistant })
         : tr("routinesTab.toAssistant", { assistant: t.assistant });
     return tr("routinesTab.newSessionIn", {
-      agent:
-        t.agent === "claude"
-          ? "Claude"
-          : t.agent === "codex"
-            ? "Codex"
-            : "Antigravity",
+      agent: agentName(t.agent),
       cwd: t.cwd,
     });
   };

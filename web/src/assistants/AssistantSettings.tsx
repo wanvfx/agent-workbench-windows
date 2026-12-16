@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
+import { agentName } from "../lib/about";
 import { api } from "../lib/api";
 import { NewSessionOptions } from "../AgentControls";
 import { OPTION_KEYS, type Options } from "../agentOptions";
@@ -252,11 +253,7 @@ export function AssistantSettings({
                   }
                   onClick={() => setAgent(v)}
                 >
-                  {v === "claude"
-                    ? "Claude"
-                    : v === "codex"
-                      ? "Codex"
-                      : "Antigravity"}
+                  {agentName(v)}
                 </button>
               ))}
             </div>
@@ -264,12 +261,7 @@ export function AssistantSettings({
           <div className="assistant-settings-block">
             <span className="routine-label">
               {tr("assistantSettings.sessionsStartWith", {
-                agent:
-                  agent === "claude"
-                    ? "Claude"
-                    : agent === "codex"
-                      ? "Codex"
-                      : "Antigravity",
+                agent: agentName(agent),
               })}
             </span>
             <NewSessionOptions

@@ -61,11 +61,16 @@ export function namesUnknownSession(
 // sight.
 export function withStatus(
   list: Session[],
-  s: Session,
+  s: Session & { previousId?: string },
   now = new Date().toISOString(),
 ): Session[] {
   if (!s.nativeId || s.id !== `${s.agent}:${s.nativeId}`) return list;
   const had = list.find((x) => x.id === s.id)?.updated ?? "";
   const updated = [s.updated, had].filter(Boolean).sort().at(-1) || now;
-  return [{ ...s, updated }, ...list.filter((x) => x.id !== s.id)];
+  // The token row the CLI has just named is gone: one row per session.
+  const previous = s.previousId;
+  return [
+    { ...s, updated },
+    ...list.filter((x) => x.id !== s.id && x.id !== previous),
+  ];
 }
