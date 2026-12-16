@@ -59,6 +59,9 @@ internal sealed class Server : IDisposable
         stopToken = Id.Next();
         KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
         Agents.Setting = manager.Store.Get;
+        // Probe the installed CLIs' versions in the background so the first
+        // agents/setup answer already has them cached.
+        _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
     }
 
     private bool Flag(string key, bool fallback = false)
@@ -435,6 +438,15 @@ internal sealed class Server : IDisposable
                     var mbody = await Read(req).ConfigureAwait(false);
                     var (ok, err, backup) = AgentConfig.SetModel(modelAgent, Json.Str(mbody["model"]));
                     await SendJson(res, ok ? 200 : 400, new JsonObject { ["ok"] = ok, ["error"] = err, ["backup"] = backup }).ConfigureAwait(false);
+                    return;
+                }
+            case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/visible", StringComparison.Ordinal) && m == "POST":
+                {
+                    // Settings → Agents: show or hide the tool in the picker.
+                    var visAgent = p["agents/".Length..^"/visible".Length];
+                    var vbody = await Read(req).ConfigureAwait(false);
+                    manager.Store.Set("agents.hidden." + visAgent, Json.Bool(vbody["visible"]) ? "0" : "1");
+                    await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
                     return;
                 }
             case "events":

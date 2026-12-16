@@ -79,6 +79,302 @@ const AGENT_COLORS = {
   A: "var(--agent-agy)",
 };
 
+// One mark per tool, in the same 16×16 pixel style as Claude, Codex and
+// Antigravity: a single ink character on a transparent grid, coloured by the
+// tool's own CSS variable (style.css). New tools are one grid + one colour.
+const GEMINI_ICON = [
+  "................",
+  ".......GG.......",
+  "......GGGG......",
+  ".....GGGGGG.....",
+  "....GGGGGGGG....",
+  "...GGGGGGGGGG...",
+  "..GGGGGGGGGGGG..",
+  ".GGGGGGGGGGGGGG.",
+  ".GGGGGGGGGGGGGG.",
+  "..GGGGGGGGGGGG..",
+  "...GGGGGGGGGG...",
+  "....GGGGGGGG....",
+  ".....GGGGGG.....",
+  "......GGGG......",
+  ".......GG.......",
+  "................",
+];
+const OPENCODE_ICON = [
+  "................",
+  "................",
+  "...OO......OO...",
+  "..OO........OO..",
+  ".OO..........OO.",
+  "OO............OO",
+  "OO............OO",
+  "OO............OO",
+  "OO............OO",
+  "OO............OO",
+  "OO............OO",
+  ".OO..........OO.",
+  "..OO........OO..",
+  "...OO......OO...",
+  "................",
+  "................",
+];
+const KIMI_ICON = [
+  "................",
+  "..KK......KK....",
+  "..KK.....KK.....",
+  "..KK....KK......",
+  "..KK...KK.......",
+  "..KK..KK........",
+  "..KK.KK.........",
+  "..KKKK..........",
+  "..KKKK..........",
+  "..KK.KK.........",
+  "..KK..KK........",
+  "..KK...KK.......",
+  "..KK....KK......",
+  "..KK.....KK.....",
+  "..KK......KK....",
+  "................",
+];
+const GROK_ICON = [
+  "................",
+  ".XX..........XX.",
+  "..XX........XX..",
+  "...XX......XX...",
+  "....XX....XX....",
+  ".....XX..XX.....",
+  "......XXXX......",
+  ".......XX.......",
+  ".......XX.......",
+  "......XXXX......",
+  ".....XX..XX.....",
+  "....XX....XX....",
+  "...XX......XX...",
+  "..XX........XX..",
+  ".XX..........XX.",
+  "................",
+];
+const CODEBUDDY_ICON = [
+  "................",
+  "..BBBBBBBBBBBB..",
+  ".BBBBBBBBBBBBBB.",
+  ".BBBBBBBBBBBBBB.",
+  ".BB..BBBB..BBBB.",
+  ".BB..BBBB..BBBB.",
+  ".BBBBBBBBBBBBBB.",
+  ".BBBBBBBBBBBBBB.",
+  "..BBBBBBBBBBBB..",
+  "...BBBBBBBBBB...",
+  "....BBB..BBB....",
+  "....BB....BB....",
+  "...BB......BB...",
+  "..BB........BB..",
+  "................",
+  "................",
+];
+const COPILOT_ICON = [
+  "................",
+  "................",
+  "...CCCC..CCCC...",
+  "..CCCCCCCCCCCC..",
+  ".CCCCCCCCCCCCCC.",
+  ".CCCC..CC..CCCC.",
+  ".CCC....C...CCC.",
+  ".CCC....C...CCC.",
+  ".CCCC..CC..CCCC.",
+  ".CCCCCCCCCCCCCC.",
+  "..CCCCCCCCCCCC..",
+  "...CCCC..CCCC...",
+  "................",
+  "................",
+  "................",
+  "................",
+];
+const MCODE_ICON = [
+  "................",
+  "..MM......MM....",
+  "..MMM....MMM....",
+  "..MMMM..MMMM....",
+  "..MM.MMMM.MM....",
+  "..MM..MM..MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "..MM......MM....",
+  "................",
+  "................",
+];
+const OMP_ICON = [
+  "................",
+  "....OOOOOOOO....",
+  "...OOOOOOOOOO...",
+  "..OOOO....OOOO..",
+  "..OOO......OOO..",
+  "..OO........OO..",
+  "..OO........OO..",
+  "..OO........OO..",
+  "..OO........OO..",
+  "..OO........OO..",
+  "..OOO......OOO..",
+  "..OOOO....OOOO..",
+  "...OOOOOOOOOO...",
+  "....OOOOOOOO....",
+  "................",
+  "................",
+];
+const PI_ICON = [
+  "................",
+  "................",
+  ".PPPPPPPPPPPPPP.",
+  ".PPPPPPPPPPPPPP.",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "....PP....PP....",
+  "................",
+  "................",
+];
+const HERMES_ICON = [
+  "................",
+  "........HHHH....",
+  ".......HHHH.....",
+  "......HHHH......",
+  ".....HHHH.......",
+  "....HHHHHHHH....",
+  "...HHHHHHHH.....",
+  "......HHHH......",
+  ".....HHHH.......",
+  "....HHHH........",
+  "...HHHH.........",
+  "..HHHH..........",
+  "..HHH...........",
+  "................",
+  "................",
+  "................",
+];
+const DSH_ICON = [
+  "................",
+  "..DDDDDDDDDD....",
+  "..DDDDDDDDDDD...",
+  "..DD......DDDD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD......DDDD..",
+  "..DDDDDDDDDDD...",
+  "..DDDDDDDDDD....",
+  "................",
+  "................",
+];
+const OPENCLAW_ICON = [
+  "................",
+  "..CC..CCCC..CC..",
+  "..CC..CCCC..CC..",
+  "..CC..CCCC..CC..",
+  "..CC..CCCC..CC..",
+  "..CC..CCCC..CC..",
+  "..CCCCCCCCCCCC..",
+  "..CCCCCCCCCCCC..",
+  "...CCCCCCCCCC...",
+  "....CCCCCCCC....",
+  ".....CCCCCC.....",
+  "......CCCC......",
+  ".......CC.......",
+  "................",
+  "................",
+  "................",
+];
+const QODER_ICON = [
+  "................",
+  "...QQQQQQQQQQ...",
+  "..QQQQQQQQQQQQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQ........QQ..",
+  "..QQQQQQQQQQQQ..",
+  "...QQQQQQQQQQ...",
+  "..........QQ....",
+  "...........QQQ..",
+];
+const ZCODE_ICON = [
+  "................",
+  "..ZZZZZZZZZZZZ..",
+  "..ZZZZZZZZZZZZ..",
+  "..........ZZZZ..",
+  ".........ZZZZ...",
+  "........ZZZZ....",
+  ".......ZZZZ.....",
+  "......ZZZZ......",
+  ".....ZZZZ.......",
+  "....ZZZZ........",
+  "...ZZZZ.........",
+  "..ZZZZ..........",
+  "..ZZZZZZZZZZZZ..",
+  "..ZZZZZZZZZZZZ..",
+  "................",
+  "................",
+];
+const WORKBUDDY_ICON = [
+  "................",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW..........WW.",
+  ".WW....WW....WW.",
+  ".WW....WW....WW.",
+  ".WW....WW....WW.",
+  ".WW....WW....WW.",
+  "..WW..WWWW..WW..",
+  "..WW..WWWW..WW..",
+  "...WWWW..WWWW...",
+  "................",
+];
+
+type IconSpec = { grid: string[]; color: string; name: string };
+const ICONS: Record<string, IconSpec> = {
+  claude: { grid: CLAUDE_ICON, color: "var(--agent-claude)", name: "Claude" },
+  codex: { grid: CODEX_ICON, color: "var(--agent-codex)", name: "Codex" },
+  agy: { grid: AGY_ICON, color: "var(--agent-agy)", name: "Antigravity" },
+  gemini: { grid: GEMINI_ICON, color: "var(--agent-gemini)", name: "Gemini CLI" },
+  opencode: { grid: OPENCODE_ICON, color: "var(--agent-opencode)", name: "OpenCode" },
+  kimi: { grid: KIMI_ICON, color: "var(--agent-kimi)", name: "Kimi Code" },
+  grok: { grid: GROK_ICON, color: "var(--agent-grok)", name: "Grok Build" },
+  codebuddy: { grid: CODEBUDDY_ICON, color: "var(--agent-codebuddy)", name: "CodeBuddy CLI" },
+  copilot: { grid: COPILOT_ICON, color: "var(--agent-copilot)", name: "GitHub Copilot CLI" },
+  mcode: { grid: MCODE_ICON, color: "var(--agent-mcode)", name: "MiniMax Code" },
+  omp: { grid: OMP_ICON, color: "var(--agent-omp)", name: "Oh My Pi" },
+  pi: { grid: PI_ICON, color: "var(--agent-pi)", name: "Pi" },
+  hermes: { grid: HERMES_ICON, color: "var(--agent-hermes)", name: "Hermes Agent" },
+  dsh: { grid: DSH_ICON, color: "var(--agent-dsh)", name: "DeepSeek" },
+  openclaw: { grid: OPENCLAW_ICON, color: "var(--agent-openclaw)", name: "OpenClaw" },
+  qoder: { grid: QODER_ICON, color: "var(--agent-qoder)", name: "Qoder CLI" },
+  zcode: { grid: ZCODE_ICON, color: "var(--agent-zcode)", name: "ZCode" },
+  workbuddy: { grid: WORKBUDDY_ICON, color: "var(--agent-workbuddy)", name: "WorkBuddy" },
+};
+
 export function AgentIcon({
   agent,
   size = 16,
@@ -92,20 +388,19 @@ export function AgentIcon({
   // Next to a visible agent name the icon adds nothing for screen readers.
   decorative?: boolean;
 }) {
-  const kind = agent === "codex" ? "codex" : agent === "agy" ? "agy" : "claude";
-  const name =
-    kind === "codex" ? "Codex" : kind === "agy" ? "Antigravity" : "Claude";
-  const grid =
-    kind === "codex" ? CODEX_ICON : kind === "agy" ? AGY_ICON : CLAUDE_ICON;
+  const spec = ICONS[agent] ?? ICONS.claude;
+  // The first ink character of the grid is its colour key.
+  const ink = spec.grid.find((r) => /[^. ]/.test(r))?.match(/[^. ]/)![0] ?? "C";
+  const palette = { [ink]: spec.color };
   return (
     <PixelSvg
       w={16}
       h={16}
       scale={size / 16}
-      label={decorative ? undefined : (title ?? name)}
-      className={"agent-icon " + kind}
+      label={decorative ? undefined : (title ?? spec.name)}
+      className={"agent-icon " + (ICONS[agent] ? agent : "claude")}
     >
-      <Pixels grid={grid} palette={AGENT_COLORS} />
+      <Pixels grid={spec.grid} palette={palette} />
     </PixelSvg>
   );
 }

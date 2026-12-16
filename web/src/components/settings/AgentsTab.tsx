@@ -3,6 +3,9 @@ import { ArrowUpRight, Check, Copy, FolderOpen } from "lucide-react";
 import { api } from "../../lib/api";
 import {
   AGENT_IDS,
+  agentIds,
+  agentsChanged,
+  keepAgentsView,
   LOGIN_METHODS,
   automaticHome,
   loginActive,
@@ -30,13 +33,13 @@ type Custom = Record<AgentId, { path: boolean; home: boolean }>;
 
 const customOf = (s: AgentsSetup): Custom =>
   Object.fromEntries(
-    AGENT_IDS.map((id) => [id, { path: !!s[id]?.path, home: !!s[id]?.home }]),
+    Object.keys(s).map((id) => [id, { path: !!s[id]?.path, home: !!s[id]?.home }]),
   ) as Custom;
 
 // What a draft saves: a field left on Automatic saves nothing.
 function effective(draft: AgentsSetup, custom: Custom): AgentsSetup {
   return Object.fromEntries(
-    AGENT_IDS.map((id) => [
+    Object.keys(draft).map((id) => [
       id,
       {
         path: custom[id].path ? (draft[id]?.path ?? "").trim() : "",
@@ -68,6 +71,7 @@ export function AgentsTab({
 
   const load = async () => {
     const v = await api<AgentsView>("agents/setup");
+    keepAgentsView(v);
     setView(v);
     const s = setupOf(v);
     setDraft(s);
@@ -92,7 +96,7 @@ export function AgentsTab({
   const nextKey = next ? JSON.stringify(next) : "";
   useEffect(() => {
     if (!next || !view) return;
-    const timers = AGENT_IDS.map((id) => {
+    const timers = agentIds(view).map((id) => {
       const saved = setupOf(view)[id];
       if (
         (next[id].path ?? "") === (saved.path ?? "") &&
@@ -117,6 +121,8 @@ export function AgentsTab({
     setStatus("");
     try {
       const v = await api<AgentsView>("agents/setup", "PUT", next);
+      keepAgentsView(v);
+      agentsChanged();
       setView(v);
       const s = setupOf(v);
       setDraft(s);
@@ -127,6 +133,22 @@ export function AgentsTab({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Show or hide a tool in the picker: saved at once, independent of the
+  // path/home form (which keeps its own Save button).
+  const setVisible = async (id: AgentId, visible: boolean) => {
+    setError("");
+    try {
+      const v = await api<AgentsView>(`agents/${id}/visible`, "POST", {
+        visible,
+      });
+      keepAgentsView(v);
+      agentsChanged();
+      setView(v);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -149,7 +171,7 @@ export function AgentsTab({
         }}
       >
         <p className="subtle agents-intro">{tr("agentsTab.intro")}</p>
-        {AGENT_IDS.map((id) => (
+        {agentIds(view).map((id) => (
           <AgentBlock
             key={id}
             id={id}
@@ -168,6 +190,7 @@ export function AgentsTab({
               setCustom({ ...custom, [id]: { ...custom[id], ...c } })
             }
             onSignedIn={() => void load()}
+            onVisible={(visible) => void setVisible(id, visible)}
           />
         ))}
         {error && (
@@ -199,6 +222,7 @@ function AgentBlock({
   onDraft,
   onCustom,
   onSignedIn,
+  onVisible,
 }: {
   id: AgentId;
   view: AgentView;
@@ -210,16 +234,36 @@ function AgentBlock({
   onDraft: (d: AgentSetup) => void;
   onCustom: (c: Partial<{ path: boolean; home: boolean }>) => void;
   onSignedIn: () => void;
+  onVisible: (visible: boolean) => void;
 }) {
   const { t: tr } = useI18n();
-  const name = AGENT_NAMES[id];
+  const name = view.name || AGENT_NAMES[id] || id;
   const [browsing, setBrowsing] = useState(false);
   // What is shown is the draft's check while editing, else the saved view.
   const shown = check ?? view;
   const auto = view.program.source === "path" ? view : undefined;
+  const visible = view.enabled !== false;
   return (
     <section className="settings-section agent-setup" aria-label={name}>
-      <h3>{name}</h3>
+      <div className="agent-setup-head">
+        <h3>{name}</h3>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={visible}
+          aria-label={tr("agentsTab.showInPicker", { name })}
+          title={tr("agentsTab.showInPicker", { name })}
+          className={"agent-visible-toggle" + (visible ? " on" : "")}
+          onClick={() => onVisible(!visible)}
+        >
+          <span className="agent-visible-label">
+            {tr("agentsTab.showInPickerShort")}
+          </span>
+          <span className="agent-visible-track">
+            <span className="agent-visible-thumb" />
+          </span>
+        </button>
+      </div>
       <fieldset className="access-setting" disabled={disabled}>
         <legend>{tr("agentsTab.program")}</legend>
         <label className="access-option">

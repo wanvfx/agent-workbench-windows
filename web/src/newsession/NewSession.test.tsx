@@ -29,14 +29,16 @@ const render = (
 
 const option = (html: string, value: string) =>
   html.match(
-    new RegExp(`<option[^>]*value="${value}"[^>]*>[^<]*</option>`),
+    new RegExp(
+      `<button[^>]*role="option"[^>]*data-agent="${value}"[^>]*>[\\s\\S]*?</button>`,
+    ),
   )?.[0] ?? "";
 
 describe("a request to an assistant (docs/usage.md#assistants)", () => {
   it("starts on its default agent and offers the others", () => {
     const html = render({ agent: "codex" });
-    expect(option(html, "codex")).toContain("selected");
-    expect(option(html, "claude")).not.toContain("selected");
+    expect(option(html, "codex")).toContain('aria-selected="true"');
+    expect(option(html, "claude")).toContain('aria-selected="false"');
     expect(option(html, "claude")).not.toContain("disabled");
   });
 
