@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
 
@@ -14,7 +14,9 @@ internal interface IAgentClient
 {
     // Message is the record that sends text as this session's next input: a
     // user record for Claude, turn/start for Codex, session/prompt for agy.
-    JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images);
+    // The session's options come along, as a tool takes some of them with the
+    // message (Codex's sandbox policy).
+    JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options);
 
     // Answer replies to a waiting request in the agent's own words.
     // decision is allow, allowAlways, deny or cancel; mode is the permission
@@ -47,7 +49,7 @@ internal static class Protocols
     };
 
     // Supports says whether this client can drive the agent in a conversation
-    // (multi-tool plan §5.3). The other installed tools are configuration-only
+    // (multi-tool plan 搂5.3). The other installed tools are configuration-only
     // until a protocol adapter for them lands.
     public static bool Supports(string agent) => agent is "claude" or "codex" or "agy" or "codebuddy" or "dsh";
 
@@ -68,7 +70,7 @@ internal static class Protocols
 // Claude branch, and replyLocked's).
 internal sealed class ClaudeProtocol : IAgentClient
 {
-    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images)
+    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options)
     {
         // claudeContent: text alone is a string; with images it is a list of
         // blocks, image first, then the text (manager.go's claudeContent).
@@ -168,7 +170,7 @@ internal sealed class ClaudeProtocol : IAgentClient
 // (manager.go's Codex branch).
 internal sealed class CodexProtocol : IAgentClient
 {
-    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images)
+    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options)
     {
         var input = new JsonArray();
         foreach (var img in images)
@@ -176,12 +178,39 @@ internal sealed class CodexProtocol : IAgentClient
             input.Add(img.DeepClone());
         }
         input.Add(Protocols.Text(text));
+        var param = new JsonObject { ["threadId"] = s.NativeID, ["input"] = input };
+        // The permission choice is Codex's sandbox policy (read-only,
+        // workspace-write, danger-full-access): sent with the turn so it
+        // takes effect, as the CLI's own --sandbox does.
+        var permissions = options.Permissions;
+        if (permissions.Length > 0)
+        {
+            param["sandboxPolicy"] = CodexSandbox(permissions);
+        }
         return new JsonObject
         {
             ["id"] = "turn:" + Id.Next(),
             ["method"] = "turn/start",
-            ["params"] = new JsonObject { ["threadId"] = s.NativeID, ["input"] = input },
+            ["params"] = param,
         };
+    }
+
+    // CodexSandbox is a sandbox policy in app-server's shape: a mode, with
+    // workspace-write allowing writes under the working directory.
+    public static JsonObject CodexSandbox(string permissions)
+    {
+        var mode = permissions switch
+        {
+            "read-only" => "read-only",
+            "danger-full-access" => "danger-full-access",
+            _ => "workspace-write",
+        };
+        var policy = new JsonObject { ["mode"] = mode };
+        if (mode == "workspace-write")
+        {
+            policy["writableRoots"] = new JsonArray();
+        }
+        return policy;
     }
 
     public JsonNode Answer(Session s, string requestId, JsonNode request, string decision, string message, JsonNode? answers, string mode)
@@ -222,7 +251,7 @@ internal sealed class CodexProtocol : IAgentClient
 // steer.go's prompt ordering).
 internal sealed class AgyProtocol : IAgentClient
 {
-    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images)
+    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options)
     {
         var prompt = new JsonArray();
         foreach (var img in images)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Nodes;
@@ -225,7 +225,7 @@ internal static class DshCli
 // drives it directly and these records are never sent to a process.
 internal sealed class DshProtocol : IAgentClient
 {
-    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images) => new JsonObject();
+    public JsonNode Message(Session s, string text, IReadOnlyList<JsonObject> images, Options options) => new JsonObject();
 
     public JsonNode Answer(Session s, string requestId, JsonNode request, string decision, string message, JsonNode? answers, string mode) => new JsonObject();
 
