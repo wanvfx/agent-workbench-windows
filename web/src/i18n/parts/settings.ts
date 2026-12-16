@@ -100,6 +100,8 @@ export const settingsPart = {
     // Agents tab
     "agentsTab.saved": "Saved. New sessions start with these.",
     "agentsTab.loading": "Loading…",
+    "agentsTab.showInPicker": "Show {name} in the picker",
+    "agentsTab.showInPickerShort": "Show in picker",
     "agentsTab.intro":
       "Which program runs each agent, and the folder it keeps its settings, login and conversations in. Automatic uses this computer's PATH and the CLI's own default. Changes apply to sessions as they start.",
     "agentsTab.saving": "Saving…",
@@ -379,6 +381,8 @@ export const settingsPart = {
     // Agents tab
     "agentsTab.saved": "已保存。新会话将使用这些设置启动。",
     "agentsTab.loading": "正在加载…",
+    "agentsTab.showInPicker": "在代理选择中显示 {name}",
+    "agentsTab.showInPickerShort": "在选择器中显示",
     "agentsTab.intro":
       "选择运行每个代理的程序，以及它保存设置、登录信息和对话的文件夹。自动使用此电脑的 PATH 和 CLI 自身的默认设置。更改会在会话启动时生效。",
     "agentsTab.saving": "正在保存…",

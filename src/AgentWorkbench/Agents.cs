@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 
 namespace AgentWorkbench;
 
@@ -213,6 +214,62 @@ internal static class Proc
     // probed again on every page load.
     private static readonly object VersionMu = new();
     private static readonly Dictionary<string, string> Versions = new();
+    private static readonly HashSet<string> Probing = new();
+
+    // VersionCached reads the version without waiting for a probe: an unknown
+    // binary is asked in the background and reads as "" until it answers, so
+    // the agents/setup request never blocks on a slow CLI.
+    public static string VersionCached(string binary)
+    {
+        string key;
+        try
+        {
+            var info = new FileInfo(binary);
+            if (!info.Exists)
+            {
+                return "";
+            }
+            key = $"{binary}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+        lock (VersionMu)
+        {
+            if (Versions.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+            if (!Probing.Add(key))
+            {
+                return "";
+            }
+        }
+        _ = Task.Run(() =>
+        {
+            Version(binary);
+            lock (VersionMu)
+            {
+                Probing.Remove(key);
+            }
+        });
+        return "";
+    }
+
+    // WarmVersions probes every installed CLI in the background at startup, so
+    // the first page load already has versions cached.
+    public static void WarmVersions()
+    {
+        foreach (var spec in Registry.All)
+        {
+            var path = LookPath(spec.Binary);
+            if (path != null)
+            {
+                Version(path);
+            }
+        }
+    }
 
     public static string Version(string binary)
     {
@@ -322,6 +379,8 @@ internal static class Agents
             // Whether this client can drive the agent in a conversation, or
             // only detect and configure it (multi-tool plan §5.3).
             ["conversation"] = Protocols.Supports(name),
+            // Hidden in Settings → Agents: the picker leaves it out.
+            ["enabled"] = Setting?.Invoke("agents.hidden." + name) != "1",
             ["program"] = new JsonObject
             {
                 ["value"] = chosenProgram,
@@ -329,7 +388,9 @@ internal static class Agents
                 // shows the found one as the value when nothing is chosen.
                 ["source"] = chosenProgram.Length > 0 ? "setting" : "path",
                 ["path"] = path,
-                ["version"] = path.Length == 0 ? "" : Proc.Version(path),
+                // Non-blocking: a cached version, or "" while the background
+                // probe runs (VersionCached), so the page never waits on a CLI.
+                ["version"] = path.Length == 0 ? "" : Proc.VersionCached(path),
                 ["error"] = path.Length == 0
                     ? $"{name} is not on PATH"
                     : (File.Exists(path) ? null : "not found"),

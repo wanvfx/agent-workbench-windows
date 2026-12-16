@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Loader2 } from "lucide-react";
+import { ArrowUp, ChevronDown, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { NewSessionOptions, type Options } from "../AgentControls";
 import { api } from "../lib/api";
@@ -30,7 +30,14 @@ import {
   type Assistant,
 } from "../lib/assistants";
 import { OPTION_KEYS } from "../agentOptions";
-import { agentIds, type AgentsView, type AgentId } from "../lib/agents";
+import {
+  AGENTS_CHANGED_EVENT,
+  agentIds,
+  cachedAgentsView,
+  keepAgentsView,
+  type AgentsView,
+  type AgentId,
+} from "../lib/agents";
 import { QuickStart } from "../assistants/QuickStart";
 import { AssistantHome } from "../assistants/lazy";
 import { CommandMenu } from "../composer/CommandMenu";
@@ -98,14 +105,24 @@ export function NewSession({
   const saved = remembered();
   // Every tool the registry knows, with its display name and whether it is
   // installed (multi-tool plan §5.1): the picker lists the installed ones.
-  const [agents, setAgents] = useState<AgentsView | null>(null);
+  // Starts from the last answer kept for the page, so it paints at once.
+  const [agents, setAgents] = useState<AgentsView | null>(() =>
+    cachedAgentsView(),
+  );
   useEffect(() => {
     let live = true;
-    api<AgentsView>("agents/setup")
-      .then((v) => live && setAgents(v))
-      .catch(() => live && setAgents({}));
+    const refresh = () =>
+      api<AgentsView>("agents/setup")
+        .then((v) => {
+          keepAgentsView(v);
+          if (live) setAgents(v);
+        })
+        .catch(() => live && setAgents({}));
+    void refresh();
+    window.addEventListener(AGENTS_CHANGED_EVENT, refresh);
     return () => {
       live = false;
+      window.removeEventListener(AGENTS_CHANGED_EVENT, refresh);
     };
   }, []);
   // An assistant's request starts on its default agent each time; another
@@ -123,24 +140,52 @@ export function NewSession({
     setStarted(null);
     setSavedDefault(false);
   }, [assistant?.agent]);
-  // The tools the picker offers: the installed ones, plus the current choice
-  // so the select always has a matching option. Before the list loads, the
-  // three core engines keep the old behaviour.
+  // The tools the picker offers: the installed ones that Settings has not
+  // hidden, plus the current choice so the list always has a matching entry.
+  // Before the list loads, the three core engines keep the old behaviour.
   const installedAgents = useMemo<Agent[]>(() => {
     if (!agents) return ["claude", "codex", "agy"];
-    const ids = agentIds(agents).filter((id) => agents[id].program.path);
+    const ids = agentIds(agents).filter(
+      (id) => agents[id].program.path && agents[id].enabled !== false,
+    );
     return ids.includes(agent) ? ids : [...ids, agent];
   }, [agents, agent]);
   // A remembered or assistant-chosen agent that cannot be driven in a
-  // conversation falls back to the first installed one that can.
+  // conversation, or was hidden in Settings, falls back to the first installed
+  // one that can.
   useEffect(() => {
     if (!agents) return;
-    if (agents[agent]?.conversation !== false) return;
+    const cur = agents[agent];
+    const bad =
+      cur?.conversation === false ||
+      cur?.enabled === false ||
+      (cur && !cur.program.path);
+    if (!bad) return;
     const first = agentIds(agents).find(
-      (id) => agents[id].program.path && agents[id].conversation !== false,
+      (id) =>
+        agents[id].program.path &&
+        agents[id].conversation !== false &&
+        agents[id].enabled !== false,
     );
     if (first) setAgent(first);
   }, [agents, agent]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const down = (e: MouseEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setPickerOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPickerOpen(false);
+    };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+    };
+  }, [pickerOpen]);
   const toolName = (id: Agent) =>
     agents?.[id]?.name ??
     (id === "claude"
@@ -423,38 +468,67 @@ export function NewSession({
         <div className="composer-bottom">
           <AddFiles disabled={busy} onFiles={images.add} />
           <div className="agent-switch" aria-label={tr("newSession.agent")}>
-            <select
-              className="agent-select"
-              aria-label={tr("newSession.agent")}
-              value={agent}
-              disabled={busy}
-              onChange={(e) => {
-                const a = e.target.value;
-                if (a === agent) return;
-                setAgent(a);
-                setOptions({});
-                if (assistant) {
-                  // Its settings for that agent load again.
-                  setStarted(null);
-                  setSavedDefault(false);
-                } else remember({ agent: a });
-              }}
-            >
-              {installedAgents.map((a) => {
-                const why = a === agent ? undefined : unavailable(a);
-                return (
-                  <option
-                    key={a}
-                    value={a}
-                    disabled={!!why}
-                    title={why ? `${toolName(a)}: ${why}` : toolName(a)}
-                  >
-                    {toolName(a)}
-                    {why ? ` (${why})` : ""}
-                  </option>
-                );
-              })}
-            </select>
+            <div className="agent-picker" ref={pickerRef}>
+              <button
+                type="button"
+                className="agent-picker-trigger"
+                aria-label={tr("newSession.agent")}
+                aria-haspopup="listbox"
+                aria-expanded={pickerOpen}
+                disabled={busy}
+                onClick={() => setPickerOpen((o) => !o)}
+              >
+                <AgentIcon agent={agent} size={16} decorative />
+                <span className="agent-picker-name">{toolName(agent)}</span>
+                <ChevronDown size={13} className="agent-picker-chevron" />
+              </button>
+              <div
+                className="agent-picker-list"
+                role="listbox"
+                aria-label={tr("newSession.agent")}
+                hidden={!pickerOpen}
+              >
+                {installedAgents.map((a) => {
+                  const why = a === agent ? undefined : unavailable(a);
+                  return (
+                    <button
+                      key={a}
+                      type="button"
+                      role="option"
+                      aria-selected={a === agent}
+                      data-agent={a}
+                      disabled={!!why}
+                      title={why ? `${toolName(a)}: ${why}` : toolName(a)}
+                      className={
+                        "agent-picker-item" +
+                        (a === agent ? " on" : "") +
+                        (why ? " disabled" : "")
+                      }
+                      onClick={() => {
+                        if (why) return;
+                        setPickerOpen(false);
+                        if (a === agent) return;
+                        setAgent(a);
+                        setOptions({});
+                        if (assistant) {
+                          // Its settings for that agent load again.
+                          setStarted(null);
+                          setSavedDefault(false);
+                        } else remember({ agent: a });
+                      }}
+                    >
+                      <AgentIcon agent={a} size={16} decorative />
+                      <span className="agent-picker-item-name">
+                        {toolName(a)}
+                      </span>
+                      {why && (
+                        <small className="agent-picker-item-why">{why}</small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
           {assistant ? (
             <NewSessionOptions

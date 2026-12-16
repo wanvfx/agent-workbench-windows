@@ -41,6 +41,8 @@ export type AgentView = {
   // Whether this client can drive the agent in a conversation; false means
   // detected and configurable only (multi-tool plan §5.3).
   conversation?: boolean;
+  // Settings → Agents: hidden tools are left out of the picker.
+  enabled?: boolean;
   program: {
     value?: string;
     source: "setting" | "path";
@@ -72,6 +74,22 @@ export type AgentsSetup = Record<AgentId, AgentSetup>;
 // The ids the view reports, in registry order; used where a component iterates
 // every tool instead of the fixed CORE_AGENTS.
 export const agentIds = (view: AgentsView): AgentId[] => Object.keys(view);
+
+// The last agents/setup answer, kept for the whole page so the picker opens
+// at once instead of waiting for the request (the server probes versions in
+// the background now, but a cached answer is still the fastest first paint).
+let cached: AgentsView | null = null;
+export const cachedAgentsView = (): AgentsView | null => cached;
+export const keepAgentsView = (v: AgentsView): void => {
+  cached = v;
+};
+
+// Told when Settings changes an agent (saved path/home, or the show-in-picker
+// switch): a page holding its own copy (the picker) reads again.
+export const AGENTS_CHANGED_EVENT = "workbench:agents";
+export const agentsChanged = (): void => {
+  window.dispatchEvent(new CustomEvent(AGENTS_CHANGED_EVENT));
+};
 
 // What Settings saved, as the form edits it. Every tool the view reports is
 // included, so a newly installed CLI's saved path and home are not dropped.
