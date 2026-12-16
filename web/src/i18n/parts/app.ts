@@ -196,6 +196,7 @@ export const appPart = {
     // NewSession
     "newSession.notForAgent": "{name} is not made for it",
     "newSession.notInstalled": "not installed",
+    "newSession.configOnly": "config only, no chat yet",
     "newSession.freshFrom": "A fresh conversation · picks up from {title}",
     "newSession.fresh": "A fresh conversation",
     "newSession.newRequest": "A new request",
@@ -419,6 +420,7 @@ export const appPart = {
     // NewSession
     "newSession.notForAgent": "{name} 不适用于该代理",
     "newSession.notInstalled": "未安装",
+    "newSession.configOnly": "仅配置管理，暂不支持对话",
     "newSession.freshFrom": "新的对话 · 接续自 {title}",
     "newSession.fresh": "新的对话",
     "newSession.newRequest": "新的请求",
