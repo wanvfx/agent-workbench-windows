@@ -77,11 +77,14 @@ internal sealed partial class Manager
             // with them, and so does this client.
             var keys = CcSwitch.EnvKeys("dsh");
             started = DirectProcess.Start(
-                run.Binary, DshCli.Args(r.Session, text, r.Options.Permissions), r.Session.Cwd, run.Env,
+                run.Binary, DshCli.Args(r.Session, text, r.Options.Permissions, r.Options.Mode), r.Session.Cwd, run.Env,
                 keys.Count > 0 ? keys : null,
                 msg => OnMessage(r, msg),
                 err => OnExit(r, err, started));
             r.Proc = started;
+            // The task goes on stdin (the "-" argument): a command line cannot
+            // carry every character a message may hold.
+            started.WriteText(text);
         }
         catch (Exception ex)
         {
