@@ -668,11 +668,17 @@ internal sealed class Server : IDisposable
             if (map.TryGetValue(saved.ID, out var live))
             {
                 // The client's row has the status the page needs; the
-                // catalog's has the title the CLI wrote.
+                // catalog's has the title the CLI wrote, and whether the CLI
+                // archived it (Codex keeps that in its own database, so its
+                // answer wins over the row saved here).
                 saved.Title = live.Title.Length > 0 ? live.Title : saved.Title;
                 if (saved.Cwd.Length == 0)
                 {
                     saved.Cwd = live.Cwd;
+                }
+                if (live.Archived || saved.Agent == "codex")
+                {
+                    saved.Archived = live.Archived;
                 }
             }
             map[saved.ID] = saved;

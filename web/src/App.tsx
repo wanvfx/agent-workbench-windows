@@ -99,6 +99,12 @@ import {
   type SessionsDelta,
 } from "./lib/sessionsDelta";
 import { agentName } from "./lib/about";
+import {
+  AGENTS_CHANGED_EVENT,
+  cachedAgentsView,
+  keepAgentsView,
+  type AgentsView,
+} from "./lib/agents";
 import { tabFromPreview, type Preview } from "./preview/tabs";
 import { usePreviewTabs } from "./preview/usePreviewTabs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -184,6 +190,28 @@ export default function App() {
   );
   const [connectionError, setConnectionError] = useState("");
   const [authReady, setAuthReady] = useState(false);
+  // What each tool can do to its own sessions (Archive for Codex, Delete for
+  // the tools this client owns): the sidebar reads it, and Settings changes
+  // it, so it is read again when that says so.
+  const [agentsView, setAgentsView] = useState<AgentsView | null>(
+    () => cachedAgentsView(),
+  );
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void api<AgentsView>("agents/setup")
+        .then((v) => {
+          keepAgentsView(v);
+          if (live) setAgentsView(v);
+        })
+        .catch(() => {});
+    read();
+    window.addEventListener(AGENTS_CHANGED_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(AGENTS_CHANGED_EVENT, read);
+    };
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The routine being made or changed (routines/RoutineDialog.tsx).
   const [routineDraft, setRoutineDraft] = useState<Draft | null>(null);
@@ -1690,6 +1718,7 @@ export default function App() {
             onSelect={selectSession}
             onNew={openNewSession}
             onPrefs={sidebarPrefs.update}
+            agents={agentsView ?? undefined}
             onRename={renameSession}
             onArchive={archiveSession}
             onDelete={setDeleting}
