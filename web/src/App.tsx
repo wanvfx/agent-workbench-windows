@@ -98,6 +98,7 @@ import {
   withStatus,
   type SessionsDelta,
 } from "./lib/sessionsDelta";
+import { agentName } from "./lib/about";
 import { tabFromPreview, type Preview } from "./preview/tabs";
 import { usePreviewTabs } from "./preview/usePreviewTabs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -543,7 +544,13 @@ export default function App() {
       const v = JSON.parse(e.data) as Event;
       streamCursor.current = v.seq;
       if (v.kind === "status") {
-        setSessions((old) => withStatus(old, v.data as unknown as Session));
+        const data = v.data as unknown as Session & { previousId?: string };
+        setSessions((old) => withStatus(old, data));
+        // The CLI named the session the page has open (a token id becomes
+        // its native id): follow it, so the transcript keeps reading it.
+        if (data.previousId && data.previousId === selected.current) {
+          setActive(data.id);
+        }
       }
       if (v.kind === "deleted") {
         forget.current(v.session);
@@ -2128,12 +2135,7 @@ export default function App() {
                   <h1>{tr("app.startHere")}</h1>
                   <p>
                     {tr("app.startTask", {
-                      agent:
-                        current.agent === "claude"
-                          ? "Claude Code"
-                          : current.agent === "codex"
-                            ? "Codex"
-                            : "Antigravity",
+                      agent: agentName(current.agent),
                     })}
                     <br />
                     {tr("app.startTaskNote")}

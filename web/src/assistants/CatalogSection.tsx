@@ -13,6 +13,7 @@ import {
 } from "../lib/assistants";
 import { AssistantIcon } from "../components/AssistantIcon";
 import { AgentIcon } from "../components/AgentIcon";
+import { agentName } from "../lib/about";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
@@ -20,9 +21,6 @@ import { SettingsDisclosure } from "../components/settings/SettingsDisclosure";
 import { useI18n } from "../i18n";
 
 type Agent = string;
-
-const agentName = (a: string) =>
-  a === "codex" ? "Codex" : a === "agy" ? "Antigravity" : "Claude";
 
 // Assistants from a catalog (docs/architecture.md#catalogs): what it offers, Install, and for a
 // repository made before catalogs, binding its assistants to it. The
@@ -322,11 +320,7 @@ function CatalogItem({
                     onClick={() => setAgent(a)}
                   >
                     <AgentIcon agent={a} size={16} decorative />
-                    {a === "codex"
-                      ? "Codex"
-                      : a === "agy"
-                        ? "Antigravity"
-                        : "Claude"}
+                    {agentName(a)}
                   </button>
                 ))}
               </div>

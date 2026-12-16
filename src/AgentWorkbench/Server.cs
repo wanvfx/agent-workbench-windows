@@ -453,7 +453,7 @@ internal sealed class Server : IDisposable
                 await Events(req, res, q["session"] ?? "", q["after"] ?? "").ConfigureAwait(false);
                 return;
             case "sessions" when m == "GET":
-                await SendJson(res, 200, ListSessions(q["since"] ?? "")).ConfigureAwait(false);
+                await SendJson(res, 200, SessionsDelta(q["since"] ?? "")).ConfigureAwait(false);
                 return;
             case "sessions" when m == "POST":
                 await CreateSession(req, res).ConfigureAwait(false);
@@ -472,6 +472,14 @@ internal sealed class Server : IDisposable
                 return;
             case "commands":
                 await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
+                return;
+            case "previews":
+                // What sessions produced, for the Outputs panel: this client
+                // does not track previews, so the empty list.
+                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                return;
+            case "files":
+                await SendJson(res, 200, Files(q["path"] ?? "")).ConfigureAwait(false);
                 return;
         }
         if (parts.Length >= 2 && parts[0] == "sessions")
@@ -520,6 +528,35 @@ internal sealed class Server : IDisposable
                     manager.DismissPlan(id);
                     await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                     return;
+                case "live" when m == "GET":
+                    // Approvals and the running turn's start: this client keeps
+                    // them in the event stream only, so nothing is pending here.
+                    await SendJson(res, 200, new JsonObject { ["pending"] = new JsonArray() }).ConfigureAwait(false);
+                    return;
+                case "commands" when m == "GET":
+                    await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
+                    return;
+                case "side-chats" when m == "GET":
+                    await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                    return;
+                case "terminals" when m == "GET":
+                    await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                    return;
+                case "preview-tabs" when m == "GET":
+                    await SendJson(res, 200, new JsonObject { ["tabs"] = new JsonArray(), ["active"] = -1 }).ConfigureAwait(false);
+                    return;
+                case "preview-tabs" when m == "PUT":
+                    await Read(req).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["tabs"] = new JsonArray(), ["active"] = -1 }).ConfigureAwait(false);
+                    return;
+                case "rename" when m == "POST":
+                    {
+                        var rn = await Read(req).ConfigureAwait(false);
+                        var title = Json.Str(rn["title"]).Trim();
+                        manager.Store.Set("title." + id, title);
+                        await SendJson(res, 200, new JsonObject { ["native"] = false }).ConfigureAwait(false);
+                        return;
+                    }
             }
             if (parts.Length > 3 && parts[2] == "queue" && m == "DELETE")
             {
@@ -561,7 +598,27 @@ internal sealed class Server : IDisposable
     // ListSessions is the session index: the CLIs' records, with this client's
     // own saved rows merged in by id, so a session it made that no CLI wrote
     // yet is still there (server.go's /api/sessions).
-    private JsonArray ListSessions(string since)
+    //
+    // The page polls this list: it names the list it last had (its token) and
+    // gets only the rows that changed since, and the ids that went
+    // (sessionlist.go). A page whose token is unknown (first load, a restart,
+    // or one too old) gets the whole list. The last few lists are remembered
+    // as row strings only.
+    private readonly List<(string Token, Dictionary<string, string> Rows)> listSnapshots = new();
+    private readonly object listMu = new();
+
+    private static string Fnv1a(string s)
+    {
+        ulong h = 14695981039346656037UL;
+        foreach (var b in Encoding.UTF8.GetBytes(s))
+        {
+            h ^= b;
+            h *= 1099511628211UL;
+        }
+        return h.ToString("x");
+    }
+
+    private JsonObject SessionsDelta(string since)
     {
         var map = new Dictionary<string, Session>(StringComparer.Ordinal);
         foreach (var s in catalog.List())
@@ -582,12 +639,80 @@ internal sealed class Server : IDisposable
             }
             map[saved.ID] = saved;
         }
-        var list = new JsonArray();
-        foreach (var s in map.Values.OrderByDescending(s => s.Updated, StringComparer.Ordinal))
+        var ordered = map.Values.OrderByDescending(s => s.Updated, StringComparer.Ordinal).ToList();
+        var rows = new Dictionary<string, string>(StringComparer.Ordinal);
+        var raws = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var s in ordered)
         {
-            list.Add(s.ToJson());
+            var j = s.ToJson();
+            raws[s.ID] = j;
+            rows[s.ID] = Json.Dump(j);
         }
-        return list;
+        var ids = rows.Keys.ToList();
+        ids.Sort(StringComparer.Ordinal);
+        var sb = new StringBuilder();
+        foreach (var id in ids)
+        {
+            sb.Append(id).Append('\n').Append(rows[id]).Append('\n');
+        }
+        var token = Fnv1a(sb.ToString());
+
+        Dictionary<string, string>? old = null;
+        lock (listMu)
+        {
+            foreach (var snap in listSnapshots)
+            {
+                if (snap.Token == since)
+                {
+                    old = snap.Rows;
+                    break;
+                }
+            }
+            listSnapshots.RemoveAll(x => x.Token == token);
+            listSnapshots.Add((token, rows));
+            while (listSnapshots.Count > 8)
+            {
+                listSnapshots.RemoveAt(0);
+            }
+        }
+
+        var changed = new JsonArray();
+        if (old == null)
+        {
+            foreach (var s in ordered)
+            {
+                changed.Add(raws[s.ID].DeepClone());
+            }
+            return new JsonObject
+            {
+                ["token"] = token,
+                ["count"] = rows.Count,
+                ["full"] = true,
+                ["changed"] = changed,
+            };
+        }
+        foreach (var s in ordered)
+        {
+            if (!old.TryGetValue(s.ID, out var was) || was != rows[s.ID])
+            {
+                changed.Add(raws[s.ID].DeepClone());
+            }
+        }
+        var removed = new JsonArray();
+        foreach (var id in old.Keys.OrderBy(x => x, StringComparer.Ordinal))
+        {
+            if (!rows.ContainsKey(id))
+            {
+                removed.Add(id);
+            }
+        }
+        return new JsonObject
+        {
+            ["token"] = token,
+            ["count"] = rows.Count,
+            ["changed"] = changed,
+            ["removed"] = removed,
+        };
     }
 
     private async Task CreateSession(HttpListenerRequest req, HttpListenerResponse res)
@@ -757,6 +882,36 @@ internal sealed class Server : IDisposable
             }
         }
         return result;
+    }
+
+    // Files lists one folder for the preview panel: name, path, directory and
+    // size (the page's FileList Entry).
+    private static JsonArray Files(string path)
+    {
+        var list = new JsonArray();
+        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+        {
+            return list;
+        }
+        try
+        {
+            foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos().OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Take(500))
+            {
+                var isDir = info is DirectoryInfo;
+                list.Add(new JsonObject
+                {
+                    ["name"] = info.Name,
+                    ["path"] = info.FullName.Replace('\\', '/'),
+                    ["directory"] = isDir,
+                    ["size"] = info is FileInfo f ? f.Length : 0,
+                });
+            }
+        }
+        catch (Exception)
+        {
+            // An unreadable folder lists as empty.
+        }
+        return list;
     }
 
     // WorkbenchCommands is what the client adds to every agent's own list: the
