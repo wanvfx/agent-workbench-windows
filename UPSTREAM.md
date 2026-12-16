@@ -1,7 +1,7 @@
 repo: winkidney/agent-workbench
-pinned: 51daaf95c43bad279cd3a8f51e08a11a167ae593
+pinned: b4c6289154051c1a9b844d33867e595212df17da
 pinned-tag: v0.7.79
-followed-at: 2026-12-15
+followed-at: 2026-12-16
 # Upstream
 
 This client follows [winkidney/agent-workbench](https://github.com/winkidney/agent-workbench),
