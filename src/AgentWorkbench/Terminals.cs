@@ -21,6 +21,11 @@ internal sealed class Terminals : IDisposable
         public required string Title { get; init; }
         public required string Cwd { get; init; }
         public Process? Proc { get; set; }
+        // A pseudo console when this Windows has one: the shell draws like a
+        // real terminal and resizes with the tab.
+        public PtySession? Pty { get; set; }
+        public int Cols { get; set; } = 120;
+        public int Rows { get; set; } = 30;
         public readonly List<string> Lines = [];
         public readonly object Mu = new();
         public bool Exited { get; set; }
@@ -32,7 +37,7 @@ internal sealed class Terminals : IDisposable
 
     private readonly ConcurrentDictionary<string, Terminal> byId = new();
 
-    public Terminal Create(string cwd)
+    public Terminal Create(string cwd, int cols = 120, int rows = 30)
     {
         var dir = cwd.Length > 0 && Directory.Exists(cwd)
             ? cwd
@@ -43,6 +48,8 @@ internal sealed class Terminals : IDisposable
             Id = id,
             Title = Path.GetFileName(dir.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : "shell",
             Cwd = dir,
+            Cols = cols > 0 ? cols : 120,
+            Rows = rows > 0 ? rows : 30,
         };
         byId[id] = t;
         Start(t);
@@ -51,9 +58,50 @@ internal sealed class Terminals : IDisposable
 
     private static void Start(Terminal t)
     {
+        var shell = Proc.LookPath("pwsh") ?? Proc.LookPath("powershell") ?? "cmd";
+        var isCmd = shell.EndsWith("cmd", StringComparison.OrdinalIgnoreCase);
+        var line = isCmd ? $"\"{shell}\"" : $"\"{shell}\" -NoLogo -NoProfile";
+        // A pseudo console first: full-screen programs and colours work, and
+        // the tab's size reaches the shell. Plain pipes when it is unavailable.
+        var pty = PtySession.Start(line, t.Cwd, t.Cols, t.Rows);
+        if (pty != null)
+        {
+            t.Pty = pty;
+            PumpPty(t, pty);
+            return;
+        }
+        StartPipes(t, shell, isCmd);
+    }
+
+    // PumpPty reads the console's output as bytes: an escape sequence may span
+    // reads, so nothing is decoded line by line.
+    private static void PumpPty(Terminal t, PtySession pty)
+    {
+        var thread = new Thread(() =>
+        {
+            var buf = new byte[8192];
+            try
+            {
+                for (var n = pty.Output.Read(buf, 0, buf.Length); n > 0; n = pty.Output.Read(buf, 0, buf.Length))
+                {
+                    Append(t, Encoding.UTF8.GetString(buf, 0, n));
+                }
+            }
+            catch (Exception)
+            {
+                // The console closing is the shell ending.
+            }
+            t.Exited = true;
+            t.Code = pty.ExitCode;
+            Tell(t, $"{{\"exit\":{t.Code}}}");
+        }) { IsBackground = true, Name = "pty-" + t.Id };
+        thread.Start();
+    }
+
+    private static void StartPipes(Terminal t, string shell, bool isCmd)
+    {
         try
         {
-            var shell = Proc.LookPath("pwsh") ?? Proc.LookPath("powershell") ?? "cmd";
             var psi = new ProcessStartInfo(shell)
             {
                 WorkingDirectory = t.Cwd,
@@ -67,7 +115,7 @@ internal sealed class Terminals : IDisposable
                 StandardInputEncoding = new UTF8Encoding(false),
             };
             // No profile and no banner: the tab shows the shell's own output.
-            if (!shell.EndsWith("cmd", StringComparison.OrdinalIgnoreCase))
+            if (!isCmd)
             {
                 psi.ArgumentList.Add("-NoLogo");
                 psi.ArgumentList.Add("-NoProfile");
@@ -171,12 +219,23 @@ internal sealed class Terminals : IDisposable
 
     public bool Write(string id, string text)
     {
-        if (Find(id) is not { } t || t.Proc == null || t.Exited)
+        if (Find(id) is not { } t || t.Exited)
         {
             return false;
         }
         try
         {
+            if (t.Pty is { } pty)
+            {
+                var bytes = Encoding.UTF8.GetBytes(text);
+                pty.Input.Write(bytes, 0, bytes.Length);
+                pty.Input.Flush();
+                return true;
+            }
+            if (t.Proc == null)
+            {
+                return false;
+            }
             t.Proc.StandardInput.Write(text);
             t.Proc.StandardInput.Flush();
             return true;
@@ -187,6 +246,19 @@ internal sealed class Terminals : IDisposable
         }
     }
 
+    // Resize tells the shell its new window size, so a full-screen program
+    // redraws to fit. Only a pseudo console has a size to change.
+    public bool Resize(string id, int cols, int rows)
+    {
+        if (Find(id) is not { } t)
+        {
+            return false;
+        }
+        t.Cols = cols;
+        t.Rows = rows;
+        return t.Pty?.Resize(cols, rows) ?? false;
+    }
+
     public bool Remove(string id)
     {
         if (!byId.TryRemove(id, out var t))
@@ -195,6 +267,11 @@ internal sealed class Terminals : IDisposable
         }
         try
         {
+            if (t.Pty is { } pty)
+            {
+                pty.Kill();
+                pty.Dispose();
+            }
             if (t.Proc is { HasExited: false } p)
             {
                 p.Kill(entireProcessTree: true);
