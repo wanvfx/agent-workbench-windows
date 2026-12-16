@@ -103,6 +103,9 @@ export const settingsPart = {
     "agentsTab.showInPicker": "Show {name} in the picker",
     "agentsTab.showInPickerShort": "Show in picker",
     "agentsTab.notInstalled": "Not installed",
+    "agentsTab.notReady": "Not configured",
+    "agentsTab.switchNeedsReady":
+      "{name} cannot start a conversation yet (no API key or sign-in), so it stays out of the picker",
     "agentsTab.switchNeedsInstall":
       "{name} is not installed on this computer, so it cannot be shown in the picker",
     "agentsTab.intro":
@@ -387,6 +390,9 @@ export const settingsPart = {
     "agentsTab.showInPicker": "在代理选择中显示 {name}",
     "agentsTab.showInPickerShort": "在选择器中显示",
     "agentsTab.notInstalled": "未安装",
+    "agentsTab.notReady": "未配置",
+    "agentsTab.switchNeedsReady":
+      "{name} 还不能开始对话（缺少 API Key 或登录），因此不会显示在代理选择中",
     "agentsTab.switchNeedsInstall":
       "本机未安装 {name}，无法在代理选择中显示",
     "agentsTab.intro":

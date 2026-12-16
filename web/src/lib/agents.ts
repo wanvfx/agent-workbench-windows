@@ -44,6 +44,9 @@ export type AgentView = {
   // Found on this computer (or chosen in Settings): only an installed tool
   // can be shown in the picker; its switch is off and fixed otherwise.
   installed?: boolean;
+  // A conversation can start now (installed, supported and configured): the
+  // picker lists only these; the rest show in Settings → Agents alone.
+  ready?: boolean;
   // Settings → Agents: hidden tools are left out of the picker.
   enabled?: boolean;
   program: {
@@ -77,6 +80,13 @@ export type AgentsSetup = Record<AgentId, AgentSetup>;
 // The ids the view reports, in registry order; used where a component iterates
 // every tool instead of the fixed CORE_AGENTS.
 export const agentIds = (view: AgentsView): AgentId[] => Object.keys(view);
+
+// Whether a tool belongs in the new-session picker: a conversation can start
+// with it now, and Settings has not hidden it. A tool that is installed but
+// unconfigured (listed in CC Switch with no key, or never signed in) is left
+// to Settings → Agents, where it still shows with its detection state.
+export const pickable = (v: AgentView | undefined): boolean =>
+  !!v && v.ready !== false && v.enabled !== false;
 
 // The last agents/setup answer, kept for the whole page so the picker opens
 // at once instead of waiting for the request (the server probes versions in

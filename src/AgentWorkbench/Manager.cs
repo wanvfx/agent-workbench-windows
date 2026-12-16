@@ -26,6 +26,11 @@ internal sealed partial class Manager : IDisposable
     private readonly CancellationTokenSource cancel = new();
     public Store Store { get; }
 
+    // FindNative is how a session id the client holds no row for is looked up
+    // among the CLIs' own records (a session the page opened from history
+    // after a restart). Set by the server, which owns the catalog.
+    public Func<string, Session?>? FindNative { get; set; }
+
     public Manager(Store store)
     {
         Store = store;

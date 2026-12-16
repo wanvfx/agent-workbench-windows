@@ -35,6 +35,7 @@ import {
   agentIds,
   cachedAgentsView,
   keepAgentsView,
+  pickable,
   type AgentsView,
   type AgentId,
 } from "../lib/agents";
@@ -140,17 +141,13 @@ export function NewSession({
     setStarted(null);
     setSavedDefault(false);
   }, [assistant?.agent]);
-  // The tools the picker offers: the installed ones that Settings has not
-  // hidden, plus the current choice so the list always has a matching entry.
-  // Before the list loads, the three core engines keep the old behaviour.
+  // The tools the picker offers: the ones a conversation can start with now
+  // (installed, supported and configured) that Settings has not hidden, plus
+  // the current choice so the list always has a matching entry. Before the
+  // list loads, the three core engines keep the old behaviour.
   const installedAgents = useMemo<Agent[]>(() => {
     if (!agents) return ["claude", "codex", "agy"];
-    const ids = agentIds(agents).filter(
-      (id) =>
-        agents[id].installed !== false &&
-        agents[id].program.path &&
-        agents[id].enabled !== false,
-    );
+    const ids = agentIds(agents).filter((id) => pickable(agents[id]));
     return ids.includes(agent) ? ids : [...ids, agent];
   }, [agents, agent]);
   // A remembered or assistant-chosen agent that cannot be driven in a
@@ -159,19 +156,9 @@ export function NewSession({
   useEffect(() => {
     if (!agents) return;
     const cur = agents[agent];
-    const bad =
-      cur?.installed === false ||
-      cur?.conversation === false ||
-      cur?.enabled === false ||
-      (cur && !cur.program.path);
+    const bad = !!cur && !pickable(cur);
     if (!bad) return;
-    const first = agentIds(agents).find(
-      (id) =>
-        agents[id].installed !== false &&
-        agents[id].program.path &&
-        agents[id].conversation !== false &&
-        agents[id].enabled !== false,
-    );
+    const first = agentIds(agents).find((id) => pickable(agents[id]));
     if (first) setAgent(first);
   }, [agents, agent]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -203,12 +190,11 @@ export function NewSession({
   const [chosenCwd, setCwd] = useState(
     initialCwd || saved.cwd || recent[0]?.path || "",
   );
-  // Why an assistant's request cannot choose an agent, if it cannot; and
-  // whether the tool can be driven in a conversation at all (multi-tool plan
-  // §5.3: detected and configurable, no chat yet).
+  // Why a tool cannot be chosen here, when it is in the list only because it
+  // is the current choice: Settings → Agents offers it, the picker does not.
   const unavailable = (a: Agent): string | undefined =>
-    agents?.[a]?.conversation === false
-      ? tr("newSession.configOnly")
+    agents?.[a] && !pickable(agents[a])
+      ? tr("newSession.notReady")
       : !assistant
         ? undefined
         : !agentsOf(assistant).includes(a)

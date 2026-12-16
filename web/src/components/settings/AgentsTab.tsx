@@ -243,36 +243,46 @@ function AgentBlock({
   const shown = check ?? view;
   const auto = view.program.source === "path" ? view : undefined;
   // Not found on this computer and nothing chosen in Settings: the tool
-  // cannot be shown in the picker, and its switch stays off.
+  // cannot be shown in the picker, and its switch stays off. A tool that is
+  // installed but unconfigured (no key, no sign-in) cannot chat yet either.
   const installed = view.installed !== false;
-  const visible = installed && view.enabled !== false;
+  const ready = view.ready !== false;
+  const canShow = installed && ready;
+  const visible = canShow && view.enabled !== false;
+  const stateLabel = !installed
+    ? tr("agentsTab.notInstalled")
+    : !ready
+      ? tr("agentsTab.notReady")
+      : "";
   return (
     <section className="settings-section agent-setup" aria-label={name}>
       <div className="agent-setup-head">
         <h3>
           {name}
-          {!installed && (
-            <span className="agent-missing">{tr("agentsTab.notInstalled")}</span>
-          )}
+          {stateLabel && <span className="agent-missing">{stateLabel}</span>}
         </h3>
         <button
           type="button"
           role="switch"
           aria-checked={visible}
           aria-label={
-            installed
+            canShow
               ? tr("agentsTab.showInPicker", { name })
-              : tr("agentsTab.switchNeedsInstall", { name })
+              : installed
+                ? tr("agentsTab.switchNeedsReady", { name })
+                : tr("agentsTab.switchNeedsInstall", { name })
           }
           title={
-            installed
+            canShow
               ? tr("agentsTab.showInPicker", { name })
-              : tr("agentsTab.switchNeedsInstall", { name })
+              : installed
+                ? tr("agentsTab.switchNeedsReady", { name })
+                : tr("agentsTab.switchNeedsInstall", { name })
           }
           className={"agent-visible-toggle" + (visible ? " on" : "")}
-          disabled={!installed}
+          disabled={!canShow}
           onClick={() => {
-            if (!installed) return;
+            if (!canShow) return;
             onVisible(!visible);
           }}
         >

@@ -137,6 +137,15 @@ internal sealed class Options
         };
     }
 
+    public static Options FromStored(string? json)
+    {
+        if (string.IsNullOrEmpty(json) || Json.Parse(json) is not JsonObject o)
+        {
+            return new Options();
+        }
+        return From(o);
+    }
+
     public JsonObject ToJson() => new()
     {
         ["model"] = Model,

@@ -430,6 +430,20 @@ internal sealed class NativeCatalog
         return list;
     }
 
+    // Find is one session of the CLIs' own records, by its workbench id or its
+    // native one: what a page opened from history asks for after a restart.
+    public Session? Find(string id)
+    {
+        foreach (var s in List())
+        {
+            if (s.ID == id || (s.NativeID.Length > 0 && s.NativeID == id))
+            {
+                return s;
+            }
+        }
+        return null;
+    }
+
     public HistoryPage History(string id, int limit, string before)
     {
         var colon = id.IndexOf(':');
