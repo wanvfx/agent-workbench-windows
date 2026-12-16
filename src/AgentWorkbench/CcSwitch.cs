@@ -395,15 +395,14 @@ internal static class CcSwitch
 // have is an empty list, so the composer offers nothing it cannot take.
 internal static class AgentModes
 {
-    // Modes: the execution mode a session starts in.
+    // Modes: the execution mode a session starts in, read from each tool
+    // itself (ToolModes asks the CLI; DshPresets reads its preset roster).
     public static List<(string Id, string Name)> Modes(string agent) => agent switch
     {
-        // agy --mode: accept-edits, auto, plan.
-        "agy" => [("accept-edits", "Accept edits"), ("auto", "Auto"), ("plan", "Plan")],
         // DSH's modes are its agent presets: the shipped five and whatever the
         // user made, read from the install and ~/.dsh/.agent-presets.
         "dsh" => [.. DshPresets.All().Select(p => (p.Id, p.Name))],
-        _ => [],
+        _ => ToolModes.Modes(agent),
     };
 
     // Permissions: how far the CLI may act without asking. The ids are the
