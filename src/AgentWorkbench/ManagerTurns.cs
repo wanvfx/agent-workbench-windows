@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -32,7 +32,7 @@ internal sealed partial class Manager
             if (r.Turn && steer && r.Session.Agent != "dsh")
             {
                 Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject { ["steered"] = true }));
-                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics)));
+                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics), r.Options));
                 return new SteerResult(true, false, false, "");
             }
             if (r.Turn || r.Pending.Count > 0 || queue)
@@ -50,7 +50,7 @@ internal sealed partial class Manager
             }
             else
             {
-                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics)));
+                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics), r.Options));
             }
             return new SteerResult(false, false, true, "");
         }
@@ -359,6 +359,17 @@ internal sealed partial class Manager
                 {
                     r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_effort:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "thought_level", ["value"] = o.Effort } });
                 }
+                // agy's mode and permission are its own words: --mode takes
+                // accept-edits, auto, plan; a permission is the same choice
+                // under its config id.
+                if (o.Mode.Length > 0)
+                {
+                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_mode:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "mode", ["value"] = o.Mode } });
+                }
+                if (o.Permissions.Length > 0)
+                {
+                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_perm:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "permission", ["value"] = AgyPermission(o.Permissions) } });
+                }
                 break;
             default:
                 if (o.Model.Length > 0)
@@ -373,14 +384,25 @@ internal sealed partial class Manager
         }
     }
 
-    // ClaudeMode is the CLI's name for a permission choice.
+    // ClaudeMode is the CLI's name for a permission choice. Claude and
+    // CodeBuddy take the same six values, so the id passes through unchanged;
+    // the older names the page used are mapped for a saved setting.
     public static string ClaudeMode(string permissions) => permissions switch
     {
-        "acceptEdits" => "acceptEdits",
-        "auto" => "auto",
         "full-access" => "bypassPermissions",
         "read-only" => "plan",
-        _ => "default",
+        _ => permissions,
+    };
+
+    // AgyPermission is Antigravity's name for a permission choice: the same
+    // vocabulary as its --mode, with the two the CLI does not have folded to
+    // their nearest.
+    public static string AgyPermission(string permissions) => permissions switch
+    {
+        "dontAsk" => "auto",
+        "bypassPermissions" => "auto",
+        "acceptEdits" => "accept-edits",
+        _ => permissions,
     };
 
     // Reply answers a waiting request: the decision in the agent's own words,
