@@ -14,9 +14,44 @@ namespace AgentWorkbench;
 // stream decompressor reads the whole concatenation. The records are
 // projected to Claude-shaped native events so the page's Claude transcript
 // reader can show them (dsh is read by applyClaude).
-internal sealed class DshNative(string home) : INativeReader
+internal sealed class DshNative(string home) : INativeReader, IDeletable
 {
     private readonly string sessions = Path.Combine(home, "sessions");
+
+    // DSH keeps one folder per session: <project>/<session-id>/, holding the
+    // compressed JSONL. Deleting the session means deleting that folder.
+    public bool Delete(string nativeId)
+    {
+        if (nativeId.Length == 0 || nativeId.IndexOfAny(['/', '\\', ':', '.', ' ']) >= 0)
+        {
+            // Only a plain session id is a folder this client made.
+            return false;
+        }
+        if (!Directory.Exists(sessions))
+        {
+            return false;
+        }
+        var removed = false;
+        try
+        {
+            foreach (var project in Directory.EnumerateDirectories(sessions))
+            {
+                var dir = Path.Combine(project, nativeId);
+                if (!Directory.Exists(dir))
+                {
+                    continue;
+                }
+                Directory.Delete(dir, recursive: true);
+                removed = true;
+            }
+        }
+        catch (Exception)
+        {
+            // A folder locked by a running DSH: the row is still forgotten.
+            return false;
+        }
+        return removed;
+    }
 
     // The session list is already known from this client's saved rows; the
     // native files are large (hundreds of MB), so they are not enumerated

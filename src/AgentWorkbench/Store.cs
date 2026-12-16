@@ -154,6 +154,48 @@ ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,cwd=excluded.cwd,title=exclud
         }
     }
 
+    // Forget drops everything this client kept about a session that no longer
+    // exists: its rows under the token and native ids, its events, and the
+    // settings written for it (options, a rename).
+    public void Forget(string id, string agent, string nativeId)
+    {
+        var ids = new List<string> { id };
+        if (nativeId.Length > 0)
+        {
+            ids.Add(Session.NativeKey(agent, nativeId));
+        }
+        lock (mu)
+        {
+            foreach (var one in ids)
+            {
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM sessions WHERE id=$id";
+                    cmd.Parameters.AddWithValue("$id", one);
+                    cmd.ExecuteNonQuery();
+                }
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM events WHERE session=$id";
+                    cmd.Parameters.AddWithValue("$id", one);
+                    cmd.ExecuteNonQuery();
+                }
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM settings WHERE key=$k";
+                    cmd.Parameters.AddWithValue("$k", "options:" + one);
+                    cmd.ExecuteNonQuery();
+                }
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM settings WHERE key=$k";
+                    cmd.Parameters.AddWithValue("$k", "title." + one);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+    }
+
     // Saved reads the sessions the client made whose engine has not written
     // its native record yet (a Claude fork before its first message).
     public List<Session> Saved()

@@ -19,6 +19,16 @@ internal interface INativeReader
     HistoryPage History(string nativeId, string agent, int limit, string before);
 }
 
+// IDeletable is a reader whose agent's records this client can remove: the
+// file or folder the session lives in, deleted in place (a CLI that owns its
+// own archive uses its command instead, see Manager.Delete).
+internal interface IDeletable
+{
+    // Delete removes one session's own record; false when this reader cannot
+    // (the session is not its own file, or it was never found).
+    bool Delete(string nativeId);
+}
+
 internal sealed class HistoryPage
 {
     public List<JsonObject> Events { get; } = [];
@@ -30,7 +40,7 @@ internal sealed class HistoryPage
 // Each line is one record; the list shows the folder the session started in
 // and what the user first typed, from the first records only (native.go's
 // Claude rows).
-internal sealed class ClaudeNative(string home) : INativeReader
+internal sealed class ClaudeNative(string home) : INativeReader, IDeletable
 {
     // A record with no folder of its own is grouped here: the page needs a
     // string to group by, and "" would take its sidebar down (the other
@@ -38,6 +48,39 @@ internal sealed class ClaudeNative(string home) : INativeReader
     internal const string Unnamed = "(no folder recorded)";
 
     private readonly string projects = Path.Combine(home, "projects");
+
+    // Claude keeps each session as one <uuid>.jsonl under a project folder:
+    // deleting the session deletes that file.
+    public bool Delete(string nativeId)
+    {
+        if (nativeId.Length == 0 || nativeId.IndexOfAny(['/', '\\', ':']) >= 0)
+        {
+            return false;
+        }
+        if (!Directory.Exists(projects))
+        {
+            return false;
+        }
+        var removed = false;
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(projects))
+            {
+                var file = Path.Combine(dir, nativeId + ".jsonl");
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+                File.Delete(file);
+                removed = true;
+            }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        return removed;
+    }
 
     public IEnumerable<Session> Sessions()
     {
@@ -432,6 +475,22 @@ internal sealed class NativeCatalog
 
     // Find is one session of the CLIs' own records, by its workbench id or its
     // native one: what a page opened from history asks for after a restart.
+    // Delete removes one session's own record through its agent's reader;
+    // false when that reader cannot (its CLI owns the archive, or it was
+    // never found).
+    public bool Delete(string agent, string nativeId) =>
+        Reader(agent) is IDeletable d && d.Delete(nativeId);
+
+    // Reader is the native reader of an agent; Claude's is the fallback, as
+    // the Go side's default branch is.
+    private INativeReader Reader(string agent) => agent switch
+    {
+        "codex" => readers.OfType<CodexNative>().First(),
+        "agy" => readers.OfType<AgyNative>().First(),
+        "dsh" => readers.OfType<DshNative>().First(),
+        _ => readers.OfType<ClaudeNative>().First(),
+    };
+
     public Session? Find(string id)
     {
         foreach (var s in List())
@@ -453,13 +512,6 @@ internal sealed class NativeCatalog
         }
         var agent = id[..colon];
         var native = id[(colon + 1)..];
-        var reader = agent switch
-        {
-            "codex" => readers.OfType<CodexNative>().First(),
-            "agy" => (INativeReader)readers.OfType<AgyNative>().First(),
-            "dsh" => (INativeReader)readers.OfType<DshNative>().First(),
-            _ => readers.OfType<ClaudeNative>().First(),
-        };
-        return reader.History(native, agent, limit, before);
+        return Reader(agent).History(native, agent, limit, before);
     }
 }

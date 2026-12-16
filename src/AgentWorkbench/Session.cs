@@ -36,6 +36,14 @@ internal sealed class Session
 
     public string Key => NativeKey(Agent, NativeID);
 
+    // CanForget: this client may drop the row even when the CLI's own record
+    // could not be removed. True for the engines it drives itself (Claude,
+    // Codex, Antigravity, CodeBuddy — their sessions are this client's to
+    // list) and for a tool it only detected. False where the record belongs
+    // to another product the user keeps using (DeepSeek Harness), so a
+    // failure is reported instead of the row vanishing from the list.
+    public bool CanForget => Agent != "dsh";
+
     public static string NativeKey(string agent, string id) => agent + ":" + id;
 
     // Clean turns a folder a native record names into the one the page shows

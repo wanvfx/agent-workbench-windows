@@ -42,6 +42,7 @@ import { Button } from "../components/ui/button";
 import { ManualCopyDialog } from "../components/ManualCopyDialog";
 import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
+import { deletable, type AgentId } from "../lib/agents";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
 import { useI18n } from "../i18n";
@@ -175,10 +176,11 @@ function RowMenu({
   const [copied, setCopied] = useState("");
   const [manual, setManual] = useState<string | null>(null);
   const hidden = actions.prefs.hidden.includes(session.id);
-  // Codex archives and deletes threads natively; Antigravity deletes natively
-  // and hides instead of archiving; Claude Code keeps workbench-only hide.
+  // Archive is Codex's own (its thread/archive); every tool this client can
+  // delete gets Delete, which removes the CLI's own record then our row. A
+  // tool whose records this client cannot remove keeps Hide alone (archive.go).
   const canArchive = session.agent === "codex";
-  const canDelete = session.agent === "codex" || session.agent === "agy";
+  const canDelete = deletable.includes(session.agent as AgentId);
   const [pos, setPos] = useState({
     top: anchor.bottom + 4,
     left: anchor.right - 220,

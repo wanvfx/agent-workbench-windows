@@ -88,6 +88,11 @@ export const agentIds = (view: AgentsView): AgentId[] => Object.keys(view);
 export const pickable = (v: AgentView | undefined): boolean =>
   !!v && v.ready !== false && v.enabled !== false;
 
+// The tools whose sessions this client can remove: it deletes the CLI's own
+// record (Claude's .jsonl, DSH's session folder, agy's clean command, Codex's
+// thread) and then its own row. Used by the sidebar's Delete (archive.go).
+export const deletable: AgentId[] = ["claude", "codex", "agy", "codebuddy", "dsh"];
+
 // The last agents/setup answer, kept for the whole page so the picker opens
 // at once instead of waiting for the request (the server probes versions in
 // the background now, but a cached answer is still the fastest first paint).

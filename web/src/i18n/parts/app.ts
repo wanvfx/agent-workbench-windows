@@ -181,6 +181,8 @@ export const appPart = {
       "will be deleted from Codex, including the Codex app and CLI. This cannot be undone.",
     "app.delete.archiveHint":
       "To keep it out of the way instead, archive it.",
+    "app.delete.generic":
+      "will be deleted from {agent}, and from this workbench. This cannot be undone.",
     "app.preview.eyebrow": "LIVE PREVIEW",
     "app.preview.connect": "Connect a web preview",
     "app.preview.serverUrl": "Existing server URL",
@@ -406,6 +408,8 @@ export const appPart = {
     "app.delete.codex":
       "将从 Codex 中删除，包括 Codex 应用和 CLI。此操作无法撤销。",
     "app.delete.archiveHint": "如果只是想把它收起来，可以改为归档。",
+    "app.delete.generic":
+      "将从 {agent} 和本工作台中删除。此操作无法撤销。",
     "app.preview.eyebrow": "实时预览",
     "app.preview.connect": "连接网页预览",
     "app.preview.serverUrl": "现有服务器 URL",
