@@ -310,6 +310,7 @@ internal static class Agents
         var homePath = string.IsNullOrEmpty(chosenHome) ? defaultHome : chosenHome;
         return new JsonObject
         {
+            ["name"] = spec.Name,
             ["program"] = new JsonObject
             {
                 ["value"] = chosenProgram,

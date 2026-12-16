@@ -19,7 +19,7 @@ import { Textarea } from "../components/ui/textarea";
 import { SettingsDisclosure } from "../components/settings/SettingsDisclosure";
 import { useI18n } from "../i18n";
 
-type Agent = "claude" | "codex" | "agy";
+type Agent = string;
 
 const agentName = (a: string) =>
   a === "codex" ? "Codex" : a === "agy" ? "Antigravity" : "Claude";

@@ -13,7 +13,7 @@ import {
 } from "../lib/assistants";
 import { useI18n } from "../i18n";
 
-type Agent = "claude" | "codex" | "agy";
+type Agent = string;
 
 // Assistants used before they are set up (docs/architecture.md#assistants): what setting up makes,
 // the personal assistant's name and agent, and the folder for those who

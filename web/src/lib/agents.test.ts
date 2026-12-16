@@ -14,6 +14,7 @@ const view = (
   over: Partial<AgentView["home"]> = {},
   value = "",
 ): AgentView => ({
+  name: "Claude Code",
   program: { source: value ? "setting" : "path", value, candidates: [] },
   home: {
     source: "default",

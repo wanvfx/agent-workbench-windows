@@ -1,8 +1,13 @@
 // The Agents settings (internal/workbench/agents_api.go): which program runs
 // each agent and where it keeps its data, and signing a CLI in from here.
+//
+// An agent is any CLI the registry knows about (multi-tool plan §5.1), not a
+// fixed set: the id is a string and the list comes from /api/agents/setup.
 
-export type AgentId = "claude" | "codex" | "agy";
-export const AGENT_IDS: AgentId[] = ["claude", "codex", "agy"];
+export type AgentId = string;
+// The three engines this client drives; other tools are discovered at runtime.
+export const CORE_AGENTS: AgentId[] = ["claude", "codex", "agy"];
+export const AGENT_IDS: AgentId[] = CORE_AGENTS;
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -32,6 +37,7 @@ export type LoginState = {
 };
 
 export type AgentView = {
+  name: string;
   program: {
     value?: string;
     source: "setting" | "path";
@@ -60,10 +66,15 @@ export type AgentsView = Record<AgentId, AgentView>;
 export type AgentSetup = { path?: string; home?: string };
 export type AgentsSetup = Record<AgentId, AgentSetup>;
 
-// What Settings saved, as the form edits it.
+// The ids the view reports, in registry order; used where a component iterates
+// every tool instead of the fixed CORE_AGENTS.
+export const agentIds = (view: AgentsView): AgentId[] => Object.keys(view);
+
+// What Settings saved, as the form edits it. Every tool the view reports is
+// included, so a newly installed CLI's saved path and home are not dropped.
 export function setupOf(view: AgentsView): AgentsSetup {
   return Object.fromEntries(
-    AGENT_IDS.map((id) => [
+    agentIds(view).map((id) => [
       id,
       {
         path: view[id]?.program.value ?? "",
@@ -76,10 +87,11 @@ export function setupOf(view: AgentsView): AgentsSetup {
 const trim = (s?: string) => (s ?? "").trim();
 
 export function sameSetup(a: AgentsSetup, b: AgentsSetup): boolean {
-  return AGENT_IDS.every(
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...ids].every(
     (id) =>
-      trim(a[id].path) === trim(b[id].path) &&
-      trim(a[id].home) === trim(b[id].home),
+      trim(a[id]?.path) === trim(b[id]?.path) &&
+      trim(a[id]?.home) === trim(b[id]?.home),
   );
 }
 

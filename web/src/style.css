@@ -4477,6 +4477,26 @@ textarea {
   background: var(--foreground);
   color: var(--background);
 }
+.agent-switch .agent-select {
+  height: 24px;
+  max-width: 220px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+.agent-switch .agent-select:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.agent-switch .agent-select option {
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
 .new-meta {
   display: flex;
   align-items: center;
