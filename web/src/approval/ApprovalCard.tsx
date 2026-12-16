@@ -158,7 +158,8 @@ export function parseRequest(
   const v = record(request);
   const elicitation = parseElicitation(agent, request);
   if (elicitation) return { kind: "elicitation", elicitation };
-  if (agent === "claude") {
+  // CodeBuddy's approvals are Claude's: the same control_request shapes.
+  if (agent === "claude" || agent === "codebuddy") {
     const req = record(v.request);
     if (req.subtype !== "can_use_tool") return { kind: "unknown" };
     const name = text(req.tool_name);

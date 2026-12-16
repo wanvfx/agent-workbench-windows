@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 
 namespace AgentWorkbench;
 
@@ -128,7 +129,7 @@ internal static class ToolModes
         foreach (var raw in line.Split(','))
         {
             var id = raw.Trim().Trim('.', '"', '\'');
-            if (id.Length == 0 || id.Contains(' '))
+            if (id.Length == 0 || id.Contains(' ', StringComparison.Ordinal))
             {
                 continue;
             }
@@ -150,7 +151,7 @@ internal static class ToolModes
             foreach (var raw in line.Split(','))
             {
                 var id = raw.Trim().Trim('.', '"', '\'');
-                if (id.Length > 0 && !id.Contains(' '))
+                if (id.Length > 0 && !id.Contains(' ', StringComparison.Ordinal))
                 {
                     rows.Add((id, ToolModeName(id)));
                 }
@@ -191,7 +192,7 @@ internal static class ToolModes
             foreach (var raw in line[(open + 1)..close].Split(','))
             {
                 var id = raw.Trim();
-                if (id.Length > 0 && !id.Contains(' '))
+                if (id.Length > 0 && !id.Contains(' ', StringComparison.Ordinal))
                 {
                     rows.Add((id, id));
                 }
@@ -238,6 +239,15 @@ internal static class ToolModes
                 {
                     // Gone already.
                 }
+            }
+            // The reads are awaited with a bound of their own: a killed child
+            // may leave a pipe open in a grandchild, and waiting forever would
+            // hold this pool thread. What arrived is still the answer.
+            var both = Task.WhenAll(stdout, stderr);
+            if (!both.Wait(5_000))
+            {
+                return (stdout.IsCompletedSuccessfully ? stdout.Result : "") + "\n" +
+                       (stderr.IsCompletedSuccessfully ? stderr.Result : "");
             }
             return stdout.Result + "\n" + stderr.Result;
         }

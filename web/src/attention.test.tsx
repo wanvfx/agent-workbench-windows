@@ -49,7 +49,7 @@ describe("sessions that need you", () => {
       body: "Session codex:a",
     });
     expect(notificationFor(w("claude:b", "question")).title).toBe(
-      "Claude has a question for you",
+      "Claude Code has a question for you",
     );
   });
 

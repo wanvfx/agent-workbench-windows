@@ -1,4 +1,5 @@
 import { Pixels, PixelSvg } from "./pixel";
+import { agentName } from "../lib/about";
 
 // An assistant (Moss and the others alike): a box camera in 2:1 pixel isometry, its
 // red-coated lens on the front-left face and the agent it runs on shown on the
@@ -155,8 +156,7 @@ export function MossIcon({
   const n = big ? 32 : 16;
   const palette =
     kind === "agy" ? { ...MOSS_COLORS, C: "var(--agent-agy)" } : MOSS_COLORS;
-  const name =
-    kind === "codex" ? "Codex" : kind === "agy" ? "Antigravity" : "Claude";
+  const name = agentName(agent);
   return (
     <PixelSvg
       w={n}
