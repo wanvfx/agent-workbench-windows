@@ -66,6 +66,11 @@ export function modelName(models: ModelRef[] | undefined, id: string): string {
 }
 
 const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
+  mode: {
+    "accept-edits": "options.permissions.acceptEdits",
+    auto: "options.permissions.auto",
+    plan: "options.permissions.plan",
+  },
   permissions: {
     ":read-only": "options.permissions.readOnly",
     ":workspace": "options.permissions.workspace",
@@ -73,11 +78,16 @@ const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
     ":danger-full-access": "options.permissions.fullAccess",
     "full-access": "options.permissions.fullAccess",
     manual: "options.permissions.ask",
+    default: "options.permissions.ask",
     acceptEdits: "options.permissions.acceptEdits",
     "accept-edits": "options.permissions.acceptEdits",
     auto: "options.permissions.auto",
     dontAsk: "options.permissions.dontAsk",
     bypassPermissions: "options.permissions.bypass",
+    plan: "options.permissions.plan",
+    "read-only": "options.permissions.readOnly",
+    "workspace-write": "options.permissions.workspace",
+    "danger-full-access": "options.permissions.fullAccess",
   },
   speed: {
     default: "options.speed.standard",
