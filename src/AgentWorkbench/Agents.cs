@@ -200,9 +200,36 @@ internal static class Proc
     }
 
     // Version asks the CLI its version, once per binary until it changes
-    // (about.go does the same, and caches by size and time).
+    // (about.go does the same, and caches by size and time). The cache also
+    // keeps an empty answer, so a CLI that prints nothing (or hangs) is not
+    // probed again on every page load.
+    private static readonly object VersionMu = new();
+    private static readonly Dictionary<string, string> Versions = new();
+
     public static string Version(string binary)
     {
+        string key;
+        try
+        {
+            var info = new FileInfo(binary);
+            if (!info.Exists)
+            {
+                return "";
+            }
+            key = $"{binary}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+        lock (VersionMu)
+        {
+            if (Versions.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+        }
+        var line = "";
         try
         {
             var psi = new ProcessStartInfo(binary, "--version")
@@ -213,18 +240,21 @@ internal static class Proc
                 CreateNoWindow = true,
             };
             using var p = Process.Start(psi);
-            if (p == null)
+            if (p != null)
             {
-                return "";
+                line = (p.StandardOutput.ReadLine() ?? "").Trim();
+                p.WaitForExit(5000);
             }
-            var line = p.StandardOutput.ReadLine() ?? "";
-            p.WaitForExit(5000);
-            return line.Trim();
         }
         catch (Exception)
         {
-            return "";
+            // A CLI that does not answer is left empty, like Help() above.
         }
+        lock (VersionMu)
+        {
+            Versions[key] = line;
+        }
+        return line;
     }
 }
 
