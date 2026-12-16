@@ -29,7 +29,7 @@ internal sealed partial class Manager
         }
         lock (mu)
         {
-            if (r.Turn && steer)
+            if (r.Turn && steer && r.Session.Agent != "dsh")
             {
                 Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject { ["steered"] = true }));
                 r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics)));
@@ -43,8 +43,45 @@ internal sealed partial class Manager
             Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject()));
             r.Reply = "";
             BeginTurn(r);
-            r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics)));
+            if (r.Session.Agent == "dsh")
+            {
+                // DeepSeek Harness: one headless process per message.
+                DshStartTurn(r, text);
+            }
+            else
+            {
+                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics)));
+            }
             return new SteerResult(false, false, true, "");
+        }
+    }
+
+    // DshStartTurn runs one DeepSeek headless task for a message:
+    //   node bin.js headless --json [--session-id <native>] <text>
+    // Its stdout is newline-delimited JSON events; "final" (or the process
+    // exiting) ends the turn (ManagerReceive.DshRecord).
+    private void DshStartTurn(Runtime r, string text)
+    {
+        var run = r.Session.Run ?? Agents.RunFor("dsh");
+        if (run == null || !DshCli.Available)
+        {
+            Emit(r.Session.ID, "error", new JsonObject { ["message"] = "the dsh CLI was not found (install DeepSeek Harness or set DSH_INSTALL_DIR)" });
+            EndTurn(r, true);
+            return;
+        }
+        try
+        {
+            DirectProcess? started = null;
+            started = DirectProcess.Start(
+                run.Binary, DshCli.Args(r.Session, text), r.Session.Cwd, run.Env,
+                msg => OnMessage(r, msg),
+                err => OnExit(r, err, started));
+            r.Proc = started;
+        }
+        catch (Exception ex)
+        {
+            Emit(r.Session.ID, "error", new JsonObject { ["message"] = ex.Message });
+            EndTurn(r, true);
         }
     }
 
@@ -84,6 +121,7 @@ internal sealed partial class Manager
         r.Turn = true;
         r.Interrupted = false;
         r.StopAsked = false;
+        r.DshFinal = false;
         r.AgyPrompts.Clear();
         r.Session.Status = "running";
         r.Last = DateTime.UtcNow;
@@ -214,6 +252,13 @@ internal sealed partial class Manager
                 return;
             }
             r.Interrupted = true;
+            if (r.Session.Agent == "dsh")
+            {
+                // One headless process per message: stopping it ends the turn.
+                r.Proc.Stop();
+                EndTurn(r, false);
+                return;
+            }
             switch (r.Session.Agent)
             {
                 case "codex":
@@ -281,6 +326,12 @@ internal sealed partial class Manager
     private void ApplyOptions(Runtime r)
     {
         if (r.Proc == null || !r.Ready)
+        {
+            return;
+        }
+        // DeepSeek Harness runs one headless process per message; there is no
+        // live engine to send settings to.
+        if (r.Session.Agent == "dsh")
         {
             return;
         }

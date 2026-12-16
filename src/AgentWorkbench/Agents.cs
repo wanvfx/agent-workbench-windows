@@ -263,7 +263,7 @@ internal static class Proc
     {
         foreach (var spec in Registry.All)
         {
-            var path = LookPath(spec.Binary);
+            var path = spec.Id == "dsh" && DshCli.BinJs is { } dshBin ? dshBin : LookPath(spec.Binary);
             if (path != null)
             {
                 Version(path);
@@ -297,13 +297,25 @@ internal static class Proc
         var line = "";
         try
         {
-            var psi = new ProcessStartInfo(binary, "--version")
+            // A .js CLI (DeepSeek Harness's bin.js) runs under node.
+            var isScript = binary.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
+            var node = isScript ? LookPath("node") : null;
+            if (isScript && node == null)
+            {
+                return "";
+            }
+            var psi = new ProcessStartInfo(isScript ? node! : binary)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            if (isScript)
+            {
+                psi.ArgumentList.Add(binary);
+            }
+            psi.ArgumentList.Add("--version");
             using var p = Process.Start(psi);
             if (p != null)
             {
@@ -367,6 +379,11 @@ internal static class Agents
     {
         var name = spec.Id;
         var path = chosenProgram.Length > 0 ? chosenProgram : (Proc.LookPath(spec.Binary) ?? "");
+        if (spec.Id == "dsh" && chosenProgram.Length == 0 && DshCli.BinJs is { } dshBin)
+        {
+            // The real CLI script, not the (possibly stale) npm shim.
+            path = dshBin;
+        }
         if (chosenHome.Length == 0 && spec.HomeEnv.Length > 0)
         {
             chosenHome = Environment.GetEnvironmentVariable(spec.HomeEnv) ?? "";
@@ -421,6 +438,12 @@ internal static class Agents
         var spec = Registry.Find(agent);
         var binaryName = spec?.Binary ?? agent;
         var chosenProgram = Setting?.Invoke("agents.program." + agent) ?? "";
+        // DeepSeek Harness: its desktop app ships the CLI as a node script and
+        // the npm shim on PATH may be stale, so prefer the script when found.
+        if (agent == "dsh" && chosenProgram.Length == 0 && DshCli.Available)
+        {
+            return new AgentRun(DshCli.Node!, null);
+        }
         var binary = chosenProgram.Length > 0
             ? (File.Exists(chosenProgram) ? chosenProgram : null)
             : Proc.LookPath(binaryName);

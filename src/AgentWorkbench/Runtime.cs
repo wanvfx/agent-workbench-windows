@@ -40,6 +40,9 @@ internal sealed class Runtime
     public bool Interrupted { get; set; }
     // The engine started this turn itself (a Codex goal), not the page.
     public bool SelfTurn { get; set; }
+    // dsh: the headless run already reported its "final" event, so a non-zero
+    // exit after it is not a second error.
+    public bool DshFinal { get; set; }
     // What the page last saw as the turn's blocks; the status event carries a
     // count so a page can tell a stale tail from a live one.
     public int Generation { get; set; }
