@@ -32,10 +32,79 @@ internal sealed partial class Manager
                 case "agy":
                     AgyRecord(r, v);
                     break;
+                case "dsh":
+                    DshRecord(r, v);
+                    break;
                 default:
                     ClaudeRecord(r, v);
                     break;
             }
+        }
+    }
+
+    // ---- DeepSeek: headless --json -----------------------------------------
+    //
+    // One `dsh headless --json` process per message writes newline-delimited
+    // events: session, status (turn_start/step_start/step_end/turn_end),
+    // thinking, text, tool_call, tool_result, final. The page's transcript
+    // reads Claude's shapes for dsh too, so the committed reply is emitted as
+    // an assistant record.
+
+    private void DshRecord(Runtime r, JsonObject v)
+    {
+        var type = Json.Str(v["type"]);
+        switch (type)
+        {
+            case "session":
+                {
+                    var sid = Json.Str(v["sessionId"]);
+                    if (sid.Length > 0 && sid != r.Session.NativeID)
+                    {
+                        MoveToNative(r, sid);
+                    }
+                    return;
+                }
+            case "text":
+                r.Reply += Json.Str(v["text"]);
+                return;
+            case "thinking":
+                return;
+            case "final":
+                {
+                    r.DshFinal = true;
+                    var text = Json.Str(v["text"]);
+                    if (text.Length > 0)
+                    {
+                        r.Reply = text;
+                        Emit(r.Session.ID, "native", new JsonObject
+                        {
+                            ["type"] = "assistant",
+                            ["uuid"] = "dsh:" + Id.Next(),
+                            ["message"] = new JsonObject
+                            {
+                                ["id"] = "dsh:" + Id.Next(),
+                                ["role"] = "assistant",
+                                ["content"] = new JsonArray
+                                {
+                                    new JsonObject { ["type"] = "text", ["text"] = text },
+                                },
+                            },
+                        });
+                    }
+                    var reason = Json.Obj(v["reason"]);
+                    var failed = Json.Str(reason["kind"]) == "error";
+                    if (failed)
+                    {
+                        var message = Json.Str(Json.Obj(reason["error"])["message"]);
+                        Emit(r.Session.ID, "error", new JsonObject { ["message"] = message.Length > 0 ? message : "the dsh turn failed" });
+                    }
+                    EndTurn(r, failed);
+                    return;
+                }
+            default:
+                // status / tool_call / tool_result: nothing to add to the
+                // transcript yet.
+                return;
         }
     }
 

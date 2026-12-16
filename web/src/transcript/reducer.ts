@@ -355,7 +355,9 @@ export function applyEvent(d: Draft, e: WorkbenchEvent, ctx: Context) {
         text(data.cwd) ||
         text(record(record(data.params).item).cwd) ||
         undefined;
-      if (ctx.agent === "claude") applyClaude(d, data, ctx);
+      // DeepSeek Harness (dsh) records are projected into Claude's shapes by
+      // the backend, so they take the Claude reader too.
+      if (ctx.agent === "claude" || ctx.agent === "dsh") applyClaude(d, data, ctx);
       else if (ctx.agent === "codex") applyCodex(d, data, ctx);
       else applyAgy(d, data, ctx);
       d.cwd = undefined;

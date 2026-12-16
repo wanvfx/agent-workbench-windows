@@ -90,6 +90,19 @@ internal sealed partial class Manager
             {
                 return r;
             }
+            // DeepSeek Harness runs one process per message (headless mode):
+            // there is no long-lived engine to start before the first message.
+            if (r.Session.Agent == "dsh")
+            {
+                r.Ready = true;
+                if (r.Session.Status is "sleeping" or "stopped" or "starting")
+                {
+                    r.Session.Status = "idle";
+                }
+                Store.Save(r.Session);
+                Emit(r.Session.ID, "status", r.Session.ToJson());
+                return r;
+            }
             r.Ready = false;
             r.Session.Status = "starting";
             Store.Save(r.Session);
@@ -103,12 +116,14 @@ internal sealed partial class Manager
                     return null;
                 }
                 var protocol = Protocols.For(r.Session.Agent);
+                DirectProcess? started = null;
                 try
                 {
-                    r.Proc = DirectProcess.Start(
+                    started = DirectProcess.Start(
                         run.Binary, run.Args(r.Session), r.Session.Cwd, run.Env,
                         msg => OnMessage(r, msg),
-                        err => OnExit(r, err));
+                        err => OnExit(r, err, started));
+                    r.Proc = started;
                     launched = true;
                 }
                 catch (Exception ex)
@@ -250,10 +265,22 @@ internal sealed partial class Manager
     // OnExit is the engine ending: what waits for the user is released, and
     // a stop the client asked for is a sleep, not a failure (manager.go's
     // stoppedOnRequest).
-    private void OnExit(Runtime r, Exception? err)
+    private void OnExit(Runtime r, Exception? err, IProcess? from = null)
     {
         lock (mu)
         {
+            // A process that has been replaced by a newer one (DeepSeek
+            // Harness runs one per message) must not clear the new one.
+            if (from != null && r.Proc != null && !ReferenceEquals(r.Proc, from))
+            {
+                return;
+            }
+            // dsh's "final" event already reported the outcome; a non-zero
+            // exit code after it is not a second error.
+            if (r.Session.Agent == "dsh" && r.DshFinal)
+            {
+                err = null;
+            }
             r.Proc = null;
             r.Ready = false;
             r.Turn = false;
