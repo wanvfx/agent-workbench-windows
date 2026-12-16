@@ -285,6 +285,13 @@ export function useAgentControls({
       );
       setData(v);
       setOptions(v.options);
+      // A changed model is also written into the CLI's own config, so the
+      // tool keeps it as its default (multi-tool plan §5.2).
+      if (next.model && next.model !== options.model) {
+        void request(`agents/${session.agent}/model`, "POST", {
+          model: next.model,
+        }).catch(() => {});
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -845,13 +852,20 @@ export function NewSessionOptions({
               fallback={name(fallback)}
               items={items}
               loading={loading}
-              onChange={(v) =>
+              onChange={(v) => {
                 onChange({
                   ...value,
                   ...(key === "model" ? { effort: "", speed: "" } : {}),
                   [key]: v,
-                })
-              }
+                });
+                // Picking a model also writes it into the CLI's own config
+                // (multi-tool plan §5.2), so the tool keeps it as its default.
+                if (key === "model" && v) {
+                  void request(`agents/${agent}/model`, "POST", {
+                    model: v,
+                  }).catch(() => {});
+                }
+              }}
             />
           );
         })}

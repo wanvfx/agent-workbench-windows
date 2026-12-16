@@ -429,6 +429,14 @@ internal sealed class Server : IDisposable
                     await SendJson(res, 200, CcSwitch.Capabilities(capAgent)).ConfigureAwait(false);
                     return;
                 }
+            case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/model", StringComparison.Ordinal) && m == "POST":
+                {
+                    var modelAgent = p["agents/".Length..^"/model".Length];
+                    var mbody = await Read(req).ConfigureAwait(false);
+                    var (ok, err, backup) = AgentConfig.SetModel(modelAgent, Json.Str(mbody["model"]));
+                    await SendJson(res, ok ? 200 : 400, new JsonObject { ["ok"] = ok, ["error"] = err, ["backup"] = backup }).ConfigureAwait(false);
+                    return;
+                }
             case "events":
                 await Events(req, res, q["session"] ?? "", q["after"] ?? "").ConfigureAwait(false);
                 return;
