@@ -1,6 +1,6 @@
 # 多 AI 工具接管方案（借鉴 CC Switch）
 
-> 状态：方案设计（尚未改代码）
+> 状态：**M1–M6 已实现并验证**（见文末「实现记录」）
 > 调研时间：2026-12-16
 > 涉及仓库：`wanvfx/agent-workbench-windows`（C# 客户端）、上游 `winkidney/agent-workbench`（Go 版）
 > 参考项目：`farion1231/cc-switch`（https://github.com/farion1231/cc-switch）
@@ -257,3 +257,25 @@ CC Switch 是 Tauri 2 桌面应用，支持 19 种工具（Claude Code、Claude 
 
 - 本方案基于 2026-12-16 的代码与 CC Switch 本地数据调研；实施前需逐项实测；
 - 上游 Go 版同样只有三种工具，如要上游也支持，需要两边同步改。
+
+---
+
+## 11. 实现记录（2026-12-16）
+
+| 里程碑 | 提交 | 内容 |
+|---|---|---|
+| M1 | `91d21f8` | `Registry.All` 18 个工具；`Agents.View/One/RunFor`、`About`、`Program` doctor、`agents/setup` PUT 改为遍历注册表；`Agents.One` 返回 `name`；实测 `/api/agents/setup` 返回 18 个工具 |
+| M1 perf | `124002d` | `Proc.Version` 按 binary size+time 缓存；首次 8.9s → 二次 0.057s |
+| M2 | `4b19e04` | `AgentId` 改 `string`、`agentIds(view)`；`setupOf/sameSetup` 遍历全部工具；`NewSession` 三按钮改单个 `<select>`（只列已安装工具，名字来自后端 `name`）；实测 15 个已安装工具，切 CodeBuddy 后标题更新 |
+| M3 | `f2bce93` | 新增 `CcSwitch.cs` 只读 `~/.cc-switch/cc-switch.db`，按 `app_type` 解析 `settings_config` 模型；`capabilities` 返回模型列表；实测 claude 6 个、codex 4 个模型 |
+| M4 | `725c60e` | 新增 `AgentConfig.cs`：Claude 写 `~/.claude/settings.json` 的 `env.ANTHROPIC_MODEL`，Codex 改 `~/.codex/config.toml` 的 `model` 行，写前备份 `.bak-时间戳` + 原子写入；`POST /api/agents/{id}/model`；前端选模型时调用。实测写入成功、其他字段保留、生成备份（测试后已恢复原状） |
+| M5 | `9ebe66f` | CodeBuddy CLI 复用 Claude 协议：专用参数集去掉它不支持的 `--permission-prompt-tool`；`ClaudeTakes.Run` 按 binary 探测 help。实测 codebuddy 会话可启动、发送、收到 assistant 消息与 turn 结束（当前账号未登录，返回 Authentication required，属账号问题） |
+| M6 | `f82ca31` | `Protocols.Supports()` 标记 4 个可对话工具；`Agents.One` 返回 `conversation`；前端下拉对 `conversation=false` 禁用并提示「仅配置管理，暂不支持对话」；当前选中的不可对话工具自动回退。全量回归：前端 545 项 + C# 11 项测试通过 |
+
+**当前可对话**：claude、codex、agy、codebuddy。**仅配置管理**：gemini、opencode、kimi、grok、copilot、mcode、omp、pi、hermes、dsh、openclaw（待后续协议适配）。
+
+**已知限制**：
+- CodeBuddy 会话未登录时返回 `Authentication required`，需要用户先在该 CLI 登录；
+- 其他 11 个工具仅能检测、读配置（CC Switch 模型）、写模型（Claude/Codex），不能对话；
+- 模型写入仅支持 Claude 与 Codex（其他工具的配置文件格式尚未适配）；
+- 无原生记录读取器的工具（codebuddy 等）历史记录不显示。
