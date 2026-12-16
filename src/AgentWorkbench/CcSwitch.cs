@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
@@ -399,6 +400,9 @@ internal static class AgentModes
     {
         // agy --mode: accept-edits, auto, plan.
         "agy" => [("accept-edits", "Accept edits"), ("auto", "Auto"), ("plan", "Plan")],
+        // DSH's modes are its agent presets: the shipped five and whatever the
+        // user made, read from the install and ~/.dsh/.agent-presets.
+        "dsh" => [.. DshPresets.All().Select(p => (p.Id, p.Name))],
         _ => [],
     };
 
