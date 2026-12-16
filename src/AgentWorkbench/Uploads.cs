@@ -44,6 +44,35 @@ internal sealed class Uploaded
         return new Uploaded { ID = id, Mime = mime, Base64 = Convert.ToBase64String(data) };
     }
 
+    // SaveFile keeps any file the composer was given (a document, a log), not
+    // only an image: the reply names it by id, and the page downloads it back.
+    public static Uploaded SaveFile(byte[] data, string name)
+    {
+        if (data.Length == 0)
+        {
+            throw new ArgumentException("a file is empty");
+        }
+        var id = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant()[..32];
+        Directory.CreateDirectory(Paths.UploadsDir);
+        var path = System.IO.Path.Combine(Paths.UploadsDir, id);
+        if (!File.Exists(path))
+        {
+            File.WriteAllBytes(path, data);
+        }
+        // The name rides beside the bytes so a download keeps it.
+        var safe = string.Concat((name ?? "file").Split(System.IO.Path.GetInvalidFileNameChars()));
+        if (safe.Length > 0)
+        {
+            File.WriteAllText(path + ".name", safe);
+        }
+        return new Uploaded
+        {
+            ID = id,
+            Mime = Sniff(data) is { Length: > 0 } m ? m : "application/octet-stream",
+            Base64 = Convert.ToBase64String(data),
+        };
+    }
+
     // Load reads one back, by id; null when it is gone.
     public static Uploaded? Load(string id)
     {
