@@ -279,3 +279,31 @@ CC Switch 是 Tauri 2 桌面应用，支持 19 种工具（Claude Code、Claude 
 - 其他 11 个工具仅能检测、读配置（CC Switch 模型）、写模型（Claude/Codex），不能对话；
 - 模型写入仅支持 Claude 与 Codex（其他工具的配置文件格式尚未适配）；
 - 无原生记录读取器的工具（codebuddy 等）历史记录不显示。
+
+---
+
+## 12. 协议实测记录（2026-12-16）与 DSH 支持（提交 `df9ebbf`）
+
+### 12.1 各工具非交互协议实测
+
+| 工具 | 非交互入口 | 实测结果 |
+|---|---|---|
+| codebuddy | `codebuddy -p --input-format stream-json --output-format stream-json` | 兼容 Claude 协议；能启动/收消息；账号未登录返回 Authentication required |
+| kimi | `kimi -p "<prompt>" --output-format stream-json` | 不支持 `--input-format`、`--verbose`；`-p` 模式输出 `{"role":"meta","type":"system.version",...}`；实测返回 `Prompt turn ended with reason: failed` |
+| grok | `grok -p "<prompt>" --output-format streaming-json` | 输出 `{"type":"error","message":"Not signed in..."}`，未登录 |
+| hermes | `hermes chat -q "<prompt>" -Q --max-turns 1` | 输出 `Hermes is not connected to any AI provider yet` |
+| gemini | `gemini -p "<prompt>" --output-format stream-json` | 被自身 `~/.gemini/settings.json` 配置错误阻断（`mcpServers.obsidian-vault` 未识别键）+ 无 auth |
+| opencode | `opencode run --format json "<prompt>"` | ✅ 正常回复 OK；输出 JSON 事件 `step_start` / `text` / `step_finish`（含 `sessionID`）；支持 `--session`/`-c` 续接 |
+| omp | `omp -p "<prompt>" --mode=json` | ✅ 正常回复 OK；输出 JSON 事件 `session` / `agent_start` / `turn_start` / `message_start` / ...；支持 `-c`/`-r` |
+| dsh | `node bin.js headless --json "<task>"` | ✅ 协议可用：输出 `session` / `status` / `thinking` / `text` / `tool_call` / `tool_result` / `final`；当前缺 `DEEPSEEK_API_KEY` |
+| pi | — | help 提示 `No models available. Use /login` |
+| mcode / copilot / openclaw | — | 有 `serve`/`acp`/`--print` 等入口，待逐个适配 |
+
+### 12.2 DSH（DeepSeek Harness）支持
+
+- **发现**：`DSH_INSTALL_DIR` 环境变量 → 注册表 `DeepSeek Harness` 的 `InstallLocation`（`<loc>\resources\app\dsh\node_modules\@deepseek-ai\dsh\lib\bin.js`）→ npm shim 同目录；用 `node` 运行 `bin.js`（`Dsh.cs` 的 `DshCli`）。
+- **协议**：`node bin.js headless --json [--session-id <native>] <text>`，**每条用户消息启动一次**一次性进程；stdout 是 NDJSON 事件；`session` 事件给出 `sessionId` → 会话迁移到 `dsh:<sessionId>`；`final` 事件结束回合（`error` 时 emit error 并 `EndTurn(failed)`）。
+- **Manager**：`Start` 对 dsh 直接就绪（无常驻进程）；`Send` 走 `DshStartTurn`；`OnMessage` 增加 `dsh` 分支 `DshRecord`；`OnExit` 加进程归属检查避免一次性进程竞态；`DshFinal` 抑制 `final` 之后的退出码重复报错。
+- **前端**：`transcript/model.ts` 的 `Agent` 加 `"dsh"`；`reducer.ts` 中 dsh 走 `applyClaude`（后端把 `final` 文本投影成 Claude 的 assistant 记录）。
+- **实测**：`/api/agents/setup` 的 dsh 返回 `conversation=true`、`path=...\bin.js`、`version=0.3.0-rc.2`；创建 dsh 会话 → 发送消息 → nativeId `dsh:session-...` → 缺 API key 报错 → 状态回到 idle（无重复错误）。
+- **限制**：DSH headless 需要 `DEEPSEEK_API_KEY`（或通过 DSH 的 Models 页面写入凭据）；dsh 原生会话文件是 zstd 压缩的 JSONL，历史读取未实现（刷新后历史为空）。
