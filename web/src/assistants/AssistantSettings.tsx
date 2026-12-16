@@ -95,14 +95,19 @@ export function AssistantSettings({
   // Its icon (docs/architecture.md#files-and-settings): a drawing's name, or "file" for its uploaded image.
   const [icon, setIcon] = useState(a.icon || DEFAULT_ICON);
   // Its own session settings, per agent (docs/architecture.md#files-and-settings), and what an unset one
-  // falls back to (Settings → Agents).
-  const [options, setOptions] = useState<Partial<Record<Agent, Options>>>(
-    () => ({
+  // falls back to (Settings → Agents). Every tool the assistant names is
+  // carried, so a tool outside the old three keeps its saved settings.
+  const [options, setOptions] = useState<Partial<Record<Agent, Options>>>(() => {
+    const start: Partial<Record<Agent, Options>> = {
       claude: table(a.options?.claude),
       codex: table(a.options?.codex),
       agy: table(a.options?.agy),
-    }),
-  );
+    };
+    for (const [id, t] of Object.entries(a.options ?? {})) {
+      start[id] = table(t);
+    }
+    return start;
+  });
   const [fallbacks, setFallbacks] = useState<Options>({});
   useEffect(() => {
     let live = true;
@@ -143,7 +148,13 @@ export function AssistantSettings({
     if (icon !== (a.icon || DEFAULT_ICON))
       patch.icon = icon === "file" ? "icon.png" : icon;
     const changedOptions: Partial<Record<Agent, Options>> = {};
-    for (const v of ["claude", "codex", "agy"] as Agent[])
+    // Every tool this dialog showed a table for, not a fixed three: a tool the
+    // assistant already names keeps its settings editable.
+    const tables = new Set<Agent>([
+      ...Object.keys(options),
+      ...Object.keys(a.options ?? {}),
+    ]);
+    for (const v of tables)
       if (!sameTable(options[v], a.options?.[v]))
         changedOptions[v] = table(options[v]);
     if (Object.keys(changedOptions).length) patch.options = changedOptions;

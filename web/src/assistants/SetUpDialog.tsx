@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { api } from "../lib/api";
 import { agentName } from "../lib/about";
+import { agentIds, pickable, type AgentsView } from "../lib/agents";
 import {
   assistantsChanged,
   LANGUAGES,
@@ -32,6 +33,30 @@ export function SetUpDialog({
   const { t: tr } = useI18n();
   const [name, setName] = useState(MAIN_NAME);
   const [agent, setAgent] = useState<Agent>(defaultAgent || "claude");
+  // The tools the assistant may start on: the ones a conversation can start
+  // with now (the picker's own rule), plus the current choice so the select
+  // always has a matching entry.
+  const [agentChoices, setAgentChoices] = useState<Agent[]>([
+    "claude",
+    "codex",
+    "agy",
+  ]);
+  useEffect(() => {
+    let live = true;
+    void api<AgentsView>("agents/setup")
+      .then((v) => {
+        if (!live) return;
+        const ids = agentIds(v).filter((id) => pickable(v[id]));
+        const cur = defaultAgent;
+        setAgentChoices(
+          cur && !ids.includes(cur) ? [...ids, cur] : ids.length ? ids : ["claude"],
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [defaultAgent]);
   const [root, setRoot] = useState("~/assistants");
   const [language, setLanguage] = useState<Language>(browserLanguage);
   const [busy, setBusy] = useState(false);
@@ -105,23 +130,19 @@ export function SetUpDialog({
             <span className="routine-label">
               {tr("assistants.setup.defaultAgent")}
             </span>
-            <div
-              className="agent-switch"
-              role="radiogroup"
-              aria-label={tr("assistants.setup.defaultAgent")}
-            >
-              {(["claude", "codex", "agy"] as Agent[]).map((a) => (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={agent === a}
-                  key={a}
-                  className={agent === a ? "on" : ""}
-                  onClick={() => setAgent(a)}
-                >
-                  {agentName(a)}
-                </button>
-              ))}
+            <div className="agent-switch">
+              <select
+                className="agent-select"
+                aria-label={tr("assistants.setup.defaultAgent")}
+                value={agent}
+                onChange={(e) => setAgent(e.target.value)}
+              >
+                {agentChoices.map((a) => (
+                  <option key={a} value={a}>
+                    {agentName(a)}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
           <div className="routine-row">
