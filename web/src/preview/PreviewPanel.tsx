@@ -721,7 +721,12 @@ function TabView({
             }
             {...(page.mode === "file"
               ? {
-                  src: page.preview.fileUrl + (load ? `?r=${load}` : ""),
+                  // A reload asks again (?r=), and a link to a section opens
+                  // the page there.
+                  src:
+                    page.preview.fileUrl +
+                    (load ? `?r=${load}` : "") +
+                    (tab.anchor ? `#${tab.anchor}` : ""),
                   sandbox: fileFrameSandbox(page.preview.entry),
                   referrerPolicy: "no-referrer" as const,
                 }
