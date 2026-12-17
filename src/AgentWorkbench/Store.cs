@@ -64,6 +64,19 @@ CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);");
         }
     }
 
+    // Unset drops one setting: a value that belonged to something no longer
+    // there (a session's settings under a token it has left behind).
+    public void Unset(string key)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM settings WHERE key=$k";
+            cmd.Parameters.AddWithValue("$k", key);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     // Append records one event and returns its place in the stream: the id
     // is the cursor the page resumes after (store.go's events).
     public long Append(string session, string kind, JsonNode? data)
