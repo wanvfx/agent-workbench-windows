@@ -469,8 +469,22 @@ internal sealed partial class Manager
         if (before != r.Session.ID)
         {
             Store.Remove(before);
+            // The settings were filed under the token the session had before
+            // the engine named it; they move with it, and the token's own
+            // entry goes: every new session starts under the same empty
+            // native id, so leaving it would hand one session's settings to
+            // the next.
+            var tokenKey = "options:" + Session.NativeKey(r.Session.Agent, "");
+            if (Store.Get(tokenKey) is { Length: > 0 } json)
+            {
+                Store.Set("options:" + r.Session.ID, json);
+                Store.Unset(tokenKey);
+            }
         }
         Store.Save(r.Session);
+        // The row is the session's own settings now, whether they came with
+        // the token or from the engine's answer.
+        Store.Set("options:" + r.Session.Key, r.Options.ToJson().ToJsonString());
         Emit(r.Session.ID, "status", r.Session.ToJson().DeepClone().AsObject().Also(o => o["previousId"] = before));
     }
 

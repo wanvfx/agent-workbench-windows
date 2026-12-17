@@ -44,6 +44,9 @@ internal sealed partial class Manager
             var r = new Runtime { Session = s, Options = options ?? new Options() };
             sessions[s.ID] = r;
             Store.Save(s);
+            // The settings a session starts with are its own from the first
+            // moment: kept beside the row, so a restart still has them.
+            Store.Set("options:" + s.Key, r.Options.ToJson().ToJsonString());
             Emit(s.ID, "status", s.ToJson());
         }
         return s;
