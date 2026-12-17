@@ -18,12 +18,21 @@ export function cachedCapabilities<T>(
 
 // Failed reads (the CLI missing or signed out) are not kept: the next read
 // tries again rather than showing the error from a cache.
+//
+// An answer that carried nothing is not kept either. The backend reads a
+// tool's own roster in the background, so the first request after a start can
+// come back empty and fill in a moment later; caching that would leave the
+// pills blank until the page was reloaded.
 export function keepCapabilities(
   agent: string,
   cwd: string,
-  meta: { error?: string },
+  meta: { error?: string; models?: unknown[]; modes?: unknown[] },
 ) {
   if (meta.error) return;
+  const empty =
+    (meta.models?.length ?? 0) === 0 &&
+    (meta.modes?.length ?? 0) === 0;
+  if (empty) return;
   kept.set(keyOf(agent, cwd), meta);
   latest.set(agent, meta);
 }

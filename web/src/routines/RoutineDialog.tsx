@@ -277,6 +277,10 @@ export function RoutineDialog({
                       label={tr("routines.dialog.agent")}
                       value={d.agent}
                       options={agentChoices}
+                      // The picker sits at the row's right edge, so its list
+                      // opens leftwards: opening right would push the dialog
+                      // wider and put a scrollbar along the bottom.
+                      className="agent-picker-end"
                       onChange={(agent) => set({ agent })}
                     />
                   </div>
