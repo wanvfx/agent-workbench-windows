@@ -394,9 +394,24 @@ internal sealed partial class Manager
             case "opencode":
                 // OpenCode names its own config ids: model, effort and mode
                 // (build/plan). It has no permission option, so none is sent.
+                // Its models come from its service and rotate, so a saved one
+                // may be gone: saying so beats letting the CLI refuse it every
+                // turn, with the page still showing the name.
                 if (o.Model.Length > 0)
                 {
-                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_model:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "model", ["value"] = o.Model } });
+                    var roster = ToolModels.Models("opencode");
+                    if (roster.Count > 0 && !roster.Exists(m => string.Equals(m.Id, o.Model, StringComparison.Ordinal)))
+                    {
+                        Emit(r.Session.ID, "error", new JsonObject
+                        {
+                            ["message"] = $"the model {o.Model} is no longer offered by opencode; pick another",
+                        });
+                        r.Effective.Model = "";
+                    }
+                    else
+                    {
+                        r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_model:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "model", ["value"] = o.Model } });
+                    }
                 }
                 if (o.Effort.Length > 0)
                 {

@@ -28,6 +28,8 @@ internal sealed class Server : IDisposable
     private readonly Assistants assistants;
     // The shells the preview panel opens, one per tab.
     private readonly Terminals terminals = new();
+    // Stops the background loops when the client closes.
+    private readonly CancellationTokenSource stop = new();
     private readonly NativeCatalog catalog;
     private readonly DateTime started = DateTime.UtcNow;
     private readonly string listen;
@@ -77,6 +79,35 @@ internal sealed class Server : IDisposable
         _ = System.Threading.Tasks.Task.Run(ToolModes.Warm);
         // A tool that names its own models (OpenCode) is asked the same way.
         _ = System.Threading.Tasks.Task.Run(ToolModels.Warm);
+        // And asked again on the page's own schedule: OpenCode serves its
+        // model list, so it changes while the binary does not.
+        ToolModels.SetTtl(RefreshMinutes());
+        _ = System.Threading.Tasks.Task.Run(RefreshLoop);
+    }
+
+    // RefreshLoop re-reads the option rosters on the interval Settings shows,
+    // until the client stops.
+    private async Task RefreshLoop()
+    {
+        while (!stop.Token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(RefreshMinutes()), stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            try
+            {
+                RefreshOptions();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("options refresh: " + ex.Message);
+            }
+        }
     }
 
     private bool Flag(string key, bool fallback = false)
@@ -115,7 +146,7 @@ internal sealed class Server : IDisposable
     // (optionsRefresh.go): how often options are read again and when they were.
     private JsonObject OptionsRefreshView()
     {
-        var minutes = int.TryParse(manager.Store.Get("pref.optionsRefreshMinutes"), out var n) ? n : 60;
+        var minutes = RefreshMinutes();
         var last = manager.Store.Get("pref.optionsRefreshed");
         return new JsonObject
         {
@@ -123,6 +154,26 @@ internal sealed class Server : IDisposable
             ["lastRefreshed"] = last,
             ["refreshing"] = false,
         };
+    }
+
+    private int RefreshMinutes() =>
+        int.TryParse(manager.Store.Get("pref.optionsRefreshMinutes"), out var n) && n > 0 ? n : 60;
+
+    // RefreshOptions asks every tool that names its own options again, and
+    // tells the page when the answer changed: OpenCode's models come from its
+    // service, so they can change while the binary stays the same.
+    private void RefreshOptions()
+    {
+        manager.Store.Set("pref.optionsRefreshed", DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        if (ToolModels.Refresh())
+        {
+            // The page reads the roster again for every agent that names its
+            // own, so a model that appeared or went away is seen.
+            manager.Notify("capabilities", new JsonObject
+            {
+                ["agents"] = new JsonArray(["opencode"]),
+            });
+        }
     }
 
     // Preferences is what the ⋯ menu's switches show (suggestion.go): stored
@@ -348,11 +399,17 @@ internal sealed class Server : IDisposable
                     var obody = await Read(req).ConfigureAwait(false);
                     var minutes = obody["intervalMinutes"] is JsonValue mv && mv.TryGetValue<int>(out var iv) ? iv : 60;
                     manager.Store.Set("pref.optionsRefreshMinutes", minutes.ToString());
+                    // A roster's answer is trusted for the same interval, so
+                    // changing it also changes how soon a model list ages out.
+                    ToolModels.SetTtl(minutes);
                     await SendJson(res, 200, OptionsRefreshView()).ConfigureAwait(false);
                     return;
                 }
             case "options-refresh" when m == "POST":
-                manager.Store.Set("pref.optionsRefreshed", DateTime.UtcNow.ToString("o"));
+                // Read the rosters again now, as the schedule would: this is
+                // the Refresh button in Settings, and OpenCode's models come
+                // from its service, so a click can bring new ones.
+                await Task.Run(RefreshOptions).ConfigureAwait(false);
                 await SendJson(res, 200, OptionsRefreshView()).ConfigureAwait(false);
                 return;
             case "options-refresh":
@@ -1681,6 +1738,15 @@ internal sealed class Server : IDisposable
 
     public void Dispose()
     {
+        try
+        {
+            stop.Cancel();
+            stop.Dispose();
+        }
+        catch (Exception)
+        {
+            // Already stopped.
+        }
         // The shells the panel opened go with it: leaving them running would
         // keep a PowerShell alive after the window closed.
         try
