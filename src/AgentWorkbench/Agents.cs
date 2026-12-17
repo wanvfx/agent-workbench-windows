@@ -20,6 +20,8 @@ internal sealed record AgentRun(string Binary, string? Env)
         "codex" => ["app-server"],
         // agy takes its execution mode on the command line (--mode).
         "agy" => AgyArgs(options),
+        // OpenCode's ACP server: one long-lived process per session, like agy.
+        "opencode" => ["acp", "--print-logs"],
         "codebuddy" => ClaudeArgs(s, "codebuddy", options),
         _ => ClaudeArgs(s, "claude", options),
     };
@@ -545,6 +547,9 @@ internal static class Agents
             "codex" => true,
             "agy" => true,
             "codebuddy" => true,
+            // OpenCode drives its own credentials (or a local Ollama model),
+            // and this client now speaks its ACP, so it counts as signed in.
+            "opencode" => true,
             "dsh" => CcSwitch.HasKey("dsh") || DshCli.CredentialsExist(),
             _ => false,
         };

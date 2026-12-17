@@ -86,8 +86,32 @@ internal static class ToolModes
                 ["CODEBUDDY_CODE_MODE_ENABLED"] = "1",
             };
         }
+        // OpenCode takes its permissions from configuration, not from the ACP
+        // session, so the chosen one rides in the inline config this process
+        // starts with (its own OPENCODE_CONFIG_CONTENT, read before anything
+        // else). Its "mode" (build/plan) is a session option, sent separately.
+        if (agent == "opencode" && OpenCodePermission(options.Permissions) is { } permission)
+        {
+            var config = new JsonObject { ["permission"] = permission };
+            return new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["OPENCODE_CONFIG_CONTENT"] = config.ToJsonString(),
+            };
+        }
         return null;
     }
+
+    // OpenCodePermission is a permission choice in OpenCode's own words: one
+    // action for every tool ("ask", "allow", "deny"), which its schema takes
+    // as a single PermissionActionConfig. Null when nothing was chosen, so the
+    // CLI keeps its configured default.
+    public static JsonNode? OpenCodePermission(string permissions) => permissions switch
+    {
+        "allow" => "allow",
+        "deny" => "deny",
+        "ask" => "ask",
+        _ => null,
+    };
 
     // Warm asks every tool for its roster in the background at startup, so the
     // first page load already has them.

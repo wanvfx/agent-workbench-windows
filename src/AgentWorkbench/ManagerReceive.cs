@@ -30,6 +30,7 @@ internal sealed partial class Manager
                     CodexRecord(r, v);
                     break;
                 case "agy":
+                case "opencode":
                     AgyRecord(r, v);
                     break;
                 case "dsh":
@@ -344,12 +345,22 @@ internal sealed partial class Manager
             var id = Json.Str(v["id"]);
             if (id == "init")
             {
+                // OpenCode's session/new takes only the folder and the servers;
+                // a resume names the session. agy takes the session id either
+                // way, which is what it has always been sent.
+                var param = r.Session.Agent == "opencode"
+                    ? new JsonObject { ["cwd"] = r.Session.Cwd, ["mcpServers"] = new JsonArray() }
+                    : new JsonObject { ["cwd"] = r.Session.Cwd, ["mcpServers"] = new JsonArray(), ["sessionId"] = r.Session.NativeID };
+                if (r.Session.Agent == "opencode" && !string.IsNullOrEmpty(r.Session.NativeID))
+                {
+                    param["sessionId"] = r.Session.NativeID;
+                }
                 r.Proc!.Input(new JsonObject
                 {
                     ["jsonrpc"] = "2.0",
                     ["id"] = "session",
                     ["method"] = string.IsNullOrEmpty(r.Session.NativeID) ? "session/new" : "session/resume",
-                    ["params"] = new JsonObject { ["cwd"] = r.Session.Cwd, ["mcpServers"] = new JsonArray(), ["sessionId"] = r.Session.NativeID },
+                    ["params"] = param,
                 });
                 return;
             }

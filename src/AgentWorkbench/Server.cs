@@ -75,6 +75,8 @@ internal sealed class Server : IDisposable
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
         // And each tool's mode roster, which is read by asking the CLI.
         _ = System.Threading.Tasks.Task.Run(ToolModes.Warm);
+        // A tool that names its own models (OpenCode) is asked the same way.
+        _ = System.Threading.Tasks.Task.Run(ToolModels.Warm);
     }
 
     private bool Flag(string key, bool fallback = false)
@@ -490,10 +492,24 @@ internal sealed class Server : IDisposable
                 }
                 break;
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/defaults", StringComparison.Ordinal):
-                // Settings → Agents shows what a new session starts with; this
-                // client starts from the built-in defaults.
-                await SendJson(res, 200, new JsonObject { ["model"] = "", ["effort"] = "", ["mode"] = "", ["permissions"] = "" }).ConfigureAwait(false);
-                return;
+                {
+                    // What a new session of this tool starts with: the tool's
+                    // own first entries when it names them (OpenCode's model,
+                    // mode and so on), else the built-in empty defaults.
+                    var defAgent = p["agents/".Length..^"/defaults".Length];
+                    var firstModel = ToolModels.Models(defAgent).Select(m => m.Id).FirstOrDefault() ?? "";
+                    var firstEffort = ToolModels.Efforts(defAgent).Select(m => m.Id).FirstOrDefault() ?? "";
+                    var firstMode = AgentModes.Modes(defAgent).Select(m => m.Id).FirstOrDefault() ?? "";
+                    var firstPerm = AgentModes.Permissions(defAgent).Select(m => m.Id).FirstOrDefault() ?? "";
+                    await SendJson(res, 200, new JsonObject
+                    {
+                        ["model"] = firstModel,
+                        ["effort"] = firstEffort,
+                        ["mode"] = firstMode,
+                        ["permissions"] = firstPerm,
+                    }).ConfigureAwait(false);
+                    return;
+                }
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/capabilities", StringComparison.Ordinal):
                 // The composer's model menu: models come from the CC Switch
                 // database when it has providers for this agent (read-only);

@@ -27,12 +27,31 @@ internal sealed partial class Manager
         {
             throw new InvalidOperationException("the engine did not start; see the session's errors");
         }
+        // An ACP engine names the session only when session/new answers. A
+        // prompt sent before that carries an empty session id and is dropped
+        // (OpenCode rejects it; agy tolerates it), so wait for readiness.
+        if (!r.Ready && r.Session.Agent is "agy" or "opencode")
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(60);
+            while (!r.Ready && DateTime.UtcNow < deadline)
+            {
+                if (r.Session.Status == "error")
+                {
+                    break;
+                }
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+            if (!r.Ready && r.Session.Status == "error")
+            {
+                throw new InvalidOperationException("the engine did not start; see the session's errors");
+            }
+        }
         lock (mu)
         {
             if (r.Turn && steer && r.Session.Agent != "dsh")
             {
                 Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject { ["steered"] = true }));
-                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics), r.Options));
+                SendPrompt(r, text, pics);
                 return new SteerResult(true, false, false, "");
             }
             if (r.Turn || r.Pending.Count > 0 || queue)
@@ -50,10 +69,28 @@ internal sealed partial class Manager
             }
             else
             {
-                r.Proc!.Input(Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics), r.Options));
+                SendPrompt(r, text, pics);
             }
             return new SteerResult(false, false, true, "");
         }
+    }
+
+    // SendPrompt sends one prompt and, for the ACP engines, remembers its id:
+    // their turn ends when the last prompt's answer arrives, and an id that
+    // was never recorded made every answer look like a steer's (agy and
+    // OpenCode both kept running after replying).
+    private void SendPrompt(Runtime r, string text, List<Uploaded> pics)
+    {
+        var message = Protocols.For(r.Session.Agent).Message(r.Session, text, Blocks(pics), r.Options);
+        if (r.Session.Agent is "agy" or "opencode")
+        {
+            var id = Json.Str(message["id"]);
+            if (id.StartsWith("turn:", StringComparison.Ordinal))
+            {
+                r.AgyPrompts.Add(id);
+            }
+        }
+        r.Proc!.Input(message);
     }
 
     // DshStartTurn runs one DeepSeek headless task for a message:
@@ -352,6 +389,22 @@ internal sealed partial class Manager
                 if (o.Model.Length > 0 || o.Effort.Length > 0)
                 {
                     r.Effective = r.Effective.With(o);
+                }
+                break;
+            case "opencode":
+                // OpenCode names its own config ids: model, effort and mode
+                // (build/plan). It has no permission option, so none is sent.
+                if (o.Model.Length > 0)
+                {
+                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_model:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "model", ["value"] = o.Model } });
+                }
+                if (o.Effort.Length > 0)
+                {
+                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_effort:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "effort", ["value"] = o.Effort } });
+                }
+                if (o.Mode.Length > 0)
+                {
+                    r.Proc.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "set_mode:" + Id.Next(), ["method"] = "session/set_config_option", ["params"] = new JsonObject { ["sessionId"] = s.NativeID, ["configId"] = "mode", ["value"] = o.Mode } });
                 }
                 break;
             case "agy":
