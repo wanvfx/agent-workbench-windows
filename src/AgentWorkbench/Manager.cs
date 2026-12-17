@@ -85,6 +85,14 @@ internal sealed partial class Manager : IDisposable
         Broadcast();
     }
 
+    // Notify sends an event that belongs to no session: the page reads it by
+    // its kind alone (a refreshed options roster, for one). It is recorded
+    // under a reserved id so a reconnect still finds it.
+    public void Notify(string kind, JsonNode? data) => Emit(GlobalId, kind, data);
+
+    // GlobalId is the session a whole-client event is filed under.
+    public const string GlobalId = "";
+
     public void Dispose()
     {
         cancel.Cancel();

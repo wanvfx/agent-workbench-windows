@@ -21,12 +21,82 @@ internal static class ToolModels
     private static readonly object Mu = new();
     private static readonly Dictionary<string, (string Key, Options Rows)> Cache = new();
     private static readonly HashSet<string> Probing = new();
+    // When the roster was last asked. A tool that names its own models can
+    // change them without its binary changing (OpenCode serves the list from
+    // its service, and its free tier rotates), so the answer is only trusted
+    // for a while and asked again after that.
+    private static readonly Dictionary<string, DateTime> AskedAt = new();
+    private static TimeSpan Ttl = TimeSpan.FromMinutes(60);
 
     // Models is the roster for a tool that reads its own; empty for the rest.
     public static List<(string Id, string Name)> Models(string agent) => Rows(agent).Models;
 
     // Efforts is the effort levels the same answer listed.
     public static List<(string Id, string Name)> Efforts(string agent) => Rows(agent).Efforts;
+
+    // SetTtl changes how long an answer is trusted; the page's own refresh
+    // interval sets it, so the roster ages out as often as the rest.
+    public static void SetTtl(int minutes)
+    {
+        lock (Mu)
+        {
+            Ttl = TimeSpan.FromMinutes(minutes <= 0 ? 60 : minutes);
+        }
+    }
+
+    // Refresh asks every tool again now, returning whether the roster changed,
+    // so the page can be told to read it again.
+    public static bool Refresh()
+    {
+        bool changed = false;
+        lock (Mu)
+        {
+            foreach (var agent in Cache.Keys.ToList())
+            {
+                var before = Cache[agent].Rows;
+                Probing.Remove(Cache[agent].Key);
+                AskedAt[agent] = DateTime.MinValue;
+                var path = Proc.LookPath("opencode");
+                if (path == null)
+                {
+                    continue;
+                }
+                var after = Ask(path);
+                // An answer that named nothing is a failure, not an empty
+                // roster: keep what was read before.
+                if (after.Models.Count == 0 && after.Efforts.Count == 0)
+                {
+                    continue;
+                }
+                if (!Same(before, after))
+                {
+                    changed = true;
+                }
+                Cache[agent] = (KeyOf(agent, path), after);
+                AskedAt[agent] = DateTime.UtcNow;
+            }
+        }
+        return changed;
+    }
+
+    private static bool Same(Options a, Options b) =>
+        a.Models.Count == b.Models.Count
+        && a.Efforts.Count == b.Efforts.Count
+        && a.Models.Select(m => m.Id).SequenceEqual(b.Models.Select(m => m.Id), StringComparer.Ordinal)
+        && a.Efforts.Select(m => m.Id).SequenceEqual(b.Efforts.Select(m => m.Id), StringComparer.Ordinal);
+
+    private static string KeyOf(string agent, string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return $"{agent}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch (Exception)
+        {
+            return agent;
+        }
+    }
 
     private static Options Rows(string agent)
     {
@@ -40,28 +110,23 @@ internal static class ToolModels
         {
             return empty;
         }
-        string key;
-        try
-        {
-            var info = new FileInfo(path);
-            key = $"{agent}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
-        }
-        catch (Exception)
-        {
-            return empty;
-        }
+        var key = KeyOf(agent, path);
+        var stale = false;
         lock (Mu)
         {
             if (Cache.TryGetValue(agent, out var hit))
             {
-                if (hit.Key == key)
+                var age = AskedAt.TryGetValue(agent, out var at) ? DateTime.UtcNow - at : TimeSpan.MaxValue;
+                stale = age > Ttl;
+                if (hit.Key == key && !stale)
                 {
                     return hit.Rows;
                 }
             }
             if (!Probing.Add(key))
             {
-                return empty;
+                // A probe is already out: hand back what is known meanwhile.
+                return Cache.TryGetValue(agent, out var old) ? old.Rows : empty;
             }
         }
         _ = Task.Run(() =>
@@ -69,11 +134,21 @@ internal static class ToolModels
             var rows = Ask(path);
             lock (Mu)
             {
-                Cache[agent] = (key, rows);
+                // A failed probe keeps the last answer: a tool that answered
+                // before still has models, and the page would lose them.
+                if (rows.Models.Count > 0 || rows.Efforts.Count > 0)
+                {
+                    Cache[agent] = (key, rows);
+                    AskedAt[agent] = DateTime.UtcNow;
+                }
                 Probing.Remove(key);
             }
         });
-        return empty;
+        // Until the new answer arrives, the old one is what is shown.
+        lock (Mu)
+        {
+            return Cache.TryGetValue(agent, out var known) ? known.Rows : empty;
+        }
     }
 
     // Ask runs one `opencode acp` far enough to read its configOptions: the
