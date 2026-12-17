@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
-import { AgentIcon } from "../components/AgentIcon";
+import { AgentPicker } from "../components/AgentPicker";
+import { pickable, type AgentsView } from "../lib/agents";
 import { ProjectPicker } from "../newsession/ProjectPicker";
 import type { RecentProject } from "../newsession/recent";
 import { api } from "../lib/api";
@@ -47,6 +48,7 @@ export function RoutineDialog({
   draft: initial,
   recent,
   assistants,
+  agents,
   sessionTitle,
   onClose,
   onSaved,
@@ -54,6 +56,9 @@ export function RoutineDialog({
   draft: Draft;
   recent: RecentProject[];
   assistants: Assistant[];
+  // The tools a routine can run in, as Settings shows them: the same list the
+  // new-session form offers, so a routine can name any tool that can chat.
+  agents?: AgentsView;
   sessionTitle: (id: string) => string;
   onClose: () => void;
   onSaved?: (r: Routine) => void;
@@ -67,6 +72,15 @@ export function RoutineDialog({
     setError("");
   };
   const sends = d.what === "message" || d.handOff;
+  // What the agent picker offers: every tool a conversation can start with
+  // now that Settings has not hidden, plus the routine's current one so the
+  // list always has a matching entry. Before the list loads, the three core
+  // engines keep the old behaviour.
+  const agentChoices = useMemo<string[]>(() => {
+    if (!agents) return ["claude", "codex", "agy"];
+    const ids = Object.keys(agents).filter((id) => pickable(agents[id]));
+    return ids.includes(d.agent) ? ids : [...ids, d.agent];
+  }, [agents, d.agent]);
   const save = async () => {
     const out = routineOf(d, tr);
     if ("error" in out) return setError(out.error);
@@ -259,17 +273,12 @@ export function RoutineDialog({
                         onChange={(cwd) => set({ cwd })}
                       />
                     </div>
-                    <Choice
+                    <AgentPicker
                       label={tr("routines.dialog.agent")}
                       value={d.agent}
-                      options={[
-                        ["claude", "Claude"],
-                        ["codex", "Codex"],
-                        ["agy", "Antigravity"],
-                      ]}
+                      options={agentChoices}
                       onChange={(agent) => set({ agent })}
                     />
-                    <AgentIcon agent={d.agent} size={16} decorative />
                   </div>
                 </div>
               )}

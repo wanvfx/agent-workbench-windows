@@ -2,6 +2,7 @@
 // (internal/workbench/routine.go, docs/architecture.md#routines). Types and the pure parts of
 // the form.
 import type { Options } from "../AgentControls";
+import type { AgentId } from "../lib/agents";
 import { routinesPart } from "../i18n/parts/routines";
 
 // A translator: useI18n()'s t, or the English fallback below.
@@ -30,7 +31,7 @@ export type When =
 export type RoutineTarget =
   | { kind: "session"; session: string }
   | { kind: "assistant"; assistant: string; background?: boolean }
-  | { kind: "new"; agent: "claude" | "codex" | "agy"; cwd: string; options?: Options };
+  | { kind: "new"; agent: AgentId; cwd: string; options?: Options };
 
 export type RoutineCommand = {
   run: string;
@@ -236,7 +237,7 @@ export type Draft = {
   session?: string;
   // The assistant's folder name (lib/assistants.ts).
   assistant: string;
-  agent: "claude" | "codex" | "agy";
+  agent: AgentId;
   cwd: string;
   whenKind: When["kind"];
   at: string;

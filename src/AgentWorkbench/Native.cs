@@ -437,6 +437,294 @@ internal sealed class AgyNative(string home) : INativeReader
     public HistoryPage History(string nativeId, string agent, int limit, string before) => new();
 }
 // NativeCatalog is the three readers behind one list (native.go). Sessions the
+// OpenCodeNative reads OpenCode's own database (~/.local/share/opencode/
+// opencode.db), read-only: a session row per conversation, and the messages
+// and parts a conversation is made of. Its transcript is projected into the
+// ACP shapes the live turns carry (session/update with user_message_chunk,
+// agent_message_chunk and agent_thought_chunk), so the page reads a session
+// the same way whether it just ran or was read back.
+internal sealed class OpenCodeNative : INativeReader
+{
+    private readonly string dbPath;
+
+    public OpenCodeNative(string dataHome)
+    {
+        dbPath = Path.Combine(dataHome, "opencode.db");
+    }
+
+    public IEnumerable<Session> Sessions()
+    {
+        var list = new List<Session>();
+        if (!File.Exists(dbPath))
+        {
+            return list;
+        }
+        try
+        {
+            using var db = Open();
+            // `session` is the older table and `session_v2` the newer one; a
+            // conversation lives in whichever the installed CLI writes, and
+            // both are read so neither kind disappears from the list.
+            foreach (var table in new[] { "session_v2", "session" })
+            {
+                if (!Has(db, table))
+                {
+                    continue;
+                }
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = $"SELECT id,coalesce(title,''),coalesce(directory,''),time_updated,coalesce(time_archived,0) FROM {table} ORDER BY time_updated DESC LIMIT 500";
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var id = r.GetString(0);
+                    if (list.Exists(s => s.NativeID == id))
+                    {
+                        continue;
+                    }
+                    var cwd = Session.Clean(r.IsDBNull(2) ? "" : r.GetString(2));
+                    if (cwd.Length == 0)
+                    {
+                        cwd = ClaudeNative.Unnamed;
+                    }
+                    list.Add(new Session
+                    {
+                        ID = Session.NativeKey("opencode", id),
+                        Agent = "opencode",
+                        NativeID = id,
+                        Cwd = cwd,
+                        Workspace = cwd,
+                        Title = r.IsDBNull(1) ? "" : r.GetString(1),
+                        Status = "sleeping",
+                        Updated = Time(r.IsDBNull(3) ? 0 : r.GetInt64(3)),
+                        Archived = !r.IsDBNull(4) && r.GetInt64(4) != 0,
+                    });
+                }
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // An index another OpenCode is rewriting: the next pass reads it.
+        }
+        return list;
+    }
+
+    public HistoryPage History(string nativeId, string agent, int limit, string before)
+    {
+        var page = new HistoryPage();
+        if (!File.Exists(dbPath))
+        {
+            return page;
+        }
+        try
+        {
+            using var db = Open();
+            // The newest message id in the earlier page is the cursor: rows
+            // before it are the ones a "load older" asks for.
+            var ceiling = long.MaxValue;
+            if (before.Length > 0)
+            {
+                using var at = db.CreateCommand();
+                at.CommandText = "SELECT coalesce((SELECT time_created FROM message WHERE id=$id), (SELECT time_created FROM session_message WHERE id=$id), 0)";
+                at.Parameters.AddWithValue("$id", before);
+                ceiling = Convert.ToInt64(at.ExecuteScalar() ?? 0L);
+                if (ceiling == 0)
+                {
+                    ceiling = long.MaxValue;
+                }
+            }
+            var rows = Messages(db, nativeId, ceiling, limit);
+            if (rows.Count == 0)
+            {
+                return page;
+            }
+            page.HasMore = rows.Count >= limit;
+            page.Next = page.HasMore ? rows[0].Id : "";
+            var partsByMessage = Parts(db, [.. rows.Select(m => m.Id)]);
+            var seq = 0;
+            foreach (var m in rows)
+            {
+                var body = partsByMessage.TryGetValue(m.Id, out var ps) ? ps : [];
+                if (body.Count == 0)
+                {
+                    // A user turn keeps its text on the message itself (there
+                    // is no part for it), so that is what is read when no part
+                    // came back.
+                    var own = Json.Parse(m.Data);
+                    var text = Json.Str(own?["text"]);
+                    if (text.Length == 0)
+                    {
+                        text = Json.Str(own?["content"]);
+                    }
+                    if (text.Length > 0)
+                    {
+                        body = [new Piece("text", text, m.Data)];
+                    }
+                }
+                foreach (var p in body)
+                {
+                    if (Projection(nativeId, m, p, seq++) is { } ev)
+                    {
+                        page.Events.Add(ev);
+                    }
+                }
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // A database being rewritten: the next read gets it.
+            Log.Error($"opencode history {nativeId}: {ex.Message}");
+        }
+        return page;
+    }
+
+    private sealed record Row(string Id, string Role, long Created, string Data);
+    private sealed record Piece(string Type, string Text, string Data);
+
+    // Messages is the page of a conversation's own rows, oldest first within
+    // the page: the newest `limit` at or before the cursor.
+    private static List<Row> Messages(Microsoft.Data.Sqlite.SqliteConnection db, string session, long ceiling, int limit)
+    {
+        var rows = new List<Row>();
+        // Two generations of the same data live side by side; whichever the
+        // installed CLI filled is the one to read.
+        var sources = new (string Table, string RoleCol)[]
+        {
+            ("message", "json_extract(data,'$.role')"),
+            ("session_message", "type"),
+        };
+        foreach (var (table, roleCol) in sources)
+        {
+            if (!Has(db, table))
+            {
+                continue;
+            }
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = $"SELECT id,{roleCol},time_created,data FROM {table} WHERE session_id=$s AND time_created<=$c ORDER BY time_created DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$s", session);
+            cmd.Parameters.AddWithValue("$c", ceiling);
+            cmd.Parameters.AddWithValue("$n", limit);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                rows.Add(new Row(
+                    r.GetString(0),
+                    r.IsDBNull(1) ? "" : r.GetString(1),
+                    r.GetInt64(2),
+                    r.IsDBNull(3) ? "" : r.GetString(3)));
+            }
+            if (rows.Count > 0)
+            {
+                break;
+            }
+        }
+        // Oldest first, so the transcript reads in order.
+        rows.Reverse();
+        return rows;
+    }
+
+    private static Dictionary<string, List<Piece>> Parts(Microsoft.Data.Sqlite.SqliteConnection db, string[] messageIds)
+    {
+        var map = new Dictionary<string, List<Piece>>(StringComparer.Ordinal);
+        if (messageIds.Length == 0)
+        {
+            return map;
+        }
+        var names = string.Join(",", messageIds.Select((_, i) => "$m" + i));
+        // `session_part` names its kind in a column and its text in the row's
+        // JSON; `part` keeps both in the JSON only, so each is read from
+        // whichever it has.
+        foreach (var (table, orderCol, typeExpr) in new[]
+        {
+            ("session_part", "ordinal", "coalesce(type,'')"),
+            ("part", "time_created", "coalesce(json_extract(data,'$.type'),'')"),
+        })
+        {
+            if (!Has(db, table))
+            {
+                continue;
+            }
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = $"SELECT message_id,{typeExpr},coalesce(json_extract(data,'$.text'),''),data FROM {table} WHERE message_id IN ({names}) ORDER BY {orderCol}";
+            for (var i = 0; i < messageIds.Length; i++)
+            {
+                cmd.Parameters.AddWithValue("$m" + i, messageIds[i]);
+            }
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var id = r.GetString(0);
+                if (!map.TryGetValue(id, out var list))
+                {
+                    list = [];
+                    map[id] = list;
+                }
+                list.Add(new Piece(
+                    r.IsDBNull(1) ? "" : r.GetString(1),
+                    r.IsDBNull(2) ? "" : r.GetString(2),
+                    r.IsDBNull(3) ? "" : r.GetString(3)));
+            }
+        }
+        return map;
+    }
+
+    // Projection is one part as the ACP event the live turns would have sent.
+    private static JsonObject? Projection(string session, Row message, Piece part, int seq)
+    {
+        var kind = part.Type switch
+        {
+            "text" when message.Role is "user" => "user_message_chunk",
+            "text" => "agent_message_chunk",
+            "reasoning" => "agent_thought_chunk",
+            // Steps, tool calls and snapshots are not the conversation itself;
+            // the page skips what it does not know, so they are left out.
+            _ => null,
+        };
+        if (kind == null || part.Text.Length == 0)
+        {
+            return null;
+        }
+        var update = new JsonObject
+        {
+            ["sessionUpdate"] = kind,
+            ["content"] = new JsonObject { ["type"] = "text", ["text"] = part.Text },
+            // The page keys a block by this when it reads a record back.
+            ["historyIndex"] = seq,
+        };
+        var data = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = "session/update",
+            ["params"] = new JsonObject { ["sessionId"] = session, ["update"] = update },
+        };
+        return new JsonObject
+        {
+            ["seq"] = 0,
+            ["session"] = Session.NativeKey("opencode", session),
+            ["kind"] = "native",
+            ["data"] = data,
+            ["time"] = Time(message.Created),
+        };
+    }
+
+    private static string Time(long ms) =>
+        ms <= 0 ? "" : DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static bool Has(Microsoft.Data.Sqlite.SqliteConnection db, string table)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=$t";
+        cmd.Parameters.AddWithValue("$t", table);
+        return cmd.ExecuteScalar() != null;
+    }
+
+    private Microsoft.Data.Sqlite.SqliteConnection Open()
+    {
+        var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source=file:{dbPath}?mode=ro");
+        db.Open();
+        return db;
+    }
+}
+
 // client made that no CLI wrote yet come from the store instead, and the page
 // merges the two.
 internal sealed class NativeCatalog
@@ -451,7 +739,24 @@ internal sealed class NativeCatalog
             new CodexNative(Home("CODEX_HOME", ".codex")),
             new AgyNative(Home("AGY_HOME", Path.Combine(".gemini", "antigravity-cli"))),
             new DshNative(Home("DSH_HOME", ".dsh")),
+            // OpenCode keeps its sessions in a database of its own, under the
+            // user's local data (not a dot-folder, so the path is given here).
+            new OpenCodeNative(OpenCodeDataHome()),
         ];
+    }
+
+    // OpenCodeDataHome is where OpenCode keeps opencode.db: its own
+    // OPENCODE_DATA_HOME wins when set, then ~/.local/share/opencode (the
+    // XDG-style folder it uses on Windows too, under the profile rather than
+    // under %LOCALAPPDATA%).
+    private static string OpenCodeDataHome()
+    {
+        var set = Environment.GetEnvironmentVariable("OPENCODE_DATA_HOME");
+        if (set is { Length: > 0 })
+        {
+            return set;
+        }
+        return Agents.Home(Path.Combine(".local", "share", "opencode"));
     }
 
     // Home is the variable Settings may have set, else the CLI default.
@@ -491,6 +796,7 @@ internal sealed class NativeCatalog
         "codex" => readers.OfType<CodexNative>().First(),
         "agy" => readers.OfType<AgyNative>().First(),
         "dsh" => readers.OfType<DshNative>().First(),
+        "opencode" => readers.OfType<OpenCodeNative>().First(),
         _ => readers.OfType<ClaudeNative>().First(),
     };
 

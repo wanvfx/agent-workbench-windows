@@ -2636,6 +2636,7 @@ export default function App() {
             draft={routineDraft}
             assistants={assistantList.assistants.filter((a) => !a.error)}
             recent={recent}
+            agents={agentsView ?? undefined}
             sessionTitle={sessionTitle}
             onClose={() => setRoutineDraft(null)}
             onSaved={() =>
