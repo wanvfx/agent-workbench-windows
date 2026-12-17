@@ -52,7 +52,11 @@ export function findModel<M extends ModelRef>(
 }
 
 // Short display name for a model; the "Default" alias shows what it resolves to.
-export function modelName(models: ModelRef[] | undefined, id: string): string {
+export function modelName(
+  models: ModelRef[] | undefined,
+  id: string,
+  tr: Translate = liveT(),
+): string {
   const m = findModel(models, id);
   if (!m) return id;
   const name = m.displayName.replace(/\s*\(recommended\)/i, "");
@@ -60,9 +64,18 @@ export function modelName(models: ModelRef[] | undefined, id: string): string {
     const named = models?.find(
       (o) => o !== m && o.resolvedModel === m.resolvedModel,
     );
-    if (named) return named.displayName;
+    if (named) return modelLabel(named.displayName, tr);
   }
-  return name;
+  return modelLabel(name, tr);
+}
+
+// A model's name is mostly its own: the vendor and the model keep the words
+// their maker gave them. Only the word that says what kind of offering it is
+// (a free tier) is translated, so the line still reads in the page's language.
+function modelLabel(name: string, tr: Translate): string {
+  const free = tr("options.model.free");
+  if (!free || free === "options.model.free") return name;
+  return name.replace(/\bFree\b/g, free);
 }
 
 const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
@@ -70,6 +83,8 @@ const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
     "accept-edits": "options.permissions.acceptEdits",
     auto: "options.permissions.auto",
     plan: "options.permissions.plan",
+    // OpenCode's Session Mode: build (act) and plan (outline first).
+    build: "options.mode.build",
   },
   permissions: {
     ":read-only": "options.permissions.readOnly",
@@ -88,6 +103,10 @@ const NAMES: Partial<Record<keyof Options, Record<string, string>>> = {
     "read-only": "options.permissions.readOnly",
     "workspace-write": "options.permissions.workspace",
     "danger-full-access": "options.permissions.fullAccess",
+    // OpenCode's permission: one action for every tool.
+    ask: "options.permissions.askAll",
+    allow: "options.permissions.allowAll",
+    deny: "options.permissions.denyAll",
   },
   speed: {
     default: "options.speed.standard",

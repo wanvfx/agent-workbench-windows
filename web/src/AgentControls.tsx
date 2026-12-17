@@ -324,7 +324,7 @@ export function useAgentControls({
       : resolveOption(key, live, meta.defaults);
     const name = (v: string) =>
       key === "model"
-        ? modelName(meta.models, v)
+        ? modelName(meta.models, v, tr)
         : optionName(key, v, items, tr);
     return (
       <OptionPill
@@ -845,7 +845,7 @@ export function NewSessionOptions({
           const fallback = resolveOption(key, fallbacks, meta.defaults);
           const name = (v: string) =>
             key === "model"
-              ? modelName(meta.models, v)
+              ? modelName(meta.models, v, tr)
               : optionName(key, v, items, tr);
           return (
             <OptionPill
