@@ -108,15 +108,24 @@ export const opensInPanel = (path: string) =>
 // The lines a link points to, written after the path as editors and both
 // CLIs do: file.go:12, :12:5, :12-20, :12:5-20:3, or GitHub's #L12, #L12C5,
 // #L12-L20. Only a trailing reference counts; anything else stays the path.
-export type LineAt = { line: number; end?: number };
+// A page's section (page.html#compare) is its anchor, as written (the
+// Markdown renderer has already escaped it for a URL).
+export type LineAt = { line?: number; end?: number; anchor?: string };
 const LINE_REF =
   /(?::(\d+)(?::\d+)?(?:-(\d+)(?::\d+)?)?|#L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?)$/;
+// After a name with an extension, so notes#1 stays a name.
+const ANCHOR = /\.[a-z0-9]+#([^/\\#]+)$/i;
 export function splitLineRef(href: string): { path: string; at?: LineAt } {
   // A web address keeps its port and fragment (host:8080, #L12 on GitHub);
   // only file:// is a path.
   if (/^[a-z][\w+.-]*:\/\//i.test(href) && !/^file:\/\//i.test(href))
     return { path: href };
   const m = LINE_REF.exec(href);
+  const a = m ? null : ANCHOR.exec(href);
+  if (a) {
+    const anchor = a[1];
+    return { path: href.slice(0, -anchor.length - 1), at: { anchor } };
+  }
   if (!m || m.index === 0) return { path: href };
   const line = Number(m[1] ?? m[3]);
   const end = Number(m[2] ?? m[4]) || undefined;
@@ -125,6 +134,18 @@ export function splitLineRef(href: string): { path: string; at?: LineAt } {
     path: href.slice(0, m.index),
     at: end && end > line ? { line, end } : { line },
   };
+}
+
+// A path as Markdown wrote it, ready to show: percent escapes are decoded,
+// since that is what a reader expects to see. Addresses with a scheme are
+// left as they are (workspacePath decodes file://).
+export function markdownPath(path: string): string {
+  if (!path.includes("%") || /^[a-z][\w+.-]*:/i.test(path)) return path;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 // Map a path as written to one the server resolves: absolute paths must be
@@ -251,9 +272,11 @@ export const openLabel = (
         : tr("transcript.open.preview", { path })
       : tr("transcript.open.showInFiles", { path });
 const lineLabel = (at: LineAt, tr: Translate = liveT()) =>
-  at.end
-    ? tr("transcript.linesRange", { start: at.line, end: at.end })
-    : tr("transcript.line", { line: at.line });
+  !at.line
+    ? `#${markdownPath(at.anchor ?? "")}`
+    : at.end
+      ? tr("transcript.linesRange", { start: at.line, end: at.end })
+      : tr("transcript.line", { line: at.line });
 
 export function PathChip({ path }: { path: string }) {
   const env = useEnv();
