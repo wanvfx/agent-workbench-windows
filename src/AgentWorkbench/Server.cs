@@ -78,6 +78,13 @@ internal sealed class Server : IDisposable
         // And each tool's mode roster, which is read by asking the CLI.
         _ = System.Threading.Tasks.Task.Run(ToolModes.Warm);
         // A tool that names its own models (OpenCode) is asked the same way.
+        // Its answer arrives in the background, so the page is told to read
+        // again once it lands: a request made while the probe was out came
+        // back empty, and the pills would stay blank until a reload.
+        ToolModels.OnGained = agent => manager.Notify("capabilities", new JsonObject
+        {
+            ["agents"] = new JsonArray([agent]),
+        });
         _ = System.Threading.Tasks.Task.Run(ToolModels.Warm);
         // And asked again on the page's own schedule: OpenCode serves its
         // model list, so it changes while the binary does not.

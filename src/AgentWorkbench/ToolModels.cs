@@ -28,6 +28,11 @@ internal static class ToolModels
     private static readonly Dictionary<string, DateTime> AskedAt = new();
     private static TimeSpan Ttl = TimeSpan.FromMinutes(60);
 
+    // OnGained is told when a tool's roster arrives for the first time in this
+    // run: the page read nothing while the probe was out, so it is asked to
+    // read again (the server sets this to its capabilities notice).
+    public static Action<string>? OnGained { get; set; }
+
     // Models is the roster for a tool that reads its own; empty for the rest.
     public static List<(string Id, string Name)> Models(string agent) => Rows(agent).Models;
 
@@ -112,6 +117,7 @@ internal static class ToolModels
         }
         var key = KeyOf(agent, path);
         var stale = false;
+        var probeOut = false;
         lock (Mu)
         {
             if (Cache.TryGetValue(agent, out var hit))
@@ -123,25 +129,58 @@ internal static class ToolModels
                     return hit.Rows;
                 }
             }
-            if (!Probing.Add(key))
+            probeOut = !Probing.Add(key);
+        }
+        if (probeOut)
+        {
+            // A probe is already out. A request that arrives while it runs
+            // would otherwise read nothing and paint empty pills, so it waits
+            // a moment for the answer — a bounded one, since a slow CLI must
+            // not hold the page. The wait is outside the lock, or the probe
+            // could never write its answer.
+            var until = DateTime.UtcNow.AddSeconds(8);
+            while (DateTime.UtcNow < until)
             {
-                // A probe is already out: hand back what is known meanwhile.
+                System.Threading.Thread.Sleep(100);
+                lock (Mu)
+                {
+                    if (Cache.TryGetValue(agent, out var ready) && ready.Rows.Models.Count > 0)
+                    {
+                        return ready.Rows;
+                    }
+                    if (!Probing.Contains(key))
+                    {
+                        break;
+                    }
+                }
+            }
+            lock (Mu)
+            {
                 return Cache.TryGetValue(agent, out var old) ? old.Rows : empty;
             }
         }
         _ = Task.Run(() =>
         {
             var rows = Ask(path);
+            var gained = false;
             lock (Mu)
             {
                 // A failed probe keeps the last answer: a tool that answered
                 // before still has models, and the page would lose them.
                 if (rows.Models.Count > 0 || rows.Efforts.Count > 0)
                 {
+                    var had = Cache.TryGetValue(agent, out var old) && old.Rows.Models.Count > 0;
                     Cache[agent] = (key, rows);
                     AskedAt[agent] = DateTime.UtcNow;
+                    // A roster that just arrived is news: a page that asked
+                    // while the probe was out was told nothing.
+                    gained = !had;
                 }
                 Probing.Remove(key);
+            }
+            if (gained)
+            {
+                OnGained?.Invoke(agent);
             }
         });
         // Until the new answer arrives, the old one is what is shown.
