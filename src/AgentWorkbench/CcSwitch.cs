@@ -351,16 +351,35 @@ internal static class CcSwitch
     public static JsonObject Capabilities(string agent)
     {
         var models = new JsonArray();
-        var ids = Models(agent);
-        for (var i = 0; i < ids.Count; i++)
+        // A tool that names its own models (OpenCode answers session/new with
+        // the roster) uses that list; the rest read CC Switch's providers.
+        var own = ToolModels.Models(agent);
+        if (own.Count > 0)
         {
-            models.Add(new JsonObject
+            for (var i = 0; i < own.Count; i++)
             {
-                ["id"] = ids[i],
-                ["value"] = ids[i],
-                ["displayName"] = ids[i],
-                ["isDefault"] = i == 0,
-            });
+                models.Add(new JsonObject
+                {
+                    ["id"] = own[i].Id,
+                    ["value"] = own[i].Id,
+                    ["displayName"] = own[i].Name,
+                    ["isDefault"] = i == 0,
+                });
+            }
+        }
+        else
+        {
+            var ids = Models(agent);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                models.Add(new JsonObject
+                {
+                    ["id"] = ids[i],
+                    ["value"] = ids[i],
+                    ["displayName"] = ids[i],
+                    ["isDefault"] = i == 0,
+                });
+            }
         }
         var modes = new JsonArray();
         foreach (var (id, name) in AgentModes.Modes(agent))
@@ -402,6 +421,8 @@ internal static class AgentModes
         // DSH's modes are its agent presets: the shipped five and whatever the
         // user made, read from the install and ~/.dsh/.agent-presets.
         "dsh" => [.. DshPresets.All().Select(p => (p.Id, p.Name))],
+        // OpenCode's Session Mode: build and plan, as its configOptions list.
+        "opencode" => [("build", "Build"), ("plan", "Plan")],
         _ => ToolModes.Modes(agent),
     };
 
@@ -440,6 +461,15 @@ internal static class AgentModes
             ("read-only", "Read only"),
             ("workspace-write", "Workspace write"),
             ("danger-full-access", "Full access"),
+        ],
+        // OpenCode's permission is one action for every tool, taken from its
+        // config schema (ask / allow / deny); the chosen one rides in the
+        // inline config the run starts with.
+        "opencode" =>
+        [
+            ("ask", "Ask every time"),
+            ("allow", "Allow all"),
+            ("deny", "Deny all"),
         ],
         _ => [],
     };

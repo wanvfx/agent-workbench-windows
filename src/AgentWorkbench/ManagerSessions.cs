@@ -222,6 +222,11 @@ internal sealed partial class Manager
             case "agy":
                 r.Proc!.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "init", ["method"] = "initialize", ["params"] = new JsonObject { ["clientInfo"] = new JsonObject { ["name"] = "agent-workbench", ["version"] = About.Version }, ["capabilities"] = new JsonObject { ["elicitation"] = new JsonObject { ["form"] = new JsonObject() } } } });
                 break;
+            case "opencode":
+                // OpenCode's ACP validates protocolVersion and rejects the call
+                // without it (agy tolerates its absence).
+                r.Proc!.Input(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "init", ["method"] = "initialize", ["params"] = new JsonObject { ["protocolVersion"] = 1, ["clientInfo"] = new JsonObject { ["name"] = "agent-workbench", ["version"] = About.Version }, ["capabilities"] = new JsonObject { ["elicitation"] = new JsonObject { ["form"] = new JsonObject() } } } });
+                break;
             default:
                 // Claude's initialize is recognized by its fixed request id:
                 // the response to it is what marks the engine ready, and the
