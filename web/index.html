@@ -7,9 +7,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Agent Workbench</title>
     <style>
-      /* First paint, before the React bundle and its stylesheet arrive.
-         The native window uses the same system colour, so the shell never
-         flashes a blank white page while the web app is starting. */
+      /* Paint a dark surface in the very first frame, before the React bundle
+         and its stylesheet arrive: a white first paint would show through the
+         WebView2 surface as a flash. The desktop shell owns the loading screen
+         (the native splash) and hides this page until it reports ready, so
+         nothing here is a second loading screen — only a background. */
       :root {
         color-scheme: light;
       }
@@ -31,66 +33,10 @@
         background: #202020;
         color: #e5e5e5;
       }
-      .boot {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-content: center;
-        justify-items: center;
-        gap: 18px;
-        background: inherit;
-        color: inherit;
-      }
-      .boot img {
-        width: 64px;
-        height: 64px;
-        image-rendering: pixelated;
-        animation: boot-pulse 1.4s ease-in-out infinite;
-      }
-      .boot-dots {
-        display: flex;
-        gap: 6px;
-      }
-      .boot-dots i {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: currentColor;
-        opacity: 0.35;
-        animation: boot-dot 1.1s ease-in-out infinite;
-      }
-      .boot-dots i:nth-child(2) {
-        animation-delay: 0.15s;
-      }
-      .boot-dots i:nth-child(3) {
-        animation-delay: 0.3s;
-      }
-      @keyframes boot-pulse {
-        50% {
-          opacity: 0.55;
-          transform: translateY(-2px);
-        }
-      }
-      @keyframes boot-dot {
-        50% {
-          opacity: 1;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .boot img,
-        .boot-dots i {
-          animation: none;
-        }
-      }
     </style>
   </head>
   <body>
-    <div id="root">
-      <div class="boot" role="status" aria-label="Agent Workbench">
-        <img src="/favicon.svg" alt="" width="64" height="64" />
-        <span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      </div>
-    </div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -153,7 +153,11 @@ Flags:
         }
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
         var w = new MainWindow(server.Url, host, port);
-        app.Run(w);
+        // Shown after its first frame is ready: a window shown earlier is
+        // filled with the system window colour until WPF paints, which reads as
+        // a white flash before the splash.
+        app.Startup += (_, _) => w.ShowPainted();
+        app.Run();
         Log.Info("window closed; stopping");
         return 0;
     }

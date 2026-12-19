@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Windows;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
@@ -26,11 +28,34 @@ internal sealed class MainWindow : Window
 {
     private const string UserDataFolderName = "webview2";
 
+    // The window class's background brush, which Windows paints with before WPF
+    // draws. Left as the class default it is the system window colour: white on
+    // a light Windows theme, which is the flash seen while the window is first
+    // composed (and again when a child HWND rebuilds its surface). Owned here
+    // so it lives as long as the window.
+    private const int GCLP_HBRBACKGROUND = -10;
+
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetClassLongPtr(IntPtr hWnd, int index, IntPtr value);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateSolidBrush(uint color);
+
+    private static readonly IntPtr DarkClassBrush = CreateSolidBrush(0x00202020);
+
     private readonly string url;
     private readonly string host;
     private readonly int port;
     private readonly WebView2 web;
     private readonly Grid fallback;
+    private readonly Grid splash;
+    private readonly Grid root;
+    // Whether the control is in the tree; it joins only when revealed, so its
+    // HWND is created then and the repaint it forces cannot expose the window
+    // background over the splash (an HwndHost rebuilds the surface it draws on).
+    private bool attached;
+    // The splash is swapped for the page once, when the page reports it painted.
+    private bool revealed;
 
     public MainWindow(string url, string host, int port)
     {
@@ -46,9 +71,15 @@ internal sealed class MainWindow : Window
         Background = Theme.Background;
         TryIcon();
 
-        // Transparent until the page paints: the WPF system-coloured background
-        // shows through, matching the static first-paint screen in index.html.
-        web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent };
+        // Opaque and dark: the control's own surface must never be white.
+        // Hidden until the page reports it has painted: while hidden the
+        // control is not an active child HWND, so the native splash really
+        // covers the WebView2 airspace instead of being painted over by it.
+        web = new WebView2
+        {
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(32, 32, 32),
+            Visibility = Visibility.Collapsed,
+        };
         fallback = new Grid { Visibility = Visibility.Collapsed };
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40) };
         stack.Children.Add(new TextBlock
@@ -72,12 +103,100 @@ internal sealed class MainWindow : Window
         stack.Children.Add(retry);
         fallback.Children.Add(stack);
 
-        var root = new Grid();
-        root.Children.Add(web);
+        // WebView2 can take seconds to create its browser process. Until the
+        // first navigation finishes, cover the control with a native splash:
+        // otherwise the unstyled browser surface (or the WPF system background)
+        // shows as a blank white window before the web app paints.
+        splash = new Grid
+        {
+            Background = Theme.Background,
+            Visibility = Visibility.Visible,
+        };
+        var splashPanel = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        splashPanel.Children.Add(new Image
+        {
+            Source = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.png")),
+            Width = 72,
+            Height = 72,
+        });
+        splashPanel.Children.Add(new TextBlock
+        {
+            Text = "Agent Workbench",
+            Foreground = Theme.Foreground,
+            FontSize = 20,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 12),
+        });
+        splashPanel.Children.Add(new ProgressBar
+        {
+            IsIndeterminate = true,
+            Width = 180,
+            Height = 3,
+            Foreground = Theme.Muted,
+            Background = Theme.Border,
+            BorderThickness = new Thickness(0),
+        });
+        splash.Children.Add(splashPanel);
+
+        root = new Grid();
         root.Children.Add(fallback);
+        root.Children.Add(splash);
         Content = root;
 
         Loaded += (_, _) => _ = Load();
+    }
+
+    // PaintClassBackgroundDark gives the window class the app's own background,
+    // so a frame Windows paints itself is the app's colour rather than white.
+    private void PaintClassBackgroundDark()
+    {
+        if (DarkClassBrush == IntPtr.Zero)
+        {
+            return;
+        }
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            SetClassLongPtr(handle, GCLP_HBRBACKGROUND, DarkClassBrush);
+        }
+    }
+
+    // ShowPainted creates the window's handle, paints the class background dark
+    // and finishes the first layout before the window is ever shown. A window
+    // shown with its first frame still pending is filled with the class brush —
+    // the system window colour, white on a light theme — which is the flash at
+    // startup. With the handle created first the brush is already ours, and the
+    // layout pass means the first visible frame is the splash, not a blank one.
+    public void ShowPainted()
+    {
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        if (handle != IntPtr.Zero && DarkClassBrush != IntPtr.Zero)
+        {
+            SetClassLongPtr(handle, GCLP_HBRBACKGROUND, DarkClassBrush);
+        }
+        // Shown off screen first, so the frame Windows would fill with the
+        // window colour is composed where nobody sees it. The window is moved
+        // into view only after WPF has rendered a frame at Render priority.
+        var wasLeft = Left;
+        var wasTop = Top;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = -32000;
+        Top = -32000;
+        Show();
+        // Render priority: everything queued for this frame has been drawn.
+        Dispatcher.Invoke(
+            System.Windows.Threading.DispatcherPriority.Render,
+            new Action(() => { }));
+        UpdateLayout();
+        Left = wasLeft;
+        Top = wasTop;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Activate();
     }
 
     private void TryIcon()
@@ -99,14 +218,24 @@ internal sealed class MainWindow : Window
     // like a fresh install.
     private async Task Load()
     {
+        splash.Visibility = Visibility.Visible;
         fallback.Visibility = Visibility.Collapsed;
+        RevealAfterPage(TimeSpan.FromSeconds(8));
         try
         {
             if (web.CoreWebView2 == null)
             {
                 var folder = Path.Combine(Paths.DataDir, UserDataFolderName);
                 Directory.CreateDirectory(folder);
-                var env = await CoreWebView2Environment.CreateAsync(null, folder).ConfigureAwait(true);
+                // The control must be in the tree for its environment to be
+                // created, but behind the splash, so the surface it rebuilds
+                // is covered by the splash's own opaque background.
+                attach();
+                // The environment is created off the UI thread: creating it on
+                // the UI thread blocks composition while it starts, and a
+                // blocked composition is the white frame between the splash and
+                // the page. Only the control itself is touched on the UI thread.
+                var env = await Task.Run(() => CoreWebView2Environment.CreateAsync(null, folder)).ConfigureAwait(true);
                 await web.EnsureCoreWebView2Async(env).ConfigureAwait(true);
                 var core = web.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not start");
                 core.Settings.AreDevToolsEnabled = true;
@@ -146,8 +275,28 @@ internal sealed class MainWindow : Window
                 {
                     if (!e.IsSuccess)
                     {
+                        RevealApp();
                         fallback.Visibility = Visibility.Visible;
                         Log.Error($"the page failed to load: {e.WebErrorStatus}");
+                    }
+                };
+                // The page reports itself painted; only then is it shown, so the
+                // white browser surface never flashes over the splash and only
+                // one loading screen (the native one) is ever seen.
+                core.WebMessageReceived += (_, e) =>
+                {
+                    string message;
+                    try
+                    {
+                        message = e.TryGetWebMessageAsString();
+                    }
+                    catch (Exception)
+                    {
+                        return;
+                    }
+                    if (message == "app-ready" && RevealApp())
+                    {
+                        Log.Info("page ready; showing it");
                     }
                 };
             }
@@ -155,9 +304,52 @@ internal sealed class MainWindow : Window
         }
         catch (Exception ex)
         {
+            RevealApp();
             fallback.Visibility = Visibility.Visible;
             Log.Error("WebView2: " + ex.Message);
         }
+    }
+
+    // RevealApp swaps the splash for the page, once.
+    private bool RevealApp()
+    {
+        if (revealed)
+        {
+            return false;
+        }
+        revealed = true;
+        splash.Visibility = Visibility.Collapsed;
+        web.Visibility = Visibility.Visible;
+        return true;
+    }
+
+    // attach puts the control under the splash (behind it in z-order), where
+    // its startup repaint is hidden: the splash draws an opaque background over
+    // the whole window, so a rebuilt browser surface cannot show through.
+    private void attach()
+    {
+        if (attached)
+        {
+            return;
+        }
+        attached = true;
+        root.Children.Insert(0, web);
+    }
+
+    // RevealAfterPage covers a page that never reports: after the timeout the
+    // splash gives way anyway, so a broken page still reaches the user.
+    private void RevealAfterPage(TimeSpan limit)
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = limit };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (RevealApp())
+            {
+                Log.Info("page did not report ready; shown after the timeout");
+            }
+        };
+        timer.Start();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -173,9 +365,20 @@ internal sealed class MainWindow : Window
 // shows before the WebView2 has painted needs a colour that matches.
 internal static class Theme
 {
-    public static Brush Background => SystemColors.WindowBrush;
+    private static readonly Brush BackgroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(32, 32, 32)));
+    private static readonly Brush BorderBrush = Frozen(new SolidColorBrush(Color.FromRgb(64, 64, 64)));
 
-    public static Brush Foreground => SystemColors.WindowTextBrush;
+    public static Brush Background => BackgroundBrush;
 
-    public static Brush Muted => SystemColors.GrayTextBrush;
+    public static Brush Foreground => Brushes.White;
+
+    public static Brush Muted => Brushes.Gray;
+
+    public static Brush Border => BorderBrush;
+
+    private static SolidColorBrush Frozen(SolidColorBrush brush)
+    {
+        brush.Freeze();
+        return brush;
+    }
 }

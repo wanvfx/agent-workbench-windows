@@ -39,10 +39,11 @@
 
   <ItemGroup>
     <!-- The page is embedded into the assembly, as upstream's go:embed does:
-         a single-file publish carries web/dist and the window serves it from
-         the manifest, so nothing sits beside the exe. The build must run
-         `npm run build` first (CI does: web before the C# build). -->
+          a single-file publish carries web/dist and the window serves it from
+          the manifest, so nothing sits beside the exe. The build must run
+          `npm run build` first (CI does: web before the C# build). -->
     <EmbeddedResource Include="..\..\web\dist\**\*" LogicalName="web.%(RecursiveDir)%(Filename)%(Extension)" />
+    <Resource Include="Assets\app.png" />
   </ItemGroup>
 
   <ItemGroup>
