@@ -2167,7 +2167,10 @@ export default function App() {
                     key={current.id}
                     state={shownState}
                     agent={current.agent}
-                    planWaiting={current.attention === "plan"}
+                    attention={
+                      // Cards under the timeline show what they wait for.
+                      approvals.size ? undefined : current.attention
+                    }
                     verbose={verbose}
                     hasMore={transcript.hasMore}
                     loadingEarlier={transcript.loadingEarlier}

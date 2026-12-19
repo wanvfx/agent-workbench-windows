@@ -39,6 +39,25 @@ const ATTENTION_PHRASE: Record<string, string> = {
   question: "attention.phrase.question",
   plan: "attention.phrase.plan",
 };
+// On the button that takes the reader to what the session waits for, in its
+// timeline. Resolved at access time like the labels, so it follows the
+// interface language.
+const ATTENTION_SHORT_KEYS: Record<string, string> = {
+  approval: "attention.short.approval",
+  question: "attention.short.question",
+  plan: "attention.short.plan",
+};
+export const ATTENTION_SHORT: Record<string, string> = {
+  get approval() {
+    return liveT()(ATTENTION_SHORT_KEYS.approval);
+  },
+  get question() {
+    return liveT()(ATTENTION_SHORT_KEYS.question);
+  },
+  get plan() {
+    return liveT()(ATTENTION_SHORT_KEYS.plan);
+  },
+};
 
 export const needsYou = (s: { attention?: string }) =>
   !!s.attention && s.attention in ATTENTION_LABEL;

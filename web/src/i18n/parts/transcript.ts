@@ -222,6 +222,12 @@ export const transcriptPart = {
 
     // Desktop notifications (attention.ts)
     "attention.label.approval": "Needs your approval",
+    "attention.short.approval": "Approval waiting",
+    "attention.short.question": "Question waiting",
+    "attention.short.plan": "Plan waiting",
+    "attention.locate.show": "Show",
+    "attention.locate.looking": "Looking in earlier messages…",
+    "attention.locate.notFound": "Not found in this session's history",
     "attention.label.question": "Has a question for you",
     "attention.label.plan": "Plan awaits your decision",
     "attention.phrase.approval": "needs your approval",
@@ -473,6 +479,12 @@ export const transcriptPart = {
 
     // Desktop notifications (attention.ts)
     "attention.label.approval": "需要你批准",
+    "attention.short.approval": "有待批准",
+    "attention.short.question": "有待回答",
+    "attention.short.plan": "有待决定",
+    "attention.locate.show": "显示",
+    "attention.locate.looking": "正在更早的消息中查找…",
+    "attention.locate.notFound": "在此会话的历史中未找到",
     "attention.label.question": "有问题等你回答",
     "attention.label.plan": "计划等待你决定",
     "attention.phrase.approval": "需要你批准",
