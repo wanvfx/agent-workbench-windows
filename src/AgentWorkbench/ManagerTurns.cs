@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 
@@ -492,6 +493,16 @@ internal sealed partial class Manager
             {
                 decision = "deny";
             }
+            // agy's questions (elicitation/create) are all-or-nothing: a
+            // question left blank reaches agy as "User Skipped", which reads
+            // as an answer the user never gave. Accept only when every one is
+            // answered (by an option or by its free-text "Other").
+            if (decision == "allow" && r.Session.Agent == "agy"
+                && Json.Str(request["method"]) == "elicitation/create"
+                && AgyUnanswered(request, answers) > 0)
+            {
+                throw new ArgumentException("answer every question, or decline");
+            }
             r.Proc!.Input(Protocols.For(r.Session.Agent).Answer(r.Session, requestId, request, decision, message, answers, mode));
             r.Pending.Remove(requestId);
             Emit(r.Session.ID, "approval_resolved", new JsonObject { ["id"] = requestId, ["decision"] = decision });
@@ -505,6 +516,53 @@ internal sealed partial class Manager
             Store.Save(r.Session);
             Emit(r.Session.ID, "status", r.Session.ToJson());
         }
+    }
+
+    // AgyUnanswered counts the questions of agy's elicitation/create that an
+    // accept leaves empty: each property of the form's schema (a question's
+    // free-text "Other" field, qN_other, belongs to its question qN) must
+    // hold a non-blank string, a non-empty array, or be boolean.
+    private static int AgyUnanswered(JsonObject request, JsonNode? answers)
+    {
+        var props = Json.Obj(Json.Obj(Json.Obj(request["params"])["requestedSchema"])["properties"]);
+        var given = Json.Obj(answers);
+        var n = 0;
+        foreach (var kv in props)
+        {
+            if (kv.Key.EndsWith("_other", StringComparison.Ordinal)
+                && props.ContainsKey(kv.Key[..^"_other".Length]))
+            {
+                continue;
+            }
+            if (!AgyFilled(given[kv.Key]) && !AgyFilled(given[kv.Key + "_other"]))
+            {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static bool AgyFilled(JsonNode? v)
+    {
+        if (v == null)
+        {
+            return false;
+        }
+        if (v is JsonValue val)
+        {
+            return val.GetValueKind() switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => false,
+                JsonValueKind.String => val.GetValue<string>().Trim().Length > 0,
+                JsonValueKind.Array => val.GetValue<JsonArray>().Count > 0,
+                _ => true,
+            };
+        }
+        if (v is JsonArray arr)
+        {
+            return arr.Count > 0;
+        }
+        return true;
     }
 
     // AttentionOf is what the session waits for from the user: a plan first,

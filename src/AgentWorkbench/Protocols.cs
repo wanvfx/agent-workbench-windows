@@ -295,6 +295,15 @@ internal sealed class AgyProtocol : IAgentClient
                 },
             };
         }
+        if (decision == "cancel")
+        {
+            return new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = requestId,
+                ["result"] = new JsonObject { ["outcome"] = "cancelled", ["optionId"] = "" },
+            };
+        }
         var chosen = "";
         for (var i = 0; i < options.Count; i++)
         {
@@ -305,13 +314,29 @@ internal sealed class AgyProtocol : IAgentClient
                 break;
             }
         }
+        // Only an option agy offered: an id it does not know could be read as
+        // another choice. Without one to reject with, a deny cancels; without
+        // one to allow with, the user has to deny or cancel it.
+        if (chosen.Length == 0)
+        {
+            if (decision == "deny")
+            {
+                return new JsonObject
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = requestId,
+                    ["result"] = new JsonObject { ["outcome"] = "cancelled", ["optionId"] = "" },
+                };
+            }
+            throw new InvalidOperationException("the agent offered no option to allow this; deny or cancel it");
+        }
         return new JsonObject
         {
             ["jsonrpc"] = "2.0",
             ["id"] = requestId,
             ["result"] = new JsonObject
             {
-                ["outcome"] = decision == "cancel" ? "cancelled" : "selected",
+                ["outcome"] = "selected",
                 ["optionId"] = chosen,
             },
         };

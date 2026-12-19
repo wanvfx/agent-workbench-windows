@@ -25,6 +25,7 @@ export const previewPart = {
     "preview.fullScreen": "Full screen",
     "preview.downloadThisFile": "Download this file",
     "preview.openNewTab": "Open in a new tab",
+    "preview.moreActions": "More actions",
     "preview.closeTab": "Close tab",
     "preview.fileGone": "This file is no longer there.",
     "preview.serviceStopped":
@@ -93,6 +94,7 @@ export const previewPart = {
     "preview.fullScreen": "全屏",
     "preview.downloadThisFile": "下载此文件",
     "preview.openNewTab": "在新标签页中打开",
+    "preview.moreActions": "更多操作",
     "preview.closeTab": "关闭标签页",
     "preview.fileGone": "此文件已不存在。",
     "preview.serviceStopped": "{command} 已停止（工作台重启或服务被停止）。",

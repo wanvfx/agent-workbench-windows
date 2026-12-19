@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -14,12 +15,15 @@ import {
   Maximize,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   RefreshCw,
   SquarePen,
   SquareTerminal,
   X,
 } from "lucide-react";
 import { api, download } from "../lib/api";
+import { PopupMenu } from "../components/PopupMenu";
+import { absolutePath } from "./FileList";
 import {
   canonicalAddress,
   fileFrameSandbox,
@@ -59,6 +63,7 @@ function storedViewport(): ViewportId {
 // Only the tab shown has a page; the panel hidden, it has none.
 export function PreviewPanel({
   session,
+  cwd = "",
   tabs,
   opening,
   files,
@@ -67,6 +72,8 @@ export function PreviewPanel({
   onError,
 }: {
   session: string;
+  // The session's directory, to copy absolute paths.
+  cwd?: string;
   tabs: PreviewTabsApi;
   // Something is being opened into a tab.
   opening?: boolean;
@@ -223,6 +230,7 @@ export function PreviewPanel({
         <TabView
           key={`${session}:${active.kind}:${tabLabel(active)}`}
           session={session}
+          cwd={cwd}
           tab={active}
           onUpdate={(patch) => tabs.update(state.active, patch)}
           onClose={() => void closeTab(tabs, state.active, onError, tr)}
@@ -284,6 +292,7 @@ type View =
 
 function TabView({
   session,
+  cwd,
   tab,
   onUpdate,
   onClose,
@@ -292,6 +301,7 @@ function TabView({
   onError,
 }: {
   session: string;
+  cwd: string;
   tab: PreviewTab;
   onUpdate: (patch: Partial<PreviewTab>) => void;
   onClose: () => void;
@@ -301,6 +311,8 @@ function TabView({
 }) {
   const { t: tr } = useI18n();
   const [view, setView] = useState<View>({ kind: "loading" });
+  // The ⋯ menu, open below its button.
+  const [more, setMore] = useState<{ x: number; y: number }>();
   // Bumped to load the page again.
   const [load, setLoad] = useState(0);
   // The file as it was when shown, to tell when it changed.
@@ -602,42 +614,41 @@ function TabView({
           <RefreshCw size={14} className={busy ? "spin" : undefined} />
         </Button>
         {expandButton}
-        {document.fullscreenEnabled && (
+        {(canDownload || canNewTab || document.fullscreenEnabled) && (
           <Button
             variant="ghost"
             size="icon"
-            aria-label={tr("preview.fullScreen")}
-            title={tr("preview.fullScreen")}
-            onClick={() =>
-              void root.current?.requestFullscreen().catch(() => {})
-            }
+            aria-label={tr("preview.moreActions")}
+            title={tr("preview.moreActions")}
+            aria-haspopup="menu"
+            aria-expanded={!!more}
+            // A second press closes the menu; the menu's own click-outside
+            // would close it first and this click open it again.
+            onPointerDown={(e) => more && e.stopPropagation()}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMore(more ? undefined : { x: r.right - 240, y: r.bottom + 4 });
+            }}
           >
-            <Maximize size={14} />
+            <MoreHorizontal size={14} />
           </Button>
         )}
-        {canDownload && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={tr("files.download")}
-            title={tr("preview.downloadThisFile")}
-            onClick={() =>
+        {more && (
+          <PreviewMenu
+            x={more.x}
+            y={more.y}
+            path={canDownload ? absolutePath(tab.path!, cwd) : undefined}
+            canNewTab={canNewTab}
+            fullScreen={document.fullscreenEnabled}
+            onDownload={() =>
               void download(session, tab.path!, undefined, tr).catch(onError)
             }
-          >
-            <Download size={14} />
-          </Button>
-        )}
-        {canNewTab && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={tr("preview.openNewTab")}
-            title={tr("preview.openNewTab")}
-            onClick={openTab}
-          >
-            <ExternalLink size={14} />
-          </Button>
+            onNewTab={openTab}
+            onFullScreen={() =>
+              void root.current?.requestFullscreen().catch(() => {})
+            }
+            onClose={() => setMore(undefined)}
+          />
         )}
         {closeButton}
       </div>
@@ -755,4 +766,70 @@ function submitGrant(p: Preview, grant: string, target: string) {
   document.body.appendChild(form);
   form.submit();
   form.remove();
+}
+
+// The preview's less used actions. path: a file tab's absolute path, to
+// copy and download (a service has none).
+export function PreviewMenu({
+  x,
+  y,
+  path,
+  canNewTab,
+  fullScreen,
+  onDownload,
+  onNewTab,
+  onFullScreen,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  path?: string;
+  canNewTab: boolean;
+  fullScreen: boolean;
+  onDownload: () => void;
+  onNewTab: () => void;
+  onFullScreen: () => void;
+  onClose: () => void;
+}) {
+  const { t: tr } = useI18n();
+  const run = (action: () => void) => () => {
+    onClose();
+    action();
+  };
+  return (
+    <PopupMenu x={x} y={y} label={tr("preview.moreActions")} onClose={onClose}>
+      {({ copy, label }) => (
+        <>
+          {path && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => copy(tr("files.copyPath"), path)}
+            >
+              <Copy size={14} />
+              <span>{label(tr("files.copyPath"))}</span>
+            </button>
+          )}
+          {path && (
+            <button type="button" role="menuitem" onClick={run(onDownload)}>
+              <Download size={14} />
+              <span>{tr("files.download")}</span>
+            </button>
+          )}
+          {canNewTab && (
+            <button type="button" role="menuitem" onClick={run(onNewTab)}>
+              <ExternalLink size={14} />
+              <span>{tr("preview.openNewTab")}</span>
+            </button>
+          )}
+          {fullScreen && (
+            <button type="button" role="menuitem" onClick={run(onFullScreen)}>
+              <Maximize size={14} />
+              <span>{tr("preview.fullScreen")}</span>
+            </button>
+          )}
+        </>
+      )}
+    </PopupMenu>
+  );
 }
