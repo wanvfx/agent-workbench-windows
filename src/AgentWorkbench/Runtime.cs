@@ -43,6 +43,14 @@ internal sealed class Runtime
     // dsh: the headless run already reported its "final" event, so a non-zero
     // exit after it is not a second error.
     public bool DshFinal { get; set; }
+    // dsh: the turn already showed text blocks of its own, so the final
+    // event must not show the last message a second time.
+    public bool DshSawText { get; set; }
+    // agy: the streaming delta's segment and channel. A new channel (a thought
+    // then a reply) starts a new block: thought and reply must not share one
+    // key, or the first kind is kept and both texts merge into it.
+    public int AgyDeltaSeg { get; set; }
+    public string AgyDeltaChan { get; set; } = "";
     // What the page last saw as the turn's blocks; the status event carries a
     // count so a page can tell a stale tail from a live one.
     public int Generation { get; set; }

@@ -168,6 +168,8 @@ internal sealed partial class Manager
         r.Interrupted = false;
         r.StopAsked = false;
         r.DshFinal = false;
+        r.DshSawText = false;
+        r.AgyDeltaChan = "";
         r.AgyPrompts.Clear();
         r.Session.Status = "running";
         r.Last = DateTime.UtcNow;

@@ -65,11 +65,68 @@ internal sealed partial class Manager
                     }
                     return;
                 }
-            case "text":
-                r.Reply += Json.Str(v["text"]);
-                return;
             case "thinking":
-                return;
+                {
+                    var text = Json.Str(v["text"]);
+                    if (text.Length > 0)
+                    {
+                        // A whole block at a time: the headless run writes one
+                        // event per block, not tokens.
+                        DshShow(r, "assistant", new JsonObject
+                        {
+                            ["type"] = "thinking",
+                            ["thinking"] = text,
+                        });
+                    }
+                    return;
+                }
+            case "text":
+                {
+                    var text = Json.Str(v["text"]);
+                    if (text.Length > 0)
+                    {
+                        r.Reply += text;
+                        r.DshSawText = true;
+                        DshShow(r, "assistant", new JsonObject
+                        {
+                            ["type"] = "text",
+                            ["text"] = text,
+                        });
+                    }
+                    return;
+                }
+            case "tool_call":
+                {
+                    var callId = Json.Str(v["callId"]);
+                    if (callId.Length == 0)
+                    {
+                        return;
+                    }
+                    DshShow(r, "assistant", new JsonObject
+                    {
+                        ["type"] = "tool_use",
+                        ["id"] = callId,
+                        ["name"] = Json.Str(v["tool"]),
+                        ["input"] = v["input"]?.DeepClone() ?? new JsonObject(),
+                    });
+                    return;
+                }
+            case "tool_result":
+                {
+                    var callId = Json.Str(v["callId"]);
+                    if (callId.Length == 0)
+                    {
+                        return;
+                    }
+                    DshShow(r, "user", new JsonObject
+                    {
+                        ["type"] = "tool_result",
+                        ["tool_use_id"] = callId,
+                        ["content"] = Json.Str(v["result"]),
+                        ["is_error"] = Json.Str(v["status"]) == "error",
+                    });
+                    return;
+                }
             case "final":
                 {
                     r.DshFinal = true;
@@ -77,20 +134,17 @@ internal sealed partial class Manager
                     if (text.Length > 0)
                     {
                         r.Reply = text;
-                        Emit(r.Session.ID, "native", new JsonObject
+                        if (!r.DshSawText)
                         {
-                            ["type"] = "assistant",
-                            ["uuid"] = "dsh:" + Id.Next(),
-                            ["message"] = new JsonObject
+                            // Only when the run showed no text of its own: the
+                            // final text is the last message already shown, and
+                            // showing it again would duplicate the reply.
+                            DshShow(r, "assistant", new JsonObject
                             {
-                                ["id"] = "dsh:" + Id.Next(),
-                                ["role"] = "assistant",
-                                ["content"] = new JsonArray
-                                {
-                                    new JsonObject { ["type"] = "text", ["text"] = text },
-                                },
-                            },
-                        });
+                                ["type"] = "text",
+                                ["text"] = text,
+                            });
+                        }
                     }
                     var reason = Json.Obj(v["reason"]);
                     var failed = Json.Str(reason["kind"]) == "error";
@@ -103,10 +157,32 @@ internal sealed partial class Manager
                     return;
                 }
             default:
-                // status / tool_call / tool_result: nothing to add to the
-                // transcript yet.
+                // status / session details: nothing to add to the transcript.
                 return;
         }
+    }
+
+    // DshShow writes one block of a headless message in the Claude shapes the
+    // page already reads (web/src/transcript/claude.ts): a thinking or text
+    // block, a tool use, or its result. The headless projection writes a whole
+    // block at a time, so each event becomes a native record of its own.
+    private void DshShow(Runtime r, string type, JsonObject block)
+    {
+        var message = new JsonObject
+        {
+            ["role"] = type == "user" ? "user" : "assistant",
+            ["content"] = new JsonArray { block },
+        };
+        if (type != "user")
+        {
+            message["id"] = "dsh:" + Id.Next();
+        }
+        Emit(r.Session.ID, "native", new JsonObject
+        {
+            ["type"] = type,
+            ["uuid"] = "dsh:" + Id.Next(),
+            ["message"] = message,
+        });
     }
 
     // ---- Claude: stream-json ------------------------------------------------
@@ -160,16 +236,44 @@ internal sealed partial class Manager
         if (type == "stream_event")
         {
             // One token-level delta: it is a delta, not a record, so the page
-            // gets it as one and does not keep it (stream.go's liveDelta).
+            // gets it as one (stream.go's classifyLive). Only text and thinking
+            // carry text; the other deltas (a tool's input JSON, a signature)
+            // do not.
             var ev = Json.Obj(v["event"]);
             if (Json.Str(ev["type"]) is "content_block_delta" or "message_delta")
             {
-                Emit(r.Session.ID, "delta", new JsonObject
+                var d = Json.Obj(ev["delta"]);
+                var channel = Json.Str(d["type"]) switch
                 {
-                    ["item"] = Json.Str(Json.Obj(v["event"])["uuid"]) + ":" + Json.Num(ev["index"]),
-                    ["channel"] = Json.Str(ev["delta"]) is { Length: > 0 } ? "text" : "text",
-                    ["text"] = DeltaText(ev),
-                });
+                    "text_delta" => "text",
+                    "thinking_delta" => "thinking",
+                    _ => "",
+                };
+                var text = channel == "thinking" ? Json.Str(d["thinking"]) : Json.Str(d["text"]);
+                if (channel.Length == 0 || text.Length == 0)
+                {
+                    return;
+                }
+                // The same name the completed message's content block will use,
+                // so the finished assistant record replaces this streaming
+                // block rather than adding a second one.
+                var mid = Json.Str(v["api_message_id"]);
+                if (mid.Length == 0)
+                {
+                    mid = Json.Str(Json.Obj(ev["message"])["id"]);
+                }
+                var d2 = new JsonObject
+                {
+                    ["item"] = mid + ":" + Json.Str(ev["index"]),
+                    ["channel"] = channel,
+                    ["text"] = text,
+                };
+                var parent = Json.Str(v["parent_tool_use_id"]);
+                if (parent.Length > 0)
+                {
+                    d2["parent"] = parent;
+                }
+                Emit(r.Session.ID, "delta", d2);
                 return;
             }
             Emit(r.Session.ID, "native", v);
@@ -199,12 +303,6 @@ internal sealed partial class Manager
         }
         // prompt_suggestion and anything newer: the page decides what to keep.
         Emit(r.Session.ID, "native", v);
-    }
-
-    private static string DeltaText(JsonObject ev)
-    {
-        var d = Json.Obj(ev["delta"]);
-        return Json.Str(d["text"]) is { Length: > 0 } t ? t : Json.Str(d["thinking"]);
     }
 
     private static string ClaudeText(JsonNode? content)
@@ -259,6 +357,24 @@ internal sealed partial class Manager
                 case var id when id.StartsWith("interrupt:", StringComparison.Ordinal):
                     Emit(r.Session.ID, "diagnostic", new JsonObject { ["text"] = "the stop came too late; the turn had ended" });
                     break;
+            }
+            return;
+        }
+        // Live deltas: a notification per token, shown as it comes and replaced
+        // by the completed item's own record (stream.go's classifyLive). Without
+        // this the reply and its reasoning only appeared when each item completed.
+        if (method is "item/agentMessage/delta" or "item/reasoning/summaryTextDelta" or "item/reasoning/textDelta")
+        {
+            var p = Json.Obj(v["params"]);
+            var text = Json.Str(p["delta"]);
+            if (text.Length > 0)
+            {
+                Emit(r.Session.ID, "delta", new JsonObject
+                {
+                    ["item"] = Json.Str(p["itemId"]),
+                    ["channel"] = method == "item/agentMessage/delta" ? "text" : "thinking",
+                    ["text"] = text,
+                });
             }
             return;
         }
@@ -339,6 +455,16 @@ internal sealed partial class Manager
     private void AgyRecord(Runtime r, JsonObject v)
     {
         var method = Json.Str(v["method"]);
+        // A change of channel (a thought then a reply), or any other record,
+        // starts a new streaming block. Thought and reply must not share one
+        // key: the page keeps the first kind, and both texts would merge.
+        var updateKind = method == "session/update"
+            ? Json.Str(Json.Obj(Json.Obj(v["params"])["update"])["sessionUpdate"])
+            : "";
+        if (updateKind != "agent_message_chunk" && updateKind != "agent_thought_chunk")
+        {
+            r.AgyDeltaChan = "";
+        }
         if (method.Length == 0)
         {
             // A response: initialize, session/new, session/prompt answers.
@@ -416,7 +542,7 @@ internal sealed partial class Manager
         if (method == "session/update")
         {
             var update = Json.Obj(Json.Obj(v["params"])["update"]);
-            var kind = Json.Str(update["sessionUpdate"]);
+            var kind = updateKind;
             switch (kind)
             {
                 case "agent_message_chunk":
@@ -424,11 +550,15 @@ internal sealed partial class Manager
                     if (text.Length > 0)
                     {
                         r.Reply += text;
-                        Emit(r.Session.ID, "delta", new JsonObject { ["item"] = "delta:agy:" + r.Generation, ["channel"] = "text", ["text"] = text });
+                        Emit(r.Session.ID, "delta", AgyDelta(r, "text", text));
                     }
                     return;
                 case "agent_thought_chunk":
-                    Emit(r.Session.ID, "delta", new JsonObject { ["item"] = "delta:agy:" + r.Generation, ["channel"] = "thinking", ["text"] = Json.Str(Json.Obj(update["content"])["text"]) });
+                    var thought = Json.Str(Json.Obj(update["content"])["text"]);
+                    if (thought.Length > 0)
+                    {
+                        Emit(r.Session.ID, "delta", AgyDelta(r, "thinking", thought));
+                    }
                     return;
                 case "current_mode_update":
                     r.Effective.Mode = Json.Str(update["currentModeId"]);
@@ -443,6 +573,19 @@ internal sealed partial class Manager
             }
         }
         Emit(r.Session.ID, "native", v);
+    }
+
+    // AgyDelta names a streaming block: the same channel keeps one block, and
+    // a change of channel (a thought then a reply) starts the next. Upstream's
+    // agyDeltaItem (agy.go) numbers them the same way.
+    private static JsonObject AgyDelta(Runtime r, string channel, string text)
+    {
+        if (r.AgyDeltaChan != channel)
+        {
+            r.AgyDeltaSeg++;
+            r.AgyDeltaChan = channel;
+        }
+        return new JsonObject { ["item"] = "delta:agy:" + r.AgyDeltaSeg, ["channel"] = channel, ["text"] = text };
     }
 
     // ---- shared -------------------------------------------------------------
@@ -468,6 +611,11 @@ internal sealed partial class Manager
         // same session twice (manager.go's moveSessionRows).
         if (before != r.Session.ID)
         {
+            // The message and turn_started were filed under the token before
+            // the engine named the session: they move with it, or the page
+            // reading the new id would show no question and no thinking, only
+            // the answer.
+            Store.MoveEvents(before, r.Session.ID);
             Store.Remove(before);
             // The settings were filed under the token the session had before
             // the engine named it; they move with it, and the token's own

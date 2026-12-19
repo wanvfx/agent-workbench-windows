@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace AgentWorkbench;
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,title TEXT,native_id TEXT,status TEXT,updated TEXT);
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT,kind TEXT,data TEXT,time TEXT);
 CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);");
+        RepairMovedEvents();
     }
 
     private void Exec(string sql)
@@ -164,6 +166,70 @@ ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,cwd=excluded.cwd,title=exclud
             cmd.CommandText = "DELETE FROM sessions WHERE id=$id";
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
+        }
+    }
+
+    // MoveEvents follows a session to the id its engine gave it: the events
+    // already filed under the token it was made with (the user's message, the
+    // start of the turn) belong to the session now named natively. Without
+    // this the page reading the new id sees a conversation that begins with
+    // the answer only.
+    public void MoveEvents(string from, string to)
+    {
+        if (from.Length == 0 || to.Length == 0 || from == to)
+        {
+            return;
+        }
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE events SET session=$to WHERE session=$from";
+            cmd.Parameters.AddWithValue("$to", to);
+            cmd.Parameters.AddWithValue("$from", from);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // RepairMovedEvents fixes what earlier builds left behind: a session that
+    // moved to its native id kept the status event (carrying previousId) under
+    // the new id, while the events before the move stayed under the old token.
+    // Run at start, it moves those rows to the session that named them.
+    private void RepairMovedEvents()
+    {
+        lock (mu)
+        {
+            var moves = new List<(string From, string To)>();
+            using (var read = db.CreateCommand())
+            {
+                // The old token id is a fresh random value per session, so an
+                // UPDATE matches only the rows that session left behind.
+                read.CommandText = "SELECT session, data FROM events WHERE kind='status' AND data LIKE '%\"previousId\"%'";
+                using var r = read.ExecuteReader();
+                while (r.Read())
+                {
+                    var to = r.GetString(0);
+                    try
+                    {
+                        var from = Json.Str(JsonNode.Parse(r.GetString(1))?["previousId"]);
+                        if (from.Length > 0 && from != to)
+                        {
+                            moves.Add((from, to));
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // Not our shape: leave it alone.
+                    }
+                }
+            }
+            foreach (var (from, to) in moves)
+            {
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = "UPDATE events SET session=$to WHERE session=$from";
+                cmd.Parameters.AddWithValue("$to", to);
+                cmd.Parameters.AddWithValue("$from", from);
+                cmd.ExecuteNonQuery();
+            }
         }
     }
 
