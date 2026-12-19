@@ -2177,7 +2177,10 @@ export default function App() {
                 <div className="approvals">
                   {[...approvals.values()].map((e) => (
                     <ApprovalCard
-                      key={String(e.data.id)}
+                      // Request ids restart with each agent process and repeat
+                      // across sessions; a card must not inherit another's
+                      // half-filled answers.
+                      key={current.id + "\u0000" + String(e.data.id)}
                       event={e}
                       agent={current.agent}
                       lookup={(id) => transcript.state.blocks.get(id)}
@@ -2448,6 +2451,7 @@ export default function App() {
             <EnvContext.Provider value={env}>
               <PreviewPanel
                 session={active}
+                cwd={current?.cwd}
                 tabs={previewTabs}
                 opening={working.has("open")}
                 expanded={expanded}
@@ -2460,6 +2464,7 @@ export default function App() {
                       entries={entries}
                       located={located}
                       here={here}
+                      cwd={current?.cwd}
                       hasSession={!!current}
                       refreshing={working.has("files")}
                       onUp={() => goTo(path.split("/").slice(0, -1).join("/"))}

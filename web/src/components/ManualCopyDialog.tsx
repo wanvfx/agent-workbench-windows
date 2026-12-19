@@ -6,15 +6,18 @@ import { useI18n } from "../i18n";
 export function ManualCopyDialog({
   text,
   onClose,
+  container,
 }: {
   text: string | null;
   onClose: () => void;
+  container?: Element | null;
 }) {
   const { t } = useI18n();
   const field = useRef<HTMLTextAreaElement>(null);
   return (
     <Dialog open={text !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        container={container}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           field.current?.focus();

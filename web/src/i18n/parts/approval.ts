@@ -78,6 +78,14 @@ export const approvalPart = {
     "approval.elicitation.submit": "Submit",
     "approval.elicitation.unsupported":
       "This request needs the agent's own app; decline it here, or answer it there.",
+    "approval.elicitation.otherLabel": "Your own answer to {title}",
+    "approval.elicitation.otherPlaceholderMulti": "Add your own answer…",
+    "approval.elicitation.otherPlaceholder": "Or type your own answer…",
+    "approval.elicitation.answersLeftOne": "1 answer left",
+    "approval.elicitation.answersLeft": "{count} answers left",
+    "approval.preview.has": "Has a preview",
+    "approval.preview.title": "Preview",
+    "approval.preview.header": "Preview · {label}",
   },
   zh: {
     "approval.choices": "选项",
@@ -155,5 +163,13 @@ export const approvalPart = {
     "approval.elicitation.submit": "提交",
     "approval.elicitation.unsupported":
       "此请求需要代理自己的应用；你可以在这里拒绝，或在那边回答。",
+    "approval.elicitation.otherLabel": "你对 {title} 的补充回答",
+    "approval.elicitation.otherPlaceholderMulti": "添加你自己的回答…",
+    "approval.elicitation.otherPlaceholder": "或输入你自己的回答…",
+    "approval.elicitation.answersLeftOne": "还差 1 个回答",
+    "approval.elicitation.answersLeft": "还差 {count} 个回答",
+    "approval.preview.has": "有预览",
+    "approval.preview.title": "预览",
+    "approval.preview.header": "预览 · {label}",
   },
 } as const;

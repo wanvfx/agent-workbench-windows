@@ -26,6 +26,7 @@ import { Choices } from "./Choices";
 import { ElicitationForm } from "./ElicitationForm";
 import { parseElicitation, type Elicitation } from "./elicitation";
 import { claudeAnswers, codexAnswers } from "./answers";
+import { PreviewMark, QuestionChoices } from "./OptionPreview";
 import { useI18n } from "../i18n";
 import { liveT, type Translate } from "../transcript/liveI18n";
 
@@ -86,7 +87,7 @@ type Question = {
   id: string;
   header?: string;
   question: string;
-  options: { label: string; description?: string }[];
+  options: { label: string; description?: string; preview?: string }[];
   multi: boolean;
   other: boolean;
   secret?: boolean;
@@ -177,6 +178,7 @@ export function parseRequest(
             .map((o) => ({
               label: text(o.label),
               description: text(o.description) || undefined,
+              preview: text(o.preview).trim() ? text(o.preview) : undefined,
             })),
           multi: q.multiSelect === true,
           other: true,
@@ -321,6 +323,7 @@ function QuestionForm({
   onSubmit: (
     answers: Record<string, string[]>,
     notes: Record<string, string>,
+    previews: Record<string, string>,
   ) => void;
   onDecline: () => void;
   declineLabel: string;
@@ -364,6 +367,18 @@ function QuestionForm({
                 .filter((q) => chosen(q).length && notes[q.id]?.trim())
                 .map((q) => [q.id, notes[q.id].trim()]),
             ),
+            // The preview of a single picked option, as Claude Code reports
+            // what the user saw.
+            Object.fromEntries(
+              questions.flatMap((q) => {
+                const c = chosen(q);
+                const preview =
+                  !q.multi && c.length === 1
+                    ? q.options.find((o) => o.label === c[0])?.preview
+                    : undefined;
+                return preview ? [[q.id, preview]] : [];
+              }),
+            ),
           );
       }}
     >
@@ -371,25 +386,31 @@ function QuestionForm({
         <fieldset key={q.id} className="question">
           {q.header && <span className="question-header">{q.header}</span>}
           <legend>{q.question}</legend>
-          {q.options.map((o, i) => {
-            const on = chosen(q).includes(o.label);
-            return (
-              <button
-                key={o.label}
-                type="button"
-                className={"approval-option" + (on ? " selected" : "")}
-                aria-pressed={on}
-                onClick={() => toggle(q, o.label)}
-              >
-                <span className="pointer">
-                  {q.multi ? (on ? "☒" : "☐") : on ? "◉" : "○"}
-                </span>
-                <span className="num">{i + 1}.</span>
-                <span>{o.label}</span>
-                {o.description && <span className="hint">{o.description}</span>}
-              </button>
-            );
-          })}
+          <QuestionChoices options={q.options} picked={chosen(q)}>
+            {q.options.map((o, i) => {
+              const on = chosen(q).includes(o.label);
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  className={"approval-option" + (on ? " selected" : "")}
+                  aria-pressed={on}
+                  onClick={() => toggle(q, o.label)}
+                  data-option={o.label}
+                >
+                  <span className="pointer">
+                    {q.multi ? (on ? "☒" : "☐") : on ? "◉" : "○"}
+                  </span>
+                  <span className="num">{i + 1}.</span>
+                  <span>{o.label}</span>
+                  {o.preview && <PreviewMark />}
+                  {o.description && (
+                    <span className="hint">{o.description}</span>
+                  )}
+                </button>
+              );
+            })}
+          </QuestionChoices>
           {q.other && (
             <input
               aria-label={tr("approval.question.otherAria", {
@@ -714,14 +735,14 @@ export function ApprovalCard({
               ? onInterrupt()
               : void send("deny", tr("approval.declineMessage"))
           }
-          onSubmit={(answers, notes) => {
+          onSubmit={(answers, notes, previews) => {
             if (parsed.format === "codex")
               return void send(
                 "allow",
                 undefined,
                 codexAnswers(answers, notes),
               );
-            const claude = claudeAnswers(answers, notes);
+            const claude = claudeAnswers(answers, notes, previews);
             void send(
               "allow",
               undefined,
