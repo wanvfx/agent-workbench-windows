@@ -43,12 +43,31 @@ internal sealed class MainWindow : Window
 
     private static readonly IntPtr DarkClassBrush = CreateSolidBrush(0x00202020);
 
+    // DWMWA_CLOAK composes a window without drawing it. A window's first shown
+    // frame is whatever the desktop had on its area, which is the white flash
+    // at startup; cloaked while it draws, then uncloaked, it appears with its
+    // own frame already composed. (dwmapi, Windows 8 and later.)
+    private const int DWMWA_CLOAK = 13;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private static void Cloak(IntPtr handle, bool cloaked)
+    {
+        var value = cloaked ? 1 : 0;
+        if (DwmSetWindowAttribute(handle, DWMWA_CLOAK, ref value, sizeof(int)) != 0)
+        {
+            // An older desktop without cloaking: shown uncloaked, which is the
+            // flash this avoids, but nothing is lost by trying.
+            Log.Info("window cloaking is not available");
+        }
+    }
+
     private readonly string url;
     private readonly string host;
     private readonly int port;
     private readonly WebView2 web;
     private readonly Grid fallback;
-    private readonly Grid splash;
     private readonly Grid root;
     // Whether the control is in the tree; it joins only when revealed, so its
     // HWND is created then and the repaint it forces cannot expose the window
@@ -71,10 +90,10 @@ internal sealed class MainWindow : Window
         Background = Theme.Background;
         TryIcon();
 
-        // Opaque and dark: the control's own surface must never be white. It
-        // stays visible from the start, under the splash: hiding and showing the
-        // control makes it rebuild the surface it draws on, and that rebuild
-        // paints a white frame over the page as it is revealed.
+        // Opaque and dark, and visible from the start. This window stays hidden
+        // until the page is ready, so the browser surface has nothing to draw
+        // over while it starts; hiding and showing the control would make it
+        // rebuild that surface as this window appears, which is a white frame.
         web = new WebView2
         {
             DefaultBackgroundColor = System.Drawing.Color.FromArgb(32, 32, 32),
@@ -102,52 +121,9 @@ internal sealed class MainWindow : Window
         stack.Children.Add(retry);
         fallback.Children.Add(stack);
 
-        // WebView2 can take seconds to create its browser process. Until the
-        // first navigation finishes, cover the control with a native splash:
-        // otherwise the unstyled browser surface (or the WPF system background)
-        // shows as a blank white window before the web app paints.
-        splash = new Grid
-        {
-            Background = Theme.Background,
-            Visibility = Visibility.Visible,
-        };
-        var splashPanel = new StackPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        splashPanel.Children.Add(new Image
-        {
-            Source = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.png")),
-            Width = 72,
-            Height = 72,
-        });
-        splashPanel.Children.Add(new TextBlock
-        {
-            Text = "Agent Workbench",
-            Foreground = Theme.Foreground,
-            FontSize = 20,
-            FontWeight = FontWeights.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 14, 0, 12),
-        });
-        splashPanel.Children.Add(new ProgressBar
-        {
-            IsIndeterminate = true,
-            Width = 180,
-            Height = 3,
-            Foreground = Theme.Muted,
-            Background = Theme.Border,
-            BorderThickness = new Thickness(0),
-        });
-        splash.Children.Add(splashPanel);
-
         root = new Grid();
         root.Children.Add(fallback);
-        root.Children.Add(splash);
         Content = root;
-
-        Loaded += (_, _) => _ = Load();
     }
 
     // PaintClassBackgroundDark gives the window class the app's own background,
@@ -171,6 +147,11 @@ internal sealed class MainWindow : Window
     // the system window colour, white on a light theme — which is the flash at
     // startup. With the handle created first the brush is already ours, and the
     // layout pass means the first visible frame is the splash, not a blank one.
+    //
+    // The window is laid out and rendered while hidden (WPF composes a hidden
+    // window's visual tree), then shown where it belongs. It is not moved off
+    // screen and back: moving it back makes the desktop compose it again, and
+    // that composition is the frame with no content yet, which reads as white.
     public void ShowPainted()
     {
         var handle = new WindowInteropHelper(this).EnsureHandle();
@@ -178,24 +159,33 @@ internal sealed class MainWindow : Window
         {
             SetClassLongPtr(handle, GCLP_HBRBACKGROUND, DarkClassBrush);
         }
-        // Shown off screen first, so the frame Windows would fill with the
-        // window colour is composed where nobody sees it. The window is moved
-        // into view only after WPF has rendered a frame at Render priority.
-        var wasLeft = Left;
-        var wasTop = Top;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = -32000;
-        Top = -32000;
+        // Cloaked from the moment it has a handle: this window may be shown
+        // (WebView2 wants its control laid out in a shown window), and cloaked
+        // it composes without appearing, so the splash stands alone on screen.
+        Cloak(handle, true);
+        // Layout now, while still hidden, so the first frame shown has the
+        // splash in it rather than an empty window.
+        root.Measure(new Size(Width, Height));
+        root.Arrange(new Rect(0, 0, Width, Height));
+        root.UpdateLayout();
+        // Shown cloaked: WebView2's control is in a shown window while it
+        // starts, and the white window its browser process puts up lands on a
+        // cloaked one, so nothing of it is seen.
         Show();
-        // Render priority: everything queued for this frame has been drawn.
         Dispatcher.Invoke(
             System.Windows.Threading.DispatcherPriority.Render,
             new Action(() => { }));
-        UpdateLayout();
-        Left = wasLeft;
-        Top = wasTop;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        Activate();
+        // A separate splash window stands in while this one stays hidden. This
+        // window is not shown until the page is ready: WebView2's browser
+        // process puts a white window on screen while it starts, and it covers
+        // this window's own splash no matter how that splash is drawn (the
+        // surface is a child window, so WPF's opacity and transforms do not
+        // reach it). Nothing of this window is on screen then, so nothing can
+        // be covered.
+        SplashWindow.ShowStanding();
+        _ = Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background,
+            new Action(() => _ = Load()));
     }
 
     private void TryIcon()
@@ -217,7 +207,6 @@ internal sealed class MainWindow : Window
     // like a fresh install.
     private async Task Load()
     {
-        splash.Visibility = Visibility.Visible;
         fallback.Visibility = Visibility.Collapsed;
         // The page normally reports within a second; this only covers a page
         // that never reports at all, so it is short: waiting longer than the
@@ -267,12 +256,12 @@ internal sealed class MainWindow : Window
                         RevealApp();
                         fallback.Visibility = Visibility.Visible;
                         Log.Error($"the page failed to load: {e.WebErrorStatus}");
-                        return;
                     }
-                    // The document is up; the page reports its own first paint,
-                    // but a page that never reports (an old embed, a script
-                    // error) must not hold the splash: reveal shortly after.
-                    RevealSoon(TimeSpan.FromMilliseconds(250));
+                    // Success is left to the page: it reports when it has
+                    // connected and painted its real screen. Revealing on the
+                    // document alone showed the connecting card, which reads as
+                    // a second loading screen after the splash. A page that never
+                    // reports is covered by RevealAfterPage's timeout.
                 };
                 // The page reports itself painted; only then is it shown, so the
                 // white browser surface never flashes over the splash and only
@@ -339,9 +328,28 @@ internal sealed class MainWindow : Window
             return false;
         }
         revealed = true;
-        // Only the splash goes: the control has been visible underneath all
-        // along, so nothing about the browser surface is rebuilt here.
-        splash.Visibility = Visibility.Collapsed;
+        // The page is ready and this window has been composing cloaked, with
+        // the finished page on it. Uncloaking shows that frame as it is: there
+        // is no first frame to fill, so nothing blank appears. The splash
+        // closes a moment later, over content rather than over nothing.
+        root.Measure(new Size(Width, Height));
+        root.Arrange(new Rect(0, 0, Width, Height));
+        root.UpdateLayout();
+        Dispatcher.Invoke(
+            System.Windows.Threading.DispatcherPriority.Render,
+            new Action(() => { }));
+        Cloak(new WindowInteropHelper(this).Handle, false);
+        Activate();
+        var closer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(120),
+        };
+        closer.Tick += (_, _) =>
+        {
+            closer.Stop();
+            SplashWindow.CloseStanding();
+        };
+        closer.Start();
         return true;
     }
 
@@ -374,22 +382,9 @@ internal sealed class MainWindow : Window
         timer.Start();
     }
 
-    // RevealSoon shows the page a moment after its document loaded. The page's
-    // own report is preferred (it knows when it painted), and usually arrives
-    // first; this is the floor under it.
-    private void RevealSoon(TimeSpan delay)
-    {
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = delay };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            RevealApp();
-        };
-        timer.Start();
-    }
-
     protected override void OnClosed(EventArgs e)
     {
+        SplashWindow.CloseStanding();
         Log.Info("window closed");
         base.OnClosed(e);
         Application.Current.Shutdown();

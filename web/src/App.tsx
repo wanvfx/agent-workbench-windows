@@ -177,6 +177,17 @@ import { SnippetsDialog } from "./snippets/SnippetsDialog";
 import { useI18n } from "./i18n";
 
 type Event = WorkbenchEvent;
+
+// whenAppReady resolves once the app has connected to the workbench and is
+// showing a real screen. The desktop shell waits for it before it swaps its
+// splash for the page: revealing the page any earlier shows the connecting
+// card, which the user reads as a second loading screen.
+let markAppReady = () => {};
+export const whenAppReady = () =>
+  new Promise<void>((resolve) => {
+    markAppReady = resolve;
+  });
+
 export default function App() {
   const { t: tr } = useI18n();
   const statusLabel = (status: string) => {
@@ -485,6 +496,11 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, []);
+  // Readiness for the desktop shell: the app has connected, so the first frame
+  // after this is the workbench itself rather than the connecting card.
+  useEffect(() => {
+    if (authReady && !connectionError) markAppReady();
+  }, [authReady, connectionError]);
   // Settings, on a given tab when one is asked for.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
   // A routine Settings opens on (routines/open.ts), until it closes.
