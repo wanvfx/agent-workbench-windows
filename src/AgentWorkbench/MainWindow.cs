@@ -46,7 +46,9 @@ internal sealed class MainWindow : Window
         Background = Theme.Background;
         TryIcon();
 
-        web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(32, 32, 32) };
+        // Transparent until the page paints: the WPF system-coloured background
+        // shows through, matching the static first-paint screen in index.html.
+        web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent };
         fallback = new Grid { Visibility = Visibility.Collapsed };
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40) };
         stack.Children.Add(new TextBlock
