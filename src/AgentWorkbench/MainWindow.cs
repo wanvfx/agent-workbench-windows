@@ -231,11 +231,9 @@ internal sealed class MainWindow : Window
                 // created, but behind the splash, so the surface it rebuilds
                 // is covered by the splash's own opaque background.
                 attach();
-                // The environment is created off the UI thread: creating it on
-                // the UI thread blocks composition while it starts, and a
-                // blocked composition is the white frame between the splash and
-                // the page. Only the control itself is touched on the UI thread.
-                var env = await Task.Run(() => CoreWebView2Environment.CreateAsync(null, folder)).ConfigureAwait(true);
+                // Created on the UI thread: WebView2 needs an STA thread, and
+                // creating it on a pool thread fails with RPC_E_CHANGED_MODE.
+                var env = await CoreWebView2Environment.CreateAsync(null, folder).ConfigureAwait(true);
                 await web.EnsureCoreWebView2Async(env).ConfigureAwait(true);
                 var core = web.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not start");
                 core.Settings.AreDevToolsEnabled = true;
