@@ -71,14 +71,13 @@ internal sealed class MainWindow : Window
         Background = Theme.Background;
         TryIcon();
 
-        // Opaque and dark: the control's own surface must never be white.
-        // Hidden until the page reports it has painted: while hidden the
-        // control is not an active child HWND, so the native splash really
-        // covers the WebView2 airspace instead of being painted over by it.
+        // Opaque and dark: the control's own surface must never be white. It
+        // stays visible from the start, under the splash: hiding and showing the
+        // control makes it rebuild the surface it draws on, and that rebuild
+        // paints a white frame over the page as it is revealed.
         web = new WebView2
         {
             DefaultBackgroundColor = System.Drawing.Color.FromArgb(32, 32, 32),
-            Visibility = Visibility.Collapsed,
         };
         fallback = new Grid { Visibility = Visibility.Collapsed };
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40) };
@@ -340,8 +339,9 @@ internal sealed class MainWindow : Window
             return false;
         }
         revealed = true;
+        // Only the splash goes: the control has been visible underneath all
+        // along, so nothing about the browser surface is rebuilt here.
         splash.Visibility = Visibility.Collapsed;
-        web.Visibility = Visibility.Visible;
         return true;
     }
 
