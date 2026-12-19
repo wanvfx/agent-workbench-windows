@@ -220,7 +220,10 @@ internal sealed class MainWindow : Window
     {
         splash.Visibility = Visibility.Visible;
         fallback.Visibility = Visibility.Collapsed;
-        RevealAfterPage(TimeSpan.FromSeconds(8));
+        // The page normally reports within a second; this only covers a page
+        // that never reports at all, so it is short: waiting longer than the
+        // page needs is what makes startup feel slow.
+        RevealAfterPage(TimeSpan.FromSeconds(3));
         try
         {
             if (web.CoreWebView2 == null)
@@ -251,17 +254,6 @@ internal sealed class MainWindow : Window
                         e.Handled = true;
                     }
                 };
-                try
-                {
-                    await core.Profile.SetPermissionStateAsync(
-                        CoreWebView2PermissionKind.Notifications,
-                        new Uri(url).GetLeftPart(UriPartial.Authority),
-                        CoreWebView2PermissionState.Allow).ConfigureAwait(true);
-                }
-                catch (Exception ex)
-                {
-                    Log.Info("notification permission: " + ex.Message);
-                }
                 // A new window goes to the browser, not to a second frame with
                 // no title bar of its own.
                 core.NewWindowRequested += (_, e) =>
@@ -276,7 +268,12 @@ internal sealed class MainWindow : Window
                         RevealApp();
                         fallback.Visibility = Visibility.Visible;
                         Log.Error($"the page failed to load: {e.WebErrorStatus}");
+                        return;
                     }
+                    // The document is up; the page reports its own first paint,
+                    // but a page that never reports (an old embed, a script
+                    // error) must not hold the splash: reveal shortly after.
+                    RevealSoon(TimeSpan.FromMilliseconds(250));
                 };
                 // The page reports itself painted; only then is it shown, so the
                 // white browser surface never flashes over the splash and only
@@ -288,13 +285,20 @@ internal sealed class MainWindow : Window
                     {
                         message = e.TryGetWebMessageAsString();
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        // Not a string message: log it rather than lose the
+                        // signal silently, since the splash waits on it.
+                        Log.Info("page message was not a string: " + ex.Message);
                         return;
                     }
+                    Log.Info("page message: " + message);
                     if (message == "app-ready" && RevealApp())
                     {
                         Log.Info("page ready; showing it");
+                        // Granted after the page is shown: clearing an earlier
+                        // denial is not worth a moment of a blank startup.
+                        GrantNotifications(core);
                     }
                 };
             }
@@ -306,6 +310,26 @@ internal sealed class MainWindow : Window
             fallback.Visibility = Visibility.Visible;
             Log.Error("WebView2: " + ex.Message);
         }
+    }
+
+    // GrantNotifications clears an earlier denial of desktop notifications for
+    // the page's origin, so the switch in Settings works without a prompt.
+    private void GrantNotifications(CoreWebView2 core)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await core.Profile.SetPermissionStateAsync(
+                    CoreWebView2PermissionKind.Notifications,
+                    new Uri(url).GetLeftPart(UriPartial.Authority),
+                    CoreWebView2PermissionState.Allow).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Info("notification permission: " + ex.Message);
+            }
+        });
     }
 
     // RevealApp swaps the splash for the page, once.
@@ -346,6 +370,20 @@ internal sealed class MainWindow : Window
             {
                 Log.Info("page did not report ready; shown after the timeout");
             }
+        };
+        timer.Start();
+    }
+
+    // RevealSoon shows the page a moment after its document loaded. The page's
+    // own report is preferred (it knows when it painted), and usually arrives
+    // first; this is the floor under it.
+    private void RevealSoon(TimeSpan delay)
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = delay };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            RevealApp();
         };
         timer.Start();
     }
