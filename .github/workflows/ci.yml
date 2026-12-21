@@ -4,7 +4,7 @@
 # proposes. Release lives here rather than in a file of its own so a tag build
 # runs the same steps as CI, not a copy of them that drifts.
 #
-# A PAT is needed for `follow` (docs/automation.md#why-a-pat): a commit pushed
+# A PAT is needed for `follow`: a commit pushed
 # with the repository's own GITHUB_TOKEN does not trigger workflows, so the push
 # that moves the pin would never start the very build that proves it works.
 name: CI

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The client's one project (docs/architecture.md#layout): a WinExe that also
+    The client's one project: a WinExe that also
     hosts the HTTP server, so `AgentWorkbench serve` and the window are the
     same program. WebView2 is the only runtime dependency besides .NET; a
     publish is one file (PublishSingleFile) and needs nothing else installed.

@@ -89,7 +89,7 @@ export function NewSession({
   onCreated: (s: Session) => void;
   // Opens added images in the viewer.
   onView?: (items: ViewItem[], index: number) => void;
-  // "/snippets" (docs/architecture.md#snippets).
+  // "/snippets".
   onEditSnippets?: () => void;
   // Which agents' programs are installed (an assistant's choices).
   installed?: Partial<Record<AgentId, boolean>>;
@@ -128,7 +128,7 @@ export function NewSession({
     };
   }, []);
   // An assistant's request starts on its default agent each time; another
-  // can be chosen for this session (docs/usage.md#assistants).
+  // can be chosen for this session.
   const [agent, setAgent] = useState<Agent>(
     (assistant?.agent as Agent) || saved.agent || "claude",
   );
@@ -189,7 +189,7 @@ export function NewSession({
   const cwd = assistant?.path ?? chosenCwd;
   const [options, setOptions] = useState<Options>({});
   // An assistant's settings as they were loaded, to offer saving changes
-  // as its own (docs/architecture.md#files-and-settings).
+  // as its own.
   const [started, setStarted] = useState<Options | null>(null);
   const [savedDefault, setSavedDefault] = useState(false);
   const changed =
@@ -348,7 +348,7 @@ export function NewSession({
           </>
         )}
       </div>
-      {/* The assistant's home card (docs/architecture.md#files-and-settings); its examples fill the box. */}
+      {/* The assistant's home card; its examples fill the box. */}
       {assistant && (
         <AssistantHome assistant={assistant} waiting={waiting} onTry={fill} />
       )}

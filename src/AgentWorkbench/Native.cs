@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace AgentWorkbench;
 
-// Native records are the truth (docs/architecture.md#records): the index of
+// Native records are the truth: the index of
 // sessions is a projection of the CLIs' own files, read again when they change
 // and never written.
 internal interface INativeReader

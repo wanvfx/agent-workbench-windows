@@ -22,7 +22,7 @@ import { useI18n } from "../i18n";
 
 type Agent = string;
 
-// Assistants from a catalog (docs/architecture.md#catalogs): what it offers, Install, and for a
+// Assistants from a catalog: what it offers, Install, and for a
 // repository made before catalogs, binding its assistants to it. The
 // catalogs themselves are a list of git addresses.
 export function CatalogSection() {

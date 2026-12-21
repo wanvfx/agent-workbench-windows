@@ -1,7 +1,7 @@
 # The poller: notice that upstream moved, and propose the pin move as a pull
 # request instead of pushing it.
 #
-# A PR rather than a direct push on purpose (docs/automation.md): following
+# A PR rather than a direct push on purpose: following
 # upstream usually needs code changes too -- a protocol, a record or a UI change
 # -- and a bot that pushes a new pin straight to main would leave main claiming
 # to follow code it does not implement. A PR puts the pin move next to the CI run
@@ -39,7 +39,7 @@ jobs:
           # The PAT, when configured, so the branch push below is attributable
           # and can trigger CI for the PR. Without it the branch still pushes
           # with GITHUB_TOKEN and the PR is opened with `gh`; that path works but
-          # the pull request's own runs may be limited (docs/automation.md).
+          # the pull request's own runs may be limited.
           token: ${{ secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Configure git identity

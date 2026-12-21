@@ -47,7 +47,7 @@ export type About = {
     repo?: string;
     license?: string;
   };
-  // Install and restart (docs/architecture.md#this-computer): whether it can, and the last update.
+  // Install and restart: whether it can, and the last update.
   update?: {
     can: boolean;
     blocked?: string;

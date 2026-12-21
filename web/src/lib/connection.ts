@@ -4,7 +4,7 @@
 
 // The live update stream: first connecting, open, or retrying after it
 // dropped. It is never left closed: the page always connects again
-// (docs/architecture.md#store-and-events).
+//.
 export type Live = "connecting" | "open" | "reconnecting";
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;

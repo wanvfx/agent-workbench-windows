@@ -285,8 +285,8 @@ export default function App() {
   });
   const [live, setLive] = useState<Live>("connecting");
   const [retry, setRetry] = useState(0);
-  // When the stream last said anything (docs/architecture.md#store-and-events: a stalled one is made
-  // again), and how many times in a row the browser gave up on it.
+  // When the stream last said anything, and how many times in a row the
+  // browser gave up on it.
   const lastHeard = useRef(Date.now());
   const gaveUp = useRef(0);
   const liveRef = useRef(live);
@@ -301,7 +301,7 @@ export default function App() {
     [error, setError] = useState(""),
     [sessions, setSessions] = useState<Session[]>([]),
     [active, setActive] = useState(""),
-    // An address whose session or assistant is not here (docs/architecture.md#http-api).
+    // An address whose session or assistant is not here.
     [notFound, setNotFound] = useState<{
       route: Route;
       reason?: string;
@@ -315,7 +315,7 @@ export default function App() {
       assistant?: Assistant;
       continues?: string;
     } | null>(null),
-    // "/snippets": the snippets file open in its dialog (docs/architecture.md#snippets).
+    // "/snippets": the snippets file open in its dialog.
     [editingSnippets, setEditingSnippets] = useState(false),
     [entries, setEntries] = useState<Entry[]>([]),
     [path, setPath] = useState(""),
@@ -395,7 +395,7 @@ export default function App() {
   const [sideLive, setSideLive] = useState<Record<string, string | null>>({});
   useEffect(() => saveSideOpen(sideOpen), [sideOpen]);
   // The right panel shows a session's side chat or the Outputs, one at a
-  // time (docs/architecture.md#side-chats). Hiding the side chat keeps it going, and the Outputs
+  // time. Hiding the side chat keeps it going, and the Outputs
   // come back if they were open. On a narrow screen every panel is a
   // drawer, and one shows at a time.
   const narrow = () => innerWidth <= 850;
@@ -604,7 +604,7 @@ export default function App() {
         after?: number;
       };
       // Where the stream starts: a renewed one resumes there, even if no
-      // event came before it (docs/architecture.md#store-and-events).
+      // event came before it.
       if (after && after > streamCursor.current) streamCursor.current = after;
       if (!build) return;
       if (pageBuild.current === undefined) pageBuild.current = build;
@@ -861,7 +861,7 @@ export default function App() {
       })),
     [sessions, sidebarPrefs.prefs],
   );
-  // Routine runs waiting for approval, by assistant (docs/architecture.md#routines).
+  // Routine runs waiting for approval, by assistant.
   const waitingRuns = useWaitingRuns(paired);
   const runsWaiting = waitingTotal(waitingRuns);
   const waiting = useAttention(
@@ -1054,7 +1054,7 @@ export default function App() {
   };
   const openAssistant = (dir: string) =>
     void openAssistantNow(dir).catch(catchError);
-  // What an address shows (docs/architecture.md#http-api): on loading the page, and on Back and
+  // What an address shows: on loading the page, and on Back and
   // Forward. Home is the first session when the page loads, and the new
   // session page it stood for when returned to.
   const showRoute = async (r: Route, list: Session[], loading: boolean) => {
@@ -1157,7 +1157,7 @@ export default function App() {
     else history.replaceState(state, "", path);
   }, [routed, notFound, active, composing, ongoing?.dir]);
   // A continuous assistant's conversation that is getting long: offer a
-  // fresh one (a new topic; docs/architecture.md#assistants), which also happens on its own each
+  // fresh one (a new topic), which also happens on its own each
   // morning and at 60% of the context.
   const startFresh = (dir: string) =>
     void api(`assistants/${dir}/topic`, "POST")
@@ -1391,7 +1391,7 @@ export default function App() {
       setSending(null);
       throw e;
     }
-    // Sent: it stays on screen until its echo arrives (docs/architecture.md#store-and-events).
+    // Sent: it stays on screen until its echo arrives.
   };
   // Questions answered in the transcript go out as the composer would send.
   const answerRef = useRef<(text: string) => Promise<void>>(async () => {});
@@ -2147,7 +2147,7 @@ export default function App() {
             </Button>
           </header>
           {/* In an assistant's conversation, its runs that wait for
-              approval; its card (About) shows them (docs/architecture.md#routines). */}
+              approval; its card (About) shows them. */}
           {topicOf &&
             current &&
             !composing &&

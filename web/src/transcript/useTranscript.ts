@@ -213,7 +213,7 @@ export function useTranscript(
     return () => {
       cancelled = true;
       // Nothing of this session's may wait, and nothing may stay scheduled
-      // (a frame left behind held every later event back; docs/architecture.md#store-and-events).
+      // (a frame left behind held every later event back).
       batch.reset();
       timers.current.forEach(clearTimeout);
       timers.current = [];

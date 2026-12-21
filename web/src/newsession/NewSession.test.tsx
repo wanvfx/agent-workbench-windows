@@ -34,7 +34,7 @@ const option = (html: string, value: string) =>
     ),
   )?.[0] ?? "";
 
-describe("a request to an assistant (docs/usage.md#assistants)", () => {
+describe("a request to an assistant", () => {
   it("starts on its default agent and offers the others", () => {
     const html = render({ agent: "codex" });
     expect(option(html, "codex")).toContain('aria-selected="true"');

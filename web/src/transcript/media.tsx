@@ -165,7 +165,7 @@ export function workspacePath(path: string, cwd: string): string | null {
 }
 
 // An image or video outside the launch directory, by its absolute path:
-// the server shows media wherever it is, to anyone signed in (docs/architecture.md#previews).
+// the server shows media wherever it is, to anyone signed in.
 export function outsideMedia(path: string, cwd: string): string | null {
   let p = path.trim();
   if (/^file:\/\//i.test(p)) {
