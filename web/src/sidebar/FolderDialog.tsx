@@ -16,6 +16,8 @@ type Result = {
   automated: number;
   claude: number;
   agy?: number;
+  opencode?: number;
+  dsh?: number;
   skipped: Skip[];
   failed: Skip[];
 };
@@ -66,7 +68,12 @@ export function FolderDialog({
   const del = op === "delete";
   const verb = del ? t("folder.delete") : t("folder.archive");
   const nothing =
-    plan && plan.codex === 0 && plan.claude === 0 && (plan.agy ?? 0) === 0;
+    plan &&
+    plan.codex === 0 &&
+    plan.claude === 0 &&
+    (plan.agy ?? 0) === 0 &&
+    (plan.opencode ?? 0) === 0 &&
+    (plan.dsh ?? 0) === 0;
   return (
     <Dialog
       open
@@ -104,6 +111,20 @@ export function FolderDialog({
                 {(plan.agy ?? 0) > 0 && (
                   <li>{t("folder.agy", { count: count(plan.agy!, "unit.agy") })}</li>
                 )}
+                {(plan.opencode ?? 0) > 0 && (
+                  <li>
+                    {t(del ? "folder.opencodeDelete" : "folder.opencodeArchive", {
+                      count: count(plan.opencode!, "unit.opencode"),
+                    })}
+                  </li>
+                )}
+                {(plan.dsh ?? 0) > 0 && (
+                  <li>
+                    {t(del ? "folder.dshDelete" : "folder.dshArchive", {
+                      count: count(plan.dsh!, "unit.dsh"),
+                    })}
+                  </li>
+                )}
                 {plan.claude > 0 && (
                   <li>
                     {t("folder.claude", {
@@ -137,13 +158,24 @@ export function FolderDialog({
                 })}
               {(done.agy ?? 0) > 0 &&
                 t("folder.doneAgy", { count: count(done.agy!, "unit.agy") })}
+              {(done.opencode ?? 0) > 0 &&
+                t("folder.doneOpenCode", {
+                  count: count(done.opencode!, "unit.opencode"),
+                })}
+              {(done.dsh ?? 0) > 0 &&
+                t("folder.doneDsh", { count: count(done.dsh!, "unit.dsh") })}
               {done.claude > 0 &&
                 t("folder.doneHid", { count: count(done.claude, "unit.session") })}
               {done.skipped.length > 0 &&
                 t("folder.doneSkipped", {
                   count: count(done.skipped.length, "unit.session"),
                 })}
-              {done.codex + (done.agy ?? 0) + done.claude + done.skipped.length ===
+              {done.codex +
+                (done.agy ?? 0) +
+                (done.opencode ?? 0) +
+                (done.dsh ?? 0) +
+                done.claude +
+                done.skipped.length ===
                 0 && t("folder.nothingChanged")}
             </p>
             {done.failed.length > 0 && (

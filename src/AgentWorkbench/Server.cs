@@ -217,8 +217,13 @@ internal sealed class Server : IDisposable
         }
         catch (HttpListenerException ex) when (ex.ErrorCode == 5 && loopback)
         {
-            // agent.localhost may still need an ACL: fall back to localhost alone.
-            Log.Info($"agent.localhost prefix denied; falling back to localhost only ({ex.Message})");
+            // agent.localhost needs a URL ACL (admin), which a non-elevated
+            // client does not have; localhost is the one loopback name
+            // HttpListener admits without it. Falling back loses nothing: the
+            // Host check in Handle still refuses any other name, so DNS
+            // rebinding is still blocked, and the page is told the localhost
+            // URL it must use. No log line — this is the expected path, not an
+            // error, and it would repeat on every start.
             listener.Close();
             listener = new HttpListener();
             listener.Prefixes.Add($"http://localhost:{port}/");
@@ -624,11 +629,80 @@ internal sealed class Server : IDisposable
             case "commands":
                 await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
                 return;
+            case "previews" when m == "POST":
+                {
+                    // Opening a file preview. This client runs no preview
+                    // server (there is no per-preview origin to authorize),
+                    // so it answers with what the page needs to show the file
+                    // as text: the same shape the Go workbench returns, with
+                    // text true so the panel reads it through /api/text.
+                    var pbody = await Read(req).ConfigureAwait(false);
+                    var pkind = Json.Str(pbody["kind"]);
+                    var psession = Json.Str(pbody["session"]);
+                    var ppath = Json.Str(pbody["path"]);
+                    if (pkind == "file" && ppath.Length > 0)
+                    {
+                        var target = ResolvePath(psession, ppath);
+                        if (target.Length == 0 || !File.Exists(target))
+                        {
+                            await Text(res, 404, "not found: " + ppath).ConfigureAwait(false);
+                            return;
+                        }
+                        await SendJson(res, 200, new JsonObject
+                        {
+                            ["preview"] = new JsonObject
+                            {
+                                ["id"] = "file:" + ppath,
+                                ["session"] = psession,
+                                ["url"] = Url,
+                                ["entry"] = "/" + ppath.Replace('\\', '/').TrimStart('/'),
+                                ["path"] = ppath,
+                                ["owned"] = false,
+                                ["text"] = true,
+                            },
+                            ["grant"] = "",
+                        }).ConfigureAwait(false);
+                        return;
+                    }
+                    // Service previews are not this client's to run.
+                    await Text(res, 404, "no such preview").ConfigureAwait(false);
+                    return;
+                }
             case "previews":
                 // What sessions produced, for the Outputs panel: this client
                 // does not track previews, so the empty list.
                 await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
                 return;
+            case "text":
+                {
+                    // The text of a file a preview shows, with its stamp
+                    // (internal/workbench/textfile.go): read here, saved over
+                    // the same version from PUT below.
+                    var tsession = q["session"] ?? "";
+                    var tpath = q["path"] ?? "";
+                    var tfile = ResolvePath(tsession, tpath);
+                    if (tfile.Length == 0 || !File.Exists(tfile))
+                    {
+                        await Text(res, 404, "not found: " + tpath).ConfigureAwait(false);
+                        return;
+                    }
+                    try
+                    {
+                        var info = new FileInfo(tfile);
+                        var bytes = File.ReadAllBytes(tfile);
+                        var stamp = bytes.Length.ToString() + ":" + info.LastWriteTimeUtc.Ticks.ToString();
+                        await SendJson(res, 200, new JsonObject
+                        {
+                            ["text"] = Encoding.UTF8.GetString(bytes),
+                            ["stamp"] = stamp,
+                        }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
+                    return;
+                }
             case "files":
                 await SendJson(res, 200, Files(q["path"] ?? "", q["session"] ?? "")).ConfigureAwait(false);
                 return;
@@ -650,7 +724,15 @@ internal sealed class Server : IDisposable
                 // asks which ones a folder holds before it confirms.
                 {
                     var fbody = await Read(req).ConfigureAwait(false);
-                    await SendJson(res, 200, FolderSessions(Json.Str(fbody["path"]))).ConfigureAwait(false);
+                    try
+                    {
+                        await SendJson(res, 200, FolderSessions(
+                            Json.Str(fbody["path"]), Json.Str(fbody["op"]), Json.Bool(fbody["dryRun"]))).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
                     return;
                 }
             case "update":
@@ -1494,24 +1576,146 @@ internal sealed class Server : IDisposable
         return cwd.Length == 0 ? path : Path.Combine(cwd, path).Replace('\\', '/');
     }
 
-    // FolderSessions is what a folder holds, for the confirm before archiving
-    // or deleting all of it.
-    private JsonArray FolderSessions(string path)
+    // FolderSessions archives or deletes the sessions started in a project
+    // folder or any folder under it, as upstream's archive.go does: through
+    // each CLI's own record (Codex's delete/archive, agy's clean, Claude's
+    // file, OpenCode's two tables, DSH's session folder). dryRun only counts.
+    // Related sessions started elsewhere and assistants' are not included.
+    private JsonObject FolderSessions(string folder, string op, bool dryRun)
     {
-        var list = new JsonArray();
-        if (path.Length == 0)
+        if (op != "archive" && op != "delete")
         {
-            return list;
+            throw new ArgumentException("op must be archive or delete");
         }
-        var want = path.Replace('\\', '/').TrimEnd('/');
+        folder = (folder ?? "").Trim().TrimEnd('\\', '/');
+        if (folder.Length == 0 || !Path.IsPathRooted(folder))
+        {
+            throw new ArgumentException("a project folder is required");
+        }
+        bool Under(string path, string dir)
+        {
+            var p = (path ?? "").Replace('\\', '/').TrimEnd('/');
+            var d = (dir ?? "").Replace('\\', '/').TrimEnd('/');
+            return p.Equals(d, StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase);
+        }
+        var assistants = Paths.AssistantsDir.TrimEnd('\\', '/');
+        var skipped = new JsonArray();
+        var failed = new JsonArray();
+        int codex = 0, automated = 0, claude = 0, agy = 0, opencode = 0, dsh = 0;
+        var todo = new List<Session>();
         foreach (var s in catalog.List())
         {
-            if (string.Equals(s.Cwd.Replace('\\', '/').TrimEnd('/'), want, StringComparison.OrdinalIgnoreCase))
+            var ns = s.Workspace.Length > 0 ? s.Workspace : s.Cwd;
+            if (!Under(ns, folder))
             {
-                list.Add(s.ToJson());
+                continue;
+            }
+            if (s.Origin.Length > 0 && s.Origin != "project" && s.Origin != "automation")
+            {
+                continue;
+            }
+            if (assistants.Length > 0 && Under(s.Cwd, assistants))
+            {
+                continue;
+            }
+            if (op == "archive")
+            {
+                // Only Codex has its own archive; the others keep their
+                // records and the dialog says there is nothing to archive.
+                if (s.Agent == "codex" && s.NativeID.Length > 0 && !s.Archived)
+                {
+                    codex++;
+                    todo.Add(s);
+                }
+                continue;
+            }
+            if (s.NativeID.Length == 0)
+            {
+                continue;
+            }
+            switch (s.Agent)
+            {
+                case "codex":
+                    codex++;
+                    if (s.Origin == "automation")
+                    {
+                        automated++;
+                    }
+                    todo.Add(s);
+                    break;
+                case "claude":
+                    claude++;
+                    todo.Add(s);
+                    break;
+                case "agy":
+                    agy++;
+                    todo.Add(s);
+                    break;
+                case "opencode":
+                    opencode++;
+                    todo.Add(s);
+                    break;
+                case "dsh":
+                    dsh++;
+                    todo.Add(s);
+                    break;
             }
         }
-        return list;
+        if (!dryRun)
+        {
+            foreach (var s in todo)
+            {
+                try
+                {
+                    if (op == "archive")
+                    {
+                        manager.Archive(s.ID, true);
+                    }
+                    else
+                    {
+                        manager.Delete(s.ID);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(new JsonObject { ["id"] = s.ID, ["title"] = s.Title, ["reason"] = ex.Message });
+                    switch (s.Agent)
+                    {
+                        case "codex":
+                            codex--;
+                            if (s.Origin == "automation")
+                            {
+                                automated--;
+                            }
+                            break;
+                        case "claude":
+                            claude--;
+                            break;
+                        case "agy":
+                            agy--;
+                            break;
+                        case "opencode":
+                            opencode--;
+                            break;
+                        case "dsh":
+                            dsh--;
+                            break;
+                    }
+                }
+            }
+        }
+        return new JsonObject
+        {
+            ["codex"] = codex,
+            ["automated"] = automated,
+            ["claude"] = claude,
+            ["agy"] = agy,
+            ["opencode"] = opencode,
+            ["dsh"] = dsh,
+            ["skipped"] = skipped,
+            ["failed"] = failed,
+        };
     }
 
     // Reveal shows a file in Explorer, selecting it. Only on this computer.

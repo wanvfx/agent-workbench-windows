@@ -16,6 +16,20 @@ import {
 import { Composer, type Attached } from "./composer/Composer";
 import { sessionToken, type Target } from "./composer/targets";
 
+// stage names the step the start is on, for the desktop shell's splash. It is
+// defined here rather than in main.tsx because main.tsx imports this module: a
+// value shared the other way would be undefined at import time. It never
+// decides when the shell shows the page — only the app-ready report does.
+const tellShell = (window as { chrome?: { webview?: { postMessage(m: unknown): void } } })
+  .chrome?.webview?.postMessage;
+function stage(text: string) {
+  try {
+    tellShell?.("stage:" + text);
+  } catch {
+    // A browser without the shell: nothing to tell.
+  }
+}
+
 // What became of a message sent to steer (see Manager.Steer).
 type SteerResult = {
   steered?: boolean;
@@ -107,7 +121,7 @@ import {
 } from "./lib/agents";
 import { tabFromPreview, type Preview } from "./preview/tabs";
 import { usePreviewTabs } from "./preview/usePreviewTabs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Timeline } from "./transcript/Timeline";
 import { IMPLEMENT_PLAN, freshPlanMessage } from "./transcript/plans";
 import type { Options } from "./agentOptions";
@@ -187,6 +201,23 @@ export const whenAppReady = () =>
   new Promise<void>((resolve) => {
     markAppReady = resolve;
   });
+
+// WorkbenchPainted calls onPainted once the workbench's own layout is in the
+// DOM — the last moment before the browser paints it. Each render of it while
+// the workbench is the screen mounts again, so the callback is held in a ref
+// and reported once; a later report would be a second ready signal for a
+// splash that is already gone.
+function WorkbenchPainted({ onPainted }: { onPainted: () => void }) {
+  const report = useRef(onPainted);
+  report.current = onPainted;
+  const told = useRef(false);
+  useLayoutEffect(() => {
+    if (told.current) return;
+    told.current = true;
+    report.current();
+  }, []);
+  return null;
+}
 
 export default function App() {
   const { t: tr } = useI18n();
@@ -472,6 +503,7 @@ export default function App() {
     setConnectionError("");
     setError("");
     try {
+      stage("Connecting to the workbench…");
       const status = await api<{
         authenticated: boolean;
         thisComputer?: boolean;
@@ -481,9 +513,13 @@ export default function App() {
       setHere(status.thisComputer !== false);
       setSignin({ open: !!status.local, method: status.method });
       if (status.authenticated) {
+        // The slow step of a cold start: every tool's records are read for the
+        // first time, which measured 5.3 seconds on a disk not yet read.
+        stage("Reading your sessions…");
         listToken.current = "";
         const list = (await loadSessions()).changed ?? [];
         setPaired(true);
+        stage("Opening the workbench…");
         await applyRoute(list);
         void api<string[]>("workspaces").then(setWorkspaces).catch(catchError);
       } else setPaired(false);
@@ -496,11 +532,16 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, []);
-  // Readiness for the desktop shell: the app has connected, so the first frame
-  // after this is the workbench itself rather than the connecting card.
+  // Readiness for the desktop shell: not "connected" but "the workbench is on
+  // screen". Connected alone is not enough — the connecting card can still be
+  // the frame that gets painted (bootstrap sets authReady in its finally,
+  // after which a route or list update can render it again), and the shell
+  // closing its splash on that frame shows a second loading screen. The
+  // workbench's own root reports here, after its first paint.
+  const [workbenchPainted, setWorkbenchPainted] = useState(false);
   useEffect(() => {
-    if (authReady && !connectionError) markAppReady();
-  }, [authReady, connectionError]);
+    if (workbenchPainted && !connectionError) markAppReady();
+  }, [workbenchPainted, connectionError]);
   // Settings, on a given tab when one is asked for.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
   // A routine Settings opens on (routines/open.ts), until it closes.
@@ -1589,11 +1630,11 @@ export default function App() {
   const rightView: "side" | "outputs" | null =
     current && sideOpen[current.id] ? "side" : panel ? "outputs" : null;
   const openPanels = { left, right: !!rightView };
-  // A preview gets the right panel's other width: half the window until
-  // dragged; the side chat has its own too.
+  // A preview keeps the right panel's width the user set; dragging it stores
+  // a width of its own (preview) that is used from then on.
   const previewing = rightView === "outputs" && previewTabs.state.active >= 0;
   const sized = previewing
-    ? { ...widths, right: widths.preview || Math.round(viewport / 2) }
+    ? { ...widths, right: widths.preview || widths.right }
     : rightView === "side"
       ? { ...widths, right: widths.side || DEFAULT_SIDE }
       : widths;
@@ -1693,6 +1734,7 @@ export default function App() {
     );
   return (
     <>
+      <WorkbenchPainted onPainted={() => setWorkbenchPainted(true)} />
       <div
         style={
           {

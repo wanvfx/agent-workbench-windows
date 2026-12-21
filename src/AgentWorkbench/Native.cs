@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 
 namespace AgentWorkbench;
@@ -89,14 +90,28 @@ internal sealed class ClaudeNative(string home) : INativeReader, IDeletable
         {
             return list;
         }
+        // One transcript is one session, and there are many of them: the
+        // largest profile seen here holds 804 of them, 1.57 GB in all, and
+        // opening each to read its first records took 5.9 seconds serially on
+        // a disk not yet read. They are independent files, so they are read at
+        // once — but no more than a few at a time, because this is a disk wait
+        // rather than a CPU one, and a thread per file only makes them contend.
+        var files = new List<string>();
         foreach (var dir in Directory.EnumerateDirectories(projects))
         {
-            foreach (var file in Directory.EnumerateFiles(dir, "*.jsonl"))
+            files.AddRange(Directory.EnumerateFiles(dir, "*.jsonl"));
+        }
+        var found = new Session?[files.Count];
+        Parallel.For(
+            0,
+            files.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = 8 },
+            i => found[i] = Summarize(files[i]));
+        foreach (var s in found)
+        {
+            if (s != null)
             {
-                if (Summarize(file) is { } s)
-                {
-                    list.Add(s);
-                }
+                list.Add(s);
             }
         }
         list.Sort((a, b) => string.CompareOrdinal(b.Updated, a.Updated));
@@ -443,7 +458,7 @@ internal sealed class AgyNative(string home) : INativeReader
 // ACP shapes the live turns carry (session/update with user_message_chunk,
 // agent_message_chunk and agent_thought_chunk), so the page reads a session
 // the same way whether it just ran or was read back.
-internal sealed class OpenCodeNative : INativeReader
+internal sealed class OpenCodeNative : INativeReader, IDeletable
 {
     private readonly string dbPath;
 
@@ -506,6 +521,79 @@ internal sealed class OpenCodeNative : INativeReader
             // An index another OpenCode is rewriting: the next pass reads it.
         }
         return list;
+    }
+
+    // Delete removes the session from both generations of the table: the
+    // newer session_v2 and the older session, which OpenCode's own CLI
+    // `session delete` leaves behind (a row the sidebar still listed after the
+    // CLI said the session was deleted). With foreign keys on, each table's
+    // messages and parts, todos and blobs go with it; child sessions go too,
+    // as the CLI's own delete does.
+    public bool Delete(string nativeId)
+    {
+        if (nativeId.Length == 0 || nativeId.IndexOfAny([' ', '/', '\\', ':', '.']) >= 0)
+        {
+            return false;
+        }
+        if (!File.Exists(dbPath))
+        {
+            return false;
+        }
+        try
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Foreign Keys=True");
+            db.Open();
+            using (var pragma = db.CreateCommand())
+            {
+                // Microsoft.Data.Sqlite may leave this off unless asked; the
+                // rows hanging off a session only go if it is on.
+                pragma.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
+                pragma.ExecuteNonQuery();
+            }
+            using var tx = db.BeginTransaction();
+            var removed = false;
+            foreach (var table in new[] { "session_v2", "session" })
+            {
+                if (!Has(db, table))
+                {
+                    continue;
+                }
+                var ids = new List<string> { nativeId };
+                using (var walk = db.CreateCommand())
+                {
+                    walk.Transaction = tx;
+                    walk.CommandText = $"WITH RECURSIVE kids(id) AS (SELECT id FROM {table} WHERE id=$id UNION ALL SELECT s.id FROM {table} s JOIN kids k ON s.parent_id=k.id) SELECT id FROM kids";
+                    walk.Parameters.AddWithValue("$id", nativeId);
+                    using var reader = walk.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        var id = reader.GetString(0);
+                        if (!ids.Contains(id))
+                        {
+                            ids.Add(id);
+                        }
+                    }
+                }
+                foreach (var id in ids)
+                {
+                    using var del = db.CreateCommand();
+                    del.Transaction = tx;
+                    del.CommandText = $"DELETE FROM {table} WHERE id=$id";
+                    del.Parameters.AddWithValue("$id", id);
+                    if (del.ExecuteNonQuery() > 0)
+                    {
+                        removed = true;
+                    }
+                }
+            }
+            tx.Commit();
+            return removed;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log.Error("opencode delete: " + ex.Message);
+            return false;
+        }
     }
 
     public HistoryPage History(string nativeId, string agent, int limit, string before)
@@ -765,17 +853,32 @@ internal sealed class NativeCatalog
 
     public List<Session> List()
     {
+        // Readers run at once. Each one stats and parses files under its own
+        // tool's folder and shares no state with the others, so reading them
+        // one after another only adds their disk waits together: on a cold
+        // cache, reading every tool's records took 5.3 seconds serially, and
+        // the page cannot report ready until this returns.
+        var parts = new List<Session>[readers.Count];
+        Parallel.For(
+            0,
+            readers.Count,
+            i =>
+            {
+                var rows = new List<Session>();
+                try
+                {
+                    rows.AddRange(readers[i].Sessions());
+                }
+                catch (IOException)
+                {
+                    // A file being rewritten: this reader's rows come next time.
+                }
+                parts[i] = rows;
+            });
         var list = new List<Session>();
-        foreach (var reader in readers)
+        foreach (var part in parts)
         {
-            try
-            {
-                list.AddRange(reader.Sessions());
-            }
-            catch (IOException)
-            {
-                // A file being rewritten: this reader's rows come next time.
-            }
+            list.AddRange(part);
         }
         list.Sort((a, b) => string.CompareOrdinal(b.Updated, a.Updated));
         return list;

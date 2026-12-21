@@ -20,6 +20,9 @@ createRoot(host).render(
 // earlier shows that card, and the user sees a second loading screen after the
 // splash. Two frames after that: the first commit has reached the DOM, the
 // second has been painted.
+//
+// The steps before that are named by App's boot with "stage:" messages, so the
+// splash says what the wait is for.
 const tellShell = (window as { chrome?: { webview?: { postMessage(m: unknown): void } } })
   .chrome?.webview?.postMessage;
 if (tellShell) {
