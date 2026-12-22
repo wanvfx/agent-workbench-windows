@@ -12,7 +12,7 @@ namespace AgentWorkbench;
 //	  logs\workbench-<date>.log                      the client's own log
 //
 // Nothing else is written: the CLIs' records (~/.claude, ~/.codex, ~/.gemini)
-// are read, never written (docs/architecture.md#records).
+// are read, never written.
 internal static class Paths
 {
     public static string DataDir { get; private set; } = DefaultDataDir();
@@ -41,7 +41,7 @@ internal static class Paths
     }
 
     // Use makes dir the data directory: --data-dir, or a second client on the
-    // same computer (docs/usage.md#more-than-one-client).
+    // same computer.
     public static void Use(string? dir)
     {
         if (string.IsNullOrWhiteSpace(dir))
@@ -59,7 +59,7 @@ internal static class Paths
     }
 
     // FindRepoRoot walks up from the executable looking for the marker files
-    // the checkout has (docs/architecture.md#layout); a published client has
+    // the checkout has; a published client has
     // none and uses the copy embedded beside it.
     private static string FindRepoRoot()
     {

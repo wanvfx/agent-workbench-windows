@@ -90,8 +90,8 @@ function Files({ files }: { files?: string[] }) {
   );
 }
 
-// The latest memory update from the open conversation, above the composer
-// (docs/architecture.md#background-runs); it can be closed until the next one.
+// The latest memory update from the open conversation, above the composer;
+// it can be closed until the next one.
 export function ChangeBanner({ change }: { change: AssistantChange }) {
   const { t: tr } = useI18n();
   const [closed, setClosed] = useState("");

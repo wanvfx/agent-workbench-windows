@@ -3,7 +3,7 @@ import type { UpdateStatus } from "./about";
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
-// Install and restart (docs/architecture.md#this-computer): what the About tab says before and after.
+// Install and restart: what the About tab says before and after.
 
 type SessionLike = {
   id: string;

@@ -55,7 +55,7 @@ function replace(
 }
 
 // How the editor reads and saves its file, when it is not a session's
-// (the snippets file, docs/architecture.md#snippets). save without a stamp overwrites.
+// (the snippets file). save without a stamp overwrites.
 export type TextIO = {
   load: () => Promise<{ text: string; stamp: string }>;
   save: (text: string, stamp?: string) => Promise<string>;

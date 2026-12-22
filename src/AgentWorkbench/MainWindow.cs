@@ -41,7 +41,10 @@ internal sealed class MainWindow : Window
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateSolidBrush(uint color);
 
-    private static readonly IntPtr DarkClassBrush = CreateSolidBrush(0x00202020);
+    // Windows paints the area of a window with this before WPF draws it, so it
+    // follows the theme: a white class brush on a light desktop, #202020 on a
+    // dark one.
+    private static readonly IntPtr DarkClassBrush = CreateSolidBrush(Theme.BackgroundArgb & 0x00FFFFFFu);
 
     // DWMWA_CLOAK composes a window without drawing it. A window's first shown
     // frame is whatever the desktop had on its area, which is the white flash
@@ -51,6 +54,27 @@ internal sealed class MainWindow : Window
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    // DWMWA_EXTENDED_FRAME_BOUNDS is where Windows says the visible frame ends;
+    // the window's own bounds include a few pixels of invisible resize border
+    // on each side, so the resizable edge sits a little outside what the eye
+    // reads as the frame.
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
     private static void Cloak(IntPtr handle, bool cloaked)
     {
@@ -75,6 +99,11 @@ internal sealed class MainWindow : Window
     private bool attached;
     // The splash is swapped for the page once, when the page reports it painted.
     private bool revealed;
+    // The limit on a page that never reports, so a retry replaces it.
+    private System.Windows.Threading.DispatcherTimer? revealTimer;
+    // The last frame inset told to the page, so a resize that does not change
+    // it does not run another script.
+    private int toldInset = -1;
 
     public MainWindow(string url, string host, int port)
     {
@@ -96,7 +125,9 @@ internal sealed class MainWindow : Window
         // rebuild that surface as this window appears, which is a white frame.
         web = new WebView2
         {
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(32, 32, 32),
+            DefaultBackgroundColor = Theme.IsLightTheme
+                ? System.Drawing.Color.FromArgb(255, 255, 255)
+                : System.Drawing.Color.FromArgb(32, 32, 32),
         };
         fallback = new Grid { Visibility = Visibility.Collapsed };
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40) };
@@ -208,10 +239,12 @@ internal sealed class MainWindow : Window
     private async Task Load()
     {
         fallback.Visibility = Visibility.Collapsed;
-        // The page normally reports within a second; this only covers a page
-        // that never reports at all, so it is short: waiting longer than the
-        // page needs is what makes startup feel slow.
-        RevealAfterPage(TimeSpan.FromSeconds(3));
+        // A cold start reads every tool's session records for the first time,
+        // which measured 5.3 seconds on a disk that had not been read yet, so a
+        // short limit here is what used to open the main window on a page still
+        // showing its connecting card: two loading screens. This limit is only
+        // for a page that has stopped answering at all.
+        RevealAfterPage(TimeSpan.FromSeconds(20));
         try
         {
             if (web.CoreWebView2 == null)
@@ -281,6 +314,14 @@ internal sealed class MainWindow : Window
                         return;
                     }
                     Log.Info("page message: " + message);
+                    // The page names the step it is on before it is ready, so
+                    // the splash says what the wait is for rather than only
+                    // that something is happening.
+                    if (message.StartsWith("stage:", StringComparison.Ordinal))
+                    {
+                        SplashWindow.SetStage(message["stage:".Length..]);
+                        return;
+                    }
                     if (message == "app-ready" && RevealApp())
                     {
                         Log.Info("page ready; showing it");
@@ -304,18 +345,41 @@ internal sealed class MainWindow : Window
     // the page's origin, so the switch in Settings works without a prompt.
     private void GrantNotifications(CoreWebView2 core)
     {
+        // The profile is read here, on the UI thread: CoreWebView2 members may
+        // only be touched from it, and reading Profile inside the task below
+        // threw "can only be accessed from the UI thread", so the grant never
+        // happened.
+        var profile = core.Profile;
+        var origin = new Uri(url).GetLeftPart(UriPartial.Authority);
         _ = Task.Run(async () =>
         {
             try
             {
-                await core.Profile.SetPermissionStateAsync(
+                await profile.SetPermissionStateAsync(
                     CoreWebView2PermissionKind.Notifications,
-                    new Uri(url).GetLeftPart(UriPartial.Authority),
+                    origin,
                     CoreWebView2PermissionState.Allow).ConfigureAwait(false);
+            }
+            catch (NotImplementedException)
+            {
+                // E_NOTIMPL: this SDK's SetPermissionStateAsync is a stub that
+                // throws when the installed runtime does not provide the
+                // interface. A harmless version gap, not an error — the
+                // PermissionRequested handler above still allows the first
+                // request, and this grant only forgoes clearing an older
+                // denial. No log line: it would repeat on every start.
+            }
+            catch (InvalidCastException)
+            {
+                // An older runtime surfaces the same gap as E_NOINTERFACE.
+            }
+            catch (COMException ex) when ((uint)ex.HResult == 0x80004002)
+            {
+                // E_NOINTERFACE, the same expected gap as above.
             }
             catch (Exception ex)
             {
-                Log.Info("notification permission: " + ex.Message);
+                Log.Error("notification permission: " + ex.Message);
             }
         });
     }
@@ -328,6 +392,9 @@ internal sealed class MainWindow : Window
             return false;
         }
         revealed = true;
+        // The page reported: the limit on a page that never reports is done.
+        revealTimer?.Stop();
+        revealTimer = null;
         // The page is ready and this window has been composing cloaked, with
         // the finished page on it. Uncloaking shows that frame as it is: there
         // is no first frame to fill, so nothing blank appears. The splash
@@ -335,11 +402,14 @@ internal sealed class MainWindow : Window
         root.Measure(new Size(Width, Height));
         root.Arrange(new Rect(0, 0, Width, Height));
         root.UpdateLayout();
+        TellFrameInset();
         Dispatcher.Invoke(
             System.Windows.Threading.DispatcherPriority.Render,
             new Action(() => { }));
         Cloak(new WindowInteropHelper(this).Handle, false);
         Activate();
+        SizeChanged -= OnFrameSizeChanged;
+        SizeChanged += OnFrameSizeChanged;
         var closer = new System.Windows.Threading.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(120),
@@ -366,20 +436,88 @@ internal sealed class MainWindow : Window
         root.Children.Insert(0, web);
     }
 
-    // RevealAfterPage covers a page that never reports: after the timeout the
-    // splash gives way anyway, so a broken page still reaches the user.
+    // RevealAfterPage covers a page that never reports.
+    //
+    // It does not open the main window. Opening it on a page that has not
+    // reported shows whatever the page has, which is its connecting card: the
+    // second loading screen this splash exists to prevent. Instead the splash
+    // says the start is stalled and offers a retry, so there is still one
+    // screen, and it is still the native one.
     private void RevealAfterPage(TimeSpan limit)
     {
+        // A retry runs Load again: the previous limit is replaced, not added to.
+        revealTimer?.Stop();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = limit };
+        revealTimer = timer;
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (RevealApp())
+            if (revealTimer == timer)
             {
-                Log.Info("page did not report ready; shown after the timeout");
+                revealTimer = null;
             }
+            if (revealed)
+            {
+                return;
+            }
+            Log.Info("page did not report ready; offering a retry on the splash");
+            SplashWindow.ShowProblem("The workbench is taking too long to start.", () =>
+            {
+                // A retry after the failure path: the window is still hidden,
+                // so this is a fresh start rather than a reload of a shown page.
+                _ = Load();
+            });
         };
         timer.Start();
+    }
+
+    // OnFrameSizeChanged re-measures the frame inset after the window's
+    // dimensions change: maximized it is zero, and back in a window it is the
+    // resize border again.
+    private void OnFrameSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        TellFrameInset();
+    }
+
+    // TellFrameInset hands the page the pixels of invisible resize border on
+    // its left and right edges, as --frame-inset-x, so a layout that keeps a
+    // margin against the window's edge (the top bar's last button) can add
+    // them and still read as inset. The page's innerWidth is the client area,
+    // which is this much narrower than the frame the eye sees: without the
+    // value the 16px it asks for looked like 9px, flush against the border.
+    private void TellFrameInset()
+    {
+        if (web?.CoreWebView2 == null)
+        {
+            return;
+        }
+        var inset = FrameInsetX();
+        if (inset == toldInset)
+        {
+            return;
+        }
+        toldInset = inset;
+        var css = "document.documentElement.style.setProperty('--frame-inset-x', '" + inset + "px')";
+        _ = web.CoreWebView2.ExecuteScriptAsync(css);
+    }
+
+    // FrameInsetX is how far the resize border sits outside the visible frame
+    // on one side, in device-independent pixels. Maximized and full screen the
+    // border is off screen, so it is zero.
+    private int FrameInsetX()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero
+            || WindowState == WindowState.Maximized
+            || GetWindowRect(handle, out var outer) == false
+            || DwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS, out var visible, Marshal.SizeOf<RECT>()) != 0)
+        {
+            return 0;
+        }
+        var px = Math.Max(0, visible.Left - outer.Left);
+        var source = PresentationSource.FromVisual(this);
+        var scale = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        return (int)Math.Round(px / scale);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -391,21 +529,65 @@ internal sealed class MainWindow : Window
     }
 }
 
-// Theme reads the Windows app theme once, for the window's own background: the
-// page paints itself (web/src/themes.css), and only the strip a WPF window
-// shows before the WebView2 has painted needs a colour that matches.
+// Theme reads the Windows app theme, for the window's own background and the
+// splash: the page paints itself (web/src/themes.css, which follows
+// prefers-color-scheme), and only what WPF draws before the WebView2 has
+// painted needs a colour that matches it. Read from the same source the page's
+// media query ends up on — HKCU\...\Themes\Personalize AppsUseLightTheme — so
+// the splash and the page agree in both themes, and a light desktop no longer
+// gets a dark splash with a near-black progress track under the icon.
 internal static class Theme
 {
-    private static readonly Brush BackgroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(32, 32, 32)));
-    private static readonly Brush BorderBrush = Frozen(new SolidColorBrush(Color.FromRgb(64, 64, 64)));
+    private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    private const string AppsUseLightThemeValue = "AppsUseLightTheme";
 
-    public static Brush Background => BackgroundBrush;
+    // Dark: #202020 behind #ffffff text, #a0a0a0 muted, #404040 lines.
+    // Light: #ffffff behind #1a1a1a text, #6b6b6b muted, #d8d8d8 lines.
+    private static readonly Brush DarkBackgroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(32, 32, 32)));
+    private static readonly Brush DarkBorderBrush = Frozen(new SolidColorBrush(Color.FromRgb(64, 64, 64)));
+    private static readonly Brush DarkForegroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(255, 255, 255)));
+    private static readonly Brush DarkMutedBrush = Frozen(new SolidColorBrush(Color.FromRgb(160, 160, 160)));
 
-    public static Brush Foreground => Brushes.White;
+    private static readonly Brush LightBackgroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(255, 255, 255)));
+    private static readonly Brush LightBorderBrush = Frozen(new SolidColorBrush(Color.FromRgb(216, 216, 216)));
+    private static readonly Brush LightForegroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(26, 26, 26)));
+    private static readonly Brush LightMutedBrush = Frozen(new SolidColorBrush(Color.FromRgb(107, 107, 107)));
 
-    public static Brush Muted => Brushes.Gray;
+    private static readonly bool IsLight = ReadAppsLightTheme();
 
-    public static Brush Border => BorderBrush;
+    // IsLightTheme is the same answer the page's matchMedia gets: a light
+    // Windows app theme when AppsUseLightTheme is 1 (its default when absent).
+    public static bool IsLightTheme => IsLight;
+
+    public static Brush Background => IsLight ? LightBackgroundBrush : DarkBackgroundBrush;
+
+    public static Brush Foreground => IsLight ? LightForegroundBrush : DarkForegroundBrush;
+
+    public static Brush Muted => IsLight ? LightMutedBrush : DarkMutedBrush;
+
+    public static Brush Border => IsLight ? LightBorderBrush : DarkBorderBrush;
+
+    // BackgroundArgb is Background as the 0xAARRGGBB the WebView2 default
+    // colour and the window class brush want.
+    public static uint BackgroundArgb =>
+        IsLight ? 0xFFFFFFFFu : 0xFF202020u;
+
+    private static bool ReadAppsLightTheme()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(PersonalizeKey);
+            var value = key?.GetValue(AppsUseLightThemeValue);
+            // Absent is Windows' own default: apps light.
+            return value is not int i || i != 0;
+        }
+        catch (Exception)
+        {
+            // A policy that blocks the key, or a stripped hive: dark is what
+            // the workbench's own page defaults to.
+            return false;
+        }
+    }
 
     private static SolidColorBrush Frozen(SolidColorBrush brush)
     {

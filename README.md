@@ -44,7 +44,7 @@ Windows 11，x64 或 arm64。[WebView2 运行时](https://developer.microsoft.co
 1. 从 [Releases](https://github.com/wanvfx/agent-workbench-windows/releases) 下载 `AgentWorkbench_<version>_windows_x64.zip`，解压到任意目录。
 2. 运行 `AgentWorkbench.exe`，窗口打开在 `http://localhost:17890`。
 
-客户端需要至少一个已安装并登录的 CLI：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex) 或 Antigravity（`agy`）。`AgentWorkbench.exe doctor` 会告诉你找到了哪些。
+客户端需要至少一个已安装并登录的 CLI：[Claude Code](https://docs.anthropic.com/en/)、[Codex](https://github.com/openai/codex) 或 Antigravity（`agy`）。`AgentWorkbench.exe doctor` 会告诉你找到了哪些。
 
 从源码构建：`dotnet build src/AgentWorkbench/AgentWorkbench.csproj`，然后 `dotnet run --project src/AgentWorkbench -- start`。
 
@@ -64,13 +64,13 @@ AgentWorkbench uninstall    移除登录启动（--purge 同时删除数据）
 
 ### 如何跟进上游
 
-本客户端跟随上游仓库，并在 [UPSTREAM.md](UPSTREAM.md) 中注明：一个固定的提交，以及每个 C# 文件对应的 Go 文件。三条自动化流程保持它同步；[docs/automation.md](docs/automation.md) 描述了全部四条流水线。
+本客户端跟随上游仓库，并在 [UPSTREAM.md](UPSTREAM.md) 中注明：一个固定的提交，以及每个 C# 文件对应的 Go 文件。三条自动化流程保持它同步；自动化流程的说明见仓库的 workflow 注释。
 
 - **每次推送**都在 `windows-latest` 上构建并测试客户端。
 - **每六小时**向上游询问最新的提交和标签；有变化时更新固定点、发起拉取请求，由 CI 决定能否合并。
 - **每次发布**都基于固定版本构建，附校验和，并发布在这里。
 
-跟进上游不是自动合并：新的上游提交是一个**需要审阅的信号**，拉取请求会带上具体改动。见 [docs/automation.md](docs/automation.md#why-a-pull-request)。
+跟进上游不是自动合并：新的上游提交是一个**需要审阅的信号**，拉取请求会带上具体改动。
 
 ### 安全
 
@@ -115,7 +115,7 @@ Windows 11, x64 or arm64. The [WebView2 runtime](https://developer.microsoft.com
 1. Download `AgentWorkbench_<version>_windows_x64.zip` from [Releases](https://github.com/wanvfx/agent-workbench-windows/releases) and unpack it anywhere.
 2. Run `AgentWorkbench.exe`. The window opens on `http://localhost:17890`.
 
-The client needs at least one of the CLIs, installed and logged in: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), or Antigravity (`agy`). `AgentWorkbench.exe doctor` says which it finds.
+The client needs at least one of the CLIs, installed and logged in: [Claude Code](https://docs.anthropic.com/en/), [Codex](https://github.com/openai/codex), or Antigravity (`agy`). `AgentWorkbench.exe doctor` says which it finds.
 
 From source: `dotnet build src/AgentWorkbench/AgentWorkbench.csproj`, then `dotnet run --project src/AgentWorkbench -- start`.
 
@@ -135,13 +135,13 @@ Flags: `--data-dir PATH` (private state; a second client needs its own), `--list
 
 ### How it stays current
 
-This client follows the upstream repository, and says so in [UPSTREAM.md](UPSTREAM.md): a pinned commit, and the Go files each C# file stands for. Three automations keep it honest; [docs/automation.md](docs/automation.md) describes all four pipelines.
+This client follows the upstream repository, and says so in [UPSTREAM.md](UPSTREAM.md): a pinned commit, and the Go files each C# file stands for. Three automations keep it honest; the workflows carry the details.
 
 - **Every push** builds and tests the client on `windows-latest`.
 - **Every six hours** a job asks upstream for its head commit and newest tag. When they moved, it bumps the pin, opens a pull request, and CI decides whether it can merge.
 - **Every release** is built from the pinned version, with checksums, and published here.
 
-Following upstream is not automatic merging: a new upstream commit is a *signal to review*, and the pull request carries what changed. See [docs/automation.md](docs/automation.md#why-a-pull-request).
+Following upstream is not automatic merging: a new upstream commit is a *signal to review*, and the pull request carries what changed.
 
 ### Security
 

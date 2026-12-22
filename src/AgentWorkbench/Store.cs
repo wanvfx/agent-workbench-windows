@@ -13,7 +13,7 @@ namespace AgentWorkbench;
 //
 // Nothing here is the conversation: the CLIs' records are. Dropping the
 // database loses settings and the last week of events, not a turn
-// (docs/architecture.md#records).
+//.
 internal sealed class Store : IDisposable
 {
     private readonly Microsoft.Data.Sqlite.SqliteConnection db;

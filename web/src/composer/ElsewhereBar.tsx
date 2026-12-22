@@ -6,7 +6,7 @@ import {
   type ComposerTranslate,
 } from "../i18n/parts/composer";
 
-// What holds a session in another client (docs/architecture.md#forks).
+// What holds a session in another client.
 export type Holder = {
   kind: "process" | "client" | "workbench" | "shared" | "unknown" | "none";
   pid?: number;

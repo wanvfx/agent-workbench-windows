@@ -224,7 +224,7 @@ export function notifyRun(
         ? tr("attention.run.report", { name: run.name })
         : tr("attention.run.done", { name: run.name });
   // A waiting run's output is not shown here: the user looks at it in its
-  // assistant's preview first (docs/architecture.md#background-runs).
+  // assistant's preview first.
   const body = waiting
     ? tr("attention.run.waitingBody")
     : run.status === "failed"

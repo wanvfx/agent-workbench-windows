@@ -31,7 +31,7 @@ import { useI18n } from "../i18n";
 import { liveT, type Translate } from "../transcript/liveI18n";
 
 // allowStanding: approve, and add the exact rule to the standing approvals
-// (docs/architecture.md#standing-approvals).
+//.
 export type Decision =
   "allow" | "allowAlways" | "allowStanding" | "deny" | "cancel";
 // The permission mode an approved Claude plan continues in.
@@ -40,7 +40,7 @@ export type PlanMode = "auto" | "acceptEdits" | "default";
 // Claude Code's own plan choices: each "Yes" also sets how approvals go from
 // then on, and says so (auto-accepting edits still asks before commands). A
 // session that ran in auto mode before planning is offered auto mode again,
-// first, as Claude Code does (docs/architecture.md#engines).
+// first, as Claude Code does.
 export function planChoices(
   resumeAuto: boolean,
   tr: Translate = liveT(),

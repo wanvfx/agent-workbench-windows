@@ -11,7 +11,7 @@ namespace AgentWorkbench;
 // Manager, part two: sessions. A session is created from the page, started
 // when it is first needed, and slept when idle; the engine is the CLI in the
 // session's launch directory, driven over stdin and stdout
-// (docs/architecture.md#engines).
+//.
 internal sealed partial class Manager
 {
     private readonly Dictionary<string, Runtime> byNative = [];

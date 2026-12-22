@@ -27,6 +27,21 @@ internal sealed partial class Manager
         }
         if (r == null)
         {
+            // A session the catalog lists but this client holds no runtime
+            // for (a row an older build left in one of OpenCode's two tables,
+            // say): remove the native record by the id it was listed under, so
+            // a delete the user asked for still happens.
+            var colon = id.IndexOf(':');
+            if (colon > 0 && colon < id.Length - 1
+                && DeleteNative?.Invoke(id[..colon], id[(colon + 1)..]) == true)
+            {
+                Store.Forget(id, id[..colon], id[(colon + 1)..]);
+                Emit(id, "deleted", new JsonObject { ["id"] = id });
+                return;
+            }
+        }
+        if (r == null)
+        {
             throw new ArgumentException("no such session: " + id);
         }
         if (r.Session.Agent != "codex")
@@ -120,6 +135,13 @@ internal sealed partial class Manager
         }
         // agy owns a clean command; it compacts its own index as well.
         if (s.Agent == "agy" && CleanCommand("agy", ["conversations", "clean", "--yes", native]))
+        {
+            return true;
+        }
+        // Codex's CLI deletes its own saved session (thread) by id, as its
+        // `archive` archives one; without this the workbench row went but the
+        // CLI's record stayed and the session came back in the list.
+        if (s.Agent == "codex" && CleanCommand("codex", ["delete", native]))
         {
             return true;
         }

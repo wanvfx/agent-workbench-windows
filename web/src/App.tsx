@@ -16,6 +16,20 @@ import {
 import { Composer, type Attached } from "./composer/Composer";
 import { sessionToken, type Target } from "./composer/targets";
 
+// stage names the step the start is on, for the desktop shell's splash. It is
+// defined here rather than in main.tsx because main.tsx imports this module: a
+// value shared the other way would be undefined at import time. It never
+// decides when the shell shows the page — only the app-ready report does.
+const tellShell = (window as { chrome?: { webview?: { postMessage(m: unknown): void } } })
+  .chrome?.webview?.postMessage;
+function stage(text: string) {
+  try {
+    tellShell?.("stage:" + text);
+  } catch {
+    // A browser without the shell: nothing to tell.
+  }
+}
+
 // What became of a message sent to steer (see Manager.Steer).
 type SteerResult = {
   steered?: boolean;
@@ -107,7 +121,7 @@ import {
 } from "./lib/agents";
 import { tabFromPreview, type Preview } from "./preview/tabs";
 import { usePreviewTabs } from "./preview/usePreviewTabs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Timeline } from "./transcript/Timeline";
 import { IMPLEMENT_PLAN, freshPlanMessage } from "./transcript/plans";
 import type { Options } from "./agentOptions";
@@ -188,6 +202,23 @@ export const whenAppReady = () =>
     markAppReady = resolve;
   });
 
+// WorkbenchPainted calls onPainted once the workbench's own layout is in the
+// DOM — the last moment before the browser paints it. Each render of it while
+// the workbench is the screen mounts again, so the callback is held in a ref
+// and reported once; a later report would be a second ready signal for a
+// splash that is already gone.
+function WorkbenchPainted({ onPainted }: { onPainted: () => void }) {
+  const report = useRef(onPainted);
+  report.current = onPainted;
+  const told = useRef(false);
+  useLayoutEffect(() => {
+    if (told.current) return;
+    told.current = true;
+    report.current();
+  }, []);
+  return null;
+}
+
 export default function App() {
   const { t: tr } = useI18n();
   const statusLabel = (status: string) => {
@@ -254,8 +285,8 @@ export default function App() {
   });
   const [live, setLive] = useState<Live>("connecting");
   const [retry, setRetry] = useState(0);
-  // When the stream last said anything (docs/architecture.md#store-and-events: a stalled one is made
-  // again), and how many times in a row the browser gave up on it.
+  // When the stream last said anything, and how many times in a row the
+  // browser gave up on it.
   const lastHeard = useRef(Date.now());
   const gaveUp = useRef(0);
   const liveRef = useRef(live);
@@ -270,7 +301,7 @@ export default function App() {
     [error, setError] = useState(""),
     [sessions, setSessions] = useState<Session[]>([]),
     [active, setActive] = useState(""),
-    // An address whose session or assistant is not here (docs/architecture.md#http-api).
+    // An address whose session or assistant is not here.
     [notFound, setNotFound] = useState<{
       route: Route;
       reason?: string;
@@ -284,7 +315,7 @@ export default function App() {
       assistant?: Assistant;
       continues?: string;
     } | null>(null),
-    // "/snippets": the snippets file open in its dialog (docs/architecture.md#snippets).
+    // "/snippets": the snippets file open in its dialog.
     [editingSnippets, setEditingSnippets] = useState(false),
     [entries, setEntries] = useState<Entry[]>([]),
     [path, setPath] = useState(""),
@@ -364,7 +395,7 @@ export default function App() {
   const [sideLive, setSideLive] = useState<Record<string, string | null>>({});
   useEffect(() => saveSideOpen(sideOpen), [sideOpen]);
   // The right panel shows a session's side chat or the Outputs, one at a
-  // time (docs/architecture.md#side-chats). Hiding the side chat keeps it going, and the Outputs
+  // time. Hiding the side chat keeps it going, and the Outputs
   // come back if they were open. On a narrow screen every panel is a
   // drawer, and one shows at a time.
   const narrow = () => innerWidth <= 850;
@@ -472,6 +503,7 @@ export default function App() {
     setConnectionError("");
     setError("");
     try {
+      stage("Connecting to the workbench…");
       const status = await api<{
         authenticated: boolean;
         thisComputer?: boolean;
@@ -481,9 +513,13 @@ export default function App() {
       setHere(status.thisComputer !== false);
       setSignin({ open: !!status.local, method: status.method });
       if (status.authenticated) {
+        // The slow step of a cold start: every tool's records are read for the
+        // first time, which measured 5.3 seconds on a disk not yet read.
+        stage("Reading your sessions…");
         listToken.current = "";
         const list = (await loadSessions()).changed ?? [];
         setPaired(true);
+        stage("Opening the workbench…");
         await applyRoute(list);
         void api<string[]>("workspaces").then(setWorkspaces).catch(catchError);
       } else setPaired(false);
@@ -496,11 +532,16 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, []);
-  // Readiness for the desktop shell: the app has connected, so the first frame
-  // after this is the workbench itself rather than the connecting card.
+  // Readiness for the desktop shell: not "connected" but "the workbench is on
+  // screen". Connected alone is not enough — the connecting card can still be
+  // the frame that gets painted (bootstrap sets authReady in its finally,
+  // after which a route or list update can render it again), and the shell
+  // closing its splash on that frame shows a second loading screen. The
+  // workbench's own root reports here, after its first paint.
+  const [workbenchPainted, setWorkbenchPainted] = useState(false);
   useEffect(() => {
-    if (authReady && !connectionError) markAppReady();
-  }, [authReady, connectionError]);
+    if (workbenchPainted && !connectionError) markAppReady();
+  }, [workbenchPainted, connectionError]);
   // Settings, on a given tab when one is asked for.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
   // A routine Settings opens on (routines/open.ts), until it closes.
@@ -563,7 +604,7 @@ export default function App() {
         after?: number;
       };
       // Where the stream starts: a renewed one resumes there, even if no
-      // event came before it (docs/architecture.md#store-and-events).
+      // event came before it.
       if (after && after > streamCursor.current) streamCursor.current = after;
       if (!build) return;
       if (pageBuild.current === undefined) pageBuild.current = build;
@@ -820,7 +861,7 @@ export default function App() {
       })),
     [sessions, sidebarPrefs.prefs],
   );
-  // Routine runs waiting for approval, by assistant (docs/architecture.md#routines).
+  // Routine runs waiting for approval, by assistant.
   const waitingRuns = useWaitingRuns(paired);
   const runsWaiting = waitingTotal(waitingRuns);
   const waiting = useAttention(
@@ -1013,7 +1054,7 @@ export default function App() {
   };
   const openAssistant = (dir: string) =>
     void openAssistantNow(dir).catch(catchError);
-  // What an address shows (docs/architecture.md#http-api): on loading the page, and on Back and
+  // What an address shows: on loading the page, and on Back and
   // Forward. Home is the first session when the page loads, and the new
   // session page it stood for when returned to.
   const showRoute = async (r: Route, list: Session[], loading: boolean) => {
@@ -1116,7 +1157,7 @@ export default function App() {
     else history.replaceState(state, "", path);
   }, [routed, notFound, active, composing, ongoing?.dir]);
   // A continuous assistant's conversation that is getting long: offer a
-  // fresh one (a new topic; docs/architecture.md#assistants), which also happens on its own each
+  // fresh one (a new topic), which also happens on its own each
   // morning and at 60% of the context.
   const startFresh = (dir: string) =>
     void api(`assistants/${dir}/topic`, "POST")
@@ -1350,7 +1391,7 @@ export default function App() {
       setSending(null);
       throw e;
     }
-    // Sent: it stays on screen until its echo arrives (docs/architecture.md#store-and-events).
+    // Sent: it stays on screen until its echo arrives.
   };
   // Questions answered in the transcript go out as the composer would send.
   const answerRef = useRef<(text: string) => Promise<void>>(async () => {});
@@ -1589,11 +1630,11 @@ export default function App() {
   const rightView: "side" | "outputs" | null =
     current && sideOpen[current.id] ? "side" : panel ? "outputs" : null;
   const openPanels = { left, right: !!rightView };
-  // A preview gets the right panel's other width: half the window until
-  // dragged; the side chat has its own too.
+  // A preview keeps the right panel's width the user set; dragging it stores
+  // a width of its own (preview) that is used from then on.
   const previewing = rightView === "outputs" && previewTabs.state.active >= 0;
   const sized = previewing
-    ? { ...widths, right: widths.preview || Math.round(viewport / 2) }
+    ? { ...widths, right: widths.preview || widths.right }
     : rightView === "side"
       ? { ...widths, right: widths.side || DEFAULT_SIDE }
       : widths;
@@ -1693,6 +1734,7 @@ export default function App() {
     );
   return (
     <>
+      <WorkbenchPainted onPainted={() => setWorkbenchPainted(true)} />
       <div
         style={
           {
@@ -2105,7 +2147,7 @@ export default function App() {
             </Button>
           </header>
           {/* In an assistant's conversation, its runs that wait for
-              approval; its card (About) shows them (docs/architecture.md#routines). */}
+              approval; its card (About) shows them. */}
           {topicOf &&
             current &&
             !composing &&

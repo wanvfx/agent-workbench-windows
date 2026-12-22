@@ -4,7 +4,7 @@ import { ICON_COLORS, ICON_DRAWINGS } from "./assistantIcons";
 import { Pixels, PixelSvg } from "./pixel";
 import { useI18n } from "../i18n";
 
-// An assistant's icon (docs/architecture.md#files-and-settings): a built-in drawing or the image in its
+// An assistant's icon: a built-in drawing or the image in its
 // folder, square, with the agent it runs on as a badge in the bottom-right
 // corner (the agent's mark from 48 pixels up; a dot in its colour below).
 

@@ -2,7 +2,7 @@ import { Button } from "./components/ui/button";
 import { useI18n } from "./i18n";
 import type { Route } from "./lib/route";
 
-// An address whose session or assistant is not here (docs/architecture.md#http-api).
+// An address whose session or assistant is not here.
 export function NotFound({
   route,
   reason,

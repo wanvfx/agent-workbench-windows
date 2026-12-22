@@ -18,7 +18,7 @@ import { useI18n } from "../i18n";
 
 type Agent = string;
 
-// Assistants used before they are set up (docs/architecture.md#assistants): what setting up makes,
+// Assistants used before they are set up: what setting up makes,
 // the personal assistant's name and agent, and the folder for those who
 // look. Confirming sets everything up and opens it.
 export function SetUpDialog({

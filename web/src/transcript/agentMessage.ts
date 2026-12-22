@@ -1,4 +1,4 @@
-// Messages agents send each other (docs/architecture.md#agent-messages), as the receiver gets them:
+// Messages agents send each other, as the receiver gets them:
 // "[From another session: <who> · message <id>( · now)]" and
 // "[Reply from <who> · session <id> · to your message <id>( · automatic)]".
 // Older transcripts may also say " · reply expected". The page shows who

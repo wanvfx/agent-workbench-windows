@@ -10,3 +10,11 @@ node_modules/
 web/dist/
 .env
 *.tsbuildinfo
+publish/
+tools/fast-*/
+tools/flash-*/
+tools/startup-frames*/
+tools/probe-*.cjs
+tools/audit-api-paths.cjs
+tools/cc-model-probe.cjs
+tools/m4-write-test.cjs

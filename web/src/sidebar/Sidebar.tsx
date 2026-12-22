@@ -123,6 +123,9 @@ type Actions = {
   menu: string | null;
   editing: string | null;
   onSelect: (id: string) => void;
+  // What the row records when it is clicked: its list's scope. Keeps the
+  // other copy of the same session from scrolling the sidebar.
+  clickedScope: { current: string | null };
   onPrefs: (op: PrefsOp, id: string) => void;
   onRename: (id: string, title: string) => void;
   // What each tool can do to its own sessions (the last agents/setup answer):
@@ -341,7 +344,10 @@ const SessionRow = memo(function SessionRow({
     if (childSelected || (actions.query && node.children.length)) setOpen(true);
   }, [childSelected, actions.query, node.children.length]);
   useEffect(() => {
-    if (selected && scope === "tree")
+    // A session is listed under Active and under its project. Only the list
+    // the user clicked keeps its row in view; the other copy of the same
+    // session must not pull the sidebar to itself.
+    if (selected && scope === "tree" && actions.clickedScope.current === scope)
       ref.current?.scrollIntoView({ block: "nearest" });
   }, [selected, scope]);
   // Cross-project sessions get a second line naming the subprojects they touched.
@@ -414,7 +420,10 @@ const SessionRow = memo(function SessionRow({
             className="session-main"
             aria-current={selected ? "page" : undefined}
             title={`${node.title} · ${agentName(s.agent)} · ${stateLabel}`}
-            onClick={() => actions.onSelect(s.id)}
+            onClick={() => {
+              actions.clickedScope.current = scope;
+              actions.onSelect(s.id);
+            }}
           >
             <AgentIcon agent={s.agent} size={16} />
             {line2 ? (
@@ -1488,6 +1497,11 @@ export function Sidebar({
   const [editing, setEditing] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const search = useRef<HTMLInputElement>(null);
+  // The list a session was last clicked in. A session is listed twice--
+  // under Active and under its project--and only the list the user clicked
+  // scrolls to keep the row in view; the other copy must not pull the
+  // sidebar back to itself.
+  const clickedScope = useRef<string | null>(null);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60000);
     const key = (e: KeyboardEvent) => {
@@ -1547,6 +1561,7 @@ export function Sidebar({
       menu,
       editing,
       onSelect,
+      clickedScope,
       onPrefs,
       onRename,
       agents,
@@ -1566,6 +1581,7 @@ export function Sidebar({
       menu,
       editing,
       onSelect,
+      clickedScope,
       onPrefs,
       onRename,
       agents,
