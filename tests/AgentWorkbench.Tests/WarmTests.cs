@@ -26,8 +26,13 @@ public sealed class WarmTests : IDisposable
         storePath = Path.Combine(home, "workbench.db");
     }
 
+    // A fake engine program: the tests run where no CLI is installed, and
+    // warming is the bookkeeping around it, not the launch.
+    private static AgentRun FakeRun(string agent) => new("codex", null);
+
     private static Manager NewManager(string path)
     {
+        Warm.Resolve = FakeRun;
         var store = new Store(path);
         return new Manager(store);
     }
@@ -109,6 +114,7 @@ public sealed class WarmTests : IDisposable
 
     public void Dispose()
     {
+        Warm.Resolve = Agents.RunFor;
         Environment.SetEnvironmentVariable("AGENT_WORKBENCH_HOME", originalHome);
         try
         {

@@ -12,6 +12,11 @@ namespace AgentWorkbench;
 // afterwards takes the spare over instead of starting a second engine.
 internal sealed class Warm
 {
+    // How an engine's program is found. Replaced by the tests, which run on
+    // machines where no CLI is installed: warming is about the bookkeeping,
+    // and a test of it must not need Codex.
+    internal static Func<string, AgentRun?> Resolve = Agents.RunFor;
+
     // How long a spare waits for its message after the last change.
     private static readonly TimeSpan Idle = TimeSpan.FromMinutes(2);
 
@@ -47,7 +52,7 @@ internal sealed class Warm
         {
             return;
         }
-        var run = Agents.RunFor(agent);
+        var run = Resolve(agent);
         if (run == null)
         {
             return;
