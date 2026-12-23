@@ -689,10 +689,18 @@ internal sealed class Server : IDisposable
                     return;
                 }
             case var up when up.StartsWith("agents/", StringComparison.Ordinal) && up.EndsWith("/usage", StringComparison.Ordinal):
-                // Usage is read from the CLI's own records; this client does
-                // not probe it, so the tab shows that no windows were reported.
-                await SendJson(res, 200, new JsonObject { ["usage"] = null }).ConfigureAwait(false);
-                return;
+                {
+                    // What the CLI says of its quotas (telemetry.go's
+                    // probeMetadata usageOnly): Codex account/rateLimits/read,
+                    // Claude get_usage, agy usage --json. Kept a minute; a
+                    // refresh asks at once.
+                    var usageAgent = up["agents/".Length..^"/usage".Length];
+                    var usageCwd = q["cwd"] ?? "";
+                    var refreshUsage = (q["refresh"] ?? "") == "1";
+                    var usage = await System.Threading.Tasks.Task.Run(() => Probe.Cached(usageAgent, usageCwd, true, refreshUsage)).ConfigureAwait(false);
+                    await SendJson(res, 200, usage ?? new JsonObject { ["usage"] = null }).ConfigureAwait(false);
+                    return;
+                }
             case var ur when ur.StartsWith("agents/", StringComparison.Ordinal) && ur.EndsWith("/usage/reset", StringComparison.Ordinal) && m == "POST":
                 // A banked reset spent: the CLI owns that, so nothing is spent here.
                 await Read(req).ConfigureAwait(false);
