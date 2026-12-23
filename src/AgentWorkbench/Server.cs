@@ -932,12 +932,16 @@ internal sealed class Server : IDisposable
                     return;
                 }
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/capabilities", StringComparison.Ordinal):
-                // The composer's model menu: models come from the CC Switch
-                // database when it has providers for this agent (read-only);
-                // modes, skills and commands stay empty.
+                // The composer's model menu: what the CLI itself says it offers
+                // (telemetry.go's probeMetadata: Codex app-server model/list and
+                // permissionProfile/list; Claude's initialize) for a while, and
+                // what the static tables and CC Switch know when it cannot be
+                // asked.
                 {
                     var capAgent = p["agents/".Length..^"/capabilities".Length];
-                    await SendJson(res, 200, CcSwitch.Capabilities(capAgent)).ConfigureAwait(false);
+                    var capCwd = q["cwd"] ?? "";
+                    var probed = await System.Threading.Tasks.Task.Run(() => Probe.Cached(capAgent, capCwd)).ConfigureAwait(false);
+                    await SendJson(res, 200, probed ?? CcSwitch.Capabilities(capAgent)).ConfigureAwait(false);
                     return;
                 }
             case var p when p.StartsWith("agents/", StringComparison.Ordinal) && p.EndsWith("/model", StringComparison.Ordinal) && m == "POST":
