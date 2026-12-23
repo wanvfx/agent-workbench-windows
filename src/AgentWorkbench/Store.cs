@@ -138,6 +138,53 @@ CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine,started)
         }
     }
 
+    // EventsFor lists one session's events before a cursor, newest first,
+    // the way the side chat reads its history (side.go's sideHistory).
+    public List<Event> EventsFor(string session, long before, int limit)
+    {
+        var list = new List<Event>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT seq,session,kind,data,time FROM events WHERE session=$s AND seq<$b ORDER BY seq DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$s", session);
+            cmd.Parameters.AddWithValue("$b", before <= 0 ? long.MaxValue : before);
+            cmd.Parameters.AddWithValue("$n", limit);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new Event
+                {
+                    Seq = r.GetInt64(0),
+                    Session = r.GetString(1),
+                    Kind = r.GetString(2),
+                    Data = Json.Parse(r.GetString(3)),
+                    Time = r.GetString(4),
+                });
+            }
+        }
+        list.Reverse();
+        return list;
+    }
+
+    // SettingsWithPrefix lists the settings whose key starts with prefix.
+    public List<(string Key, string Value)> SettingsWithPrefix(string prefix)
+    {
+        var list = new List<(string, string)>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT key,value FROM settings WHERE key LIKE $p";
+            cmd.Parameters.AddWithValue("$p", prefix + "%");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add((r.GetString(0), r.GetString(1)));
+            }
+        }
+        return list;
+    }
+
     // Save writes a session's own columns; its title and status are what the
     // list shows before the native record is read.
     public void Save(Session s)

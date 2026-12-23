@@ -132,6 +132,24 @@ internal sealed partial class Manager
         }
     }
 
+    // PendingOf lists what a session's engine waits on (an approval), as the
+    // side chat's live answer reads it: [{id, request}]. Empty while nothing
+    // waits or the session is not running.
+    public List<JsonObject> PendingOf(string id)
+    {
+        var list = new List<JsonObject>();
+        lock (mu)
+        {
+            var r = Find(id);
+            if (r == null) return list;
+            foreach (var kv in r.Pending)
+            {
+                list.Add(new JsonObject { ["id"] = kv.Key, ["request"] = kv.Value.DeepClone() });
+            }
+        }
+        return list;
+    }
+
     // Start makes sure the engine runs: it resumes the native session when
     // there is one, and waits until the CLI is ready (manager.go Start).
     // Start makes sure the engine runs and answers with the session's runtime,

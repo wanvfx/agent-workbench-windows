@@ -597,7 +597,23 @@ internal sealed partial class Manager
     {
         var before = r.Session.ID;
         r.Session.NativeID = native;
-        r.Session.ID = Session.NativeKey(r.Session.Agent, native);
+        // A side chat keeps the id it was opened with: the side panel is
+        // holding it, and the CLI naming the session must not move it out
+        // from under the page. Its native key is recorded so the catalog's
+        // own row for the same conversation is recognised as this side chat.
+        var side = SideChats.IsSide(Store, before);
+        if (side)
+        {
+            var nativeKey = Session.NativeKey(r.Session.Agent, native);
+            if (Store.Get(SideChats.ParentKey(before)) is { } sideParent)
+            {
+                Store.Set(SideChats.ParentKey(nativeKey), sideParent);
+            }
+        }
+        else
+        {
+            r.Session.ID = Session.NativeKey(r.Session.Agent, native);
+        }
         if (r.Session.Updated.Length == 0)
         {
             r.Session.Updated = LastUpdated();
@@ -617,6 +633,9 @@ internal sealed partial class Manager
             // the answer.
             Store.MoveEvents(before, r.Session.ID);
             Store.Remove(before);
+            // A side chat keeps its link to the parent under the session id,
+            // and the id just changed: the link moves with it.
+            SideChats.Moved(Store, before, r.Session.ID);
             // The settings were filed under the token the session had before
             // the engine named it; they move with it, and the token's own
             // entry goes: every new session starts under the same empty

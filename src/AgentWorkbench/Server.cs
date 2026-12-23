@@ -897,8 +897,19 @@ internal sealed class Server : IDisposable
                     await SendJson(res, 200, new JsonObject { ["commands"] = WorkbenchCommands(), ["skills"] = new JsonArray() }).ConfigureAwait(false);
                     return;
                 case "side-chats" when m == "GET":
-                    await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonArray([.. SideChats.List(manager, id).Select(x => (JsonNode)x)])).ConfigureAwait(false);
                     return;
+                case "side-chats" when m == "POST":
+                    {
+                        var (chat, error) = SideChats.Open(manager, id);
+                        if (error != null)
+                        {
+                            await Text(res, 400, error).ConfigureAwait(false);
+                            return;
+                        }
+                        await SendJson(res, 200, chat!).ConfigureAwait(false);
+                        return;
+                    }
                 case "terminals" when m == "GET":
                     // The shells already open in this session's folder, so a
                     // panel that reconnects finds them instead of none.
@@ -1053,19 +1064,8 @@ internal sealed class Server : IDisposable
         }
         if (parts.Length >= 2 && parts[0] == "side-chats")
         {
-            var scid = Uri.UnescapeDataString(parts[1]);
-            var action = parts.Length > 2 ? parts[2] : "";
-            if (action == "close" && m == "POST")
-            {
-                await Read(req).ConfigureAwait(false);
-                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-                return;
-            }
-            if (action.Length == 0 && m == "GET")
-            {
-                await SendJson(res, 200, new JsonObject { ["id"] = scid, ["status"] = "closed" }).ConfigureAwait(false);
-                return;
-            }
+            await SideChatsApi(req, res, parts, m).ConfigureAwait(false);
+            return;
         }
         await Text(res, 404, "not found").ConfigureAwait(false);
     }
@@ -1120,10 +1120,20 @@ internal sealed class Server : IDisposable
         var map = new Dictionary<string, Session>(StringComparer.Ordinal);
         foreach (var s in catalog.List())
         {
+            if (SideChats.IsSide(manager.Store, s.ID))
+            {
+                continue;
+            }
             map[s.ID] = s;
         }
         foreach (var saved in manager.Saved())
         {
+            // A side chat is a session of its own but never a sidebar entry:
+            // it is reached through its parent's side panel.
+            if (SideChats.IsSide(manager.Store, saved.ID))
+            {
+                continue;
+            }
             if (map.TryGetValue(saved.ID, out var live))
             {
                 // The client's row has the status the page needs; the
@@ -1423,6 +1433,168 @@ internal sealed class Server : IDisposable
             return;
         }
         await Text(res, 404, "not found").ConfigureAwait(false);
+    }
+
+
+    // SideChatsApi serves /api/side-chats/{id}[/history|/live|/events|/send|
+    // /interrupt|/reply|/close] (side.go's sideAPI). A side chat is a session
+    // of its own; the list and creation live under the parent's route.
+    private async Task SideChatsApi(HttpListenerRequest req, HttpListenerResponse res, string[] parts, string m)
+    {
+        var id = Uri.UnescapeDataString(parts[1]);
+        var action = parts.Length > 2 ? parts[2] : "";
+        var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
+        if (action.Length == 0 && m == "GET")
+        {
+            var sc = SideChats.View(manager, id);
+            if (sc == null)
+            {
+                await Text(res, 404, "no such side chat: " + id).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, sc).ConfigureAwait(false);
+            return;
+        }
+        if (action == "history" && m == "GET")
+        {
+            var before = long.TryParse(q["before"], out var b) && b > 0 ? b : 0;
+            var events = manager.Store.EventsFor(id, before, 200);
+            var cursor = events.Count == 200 ? events[0].Seq : 0;
+            await SendJson(res, 200, new JsonObject
+            {
+                ["events"] = new JsonArray([.. events.Select(e => (JsonNode)e.ToJson())]),
+                ["before"] = cursor,
+                ["hasMore"] = cursor != 0,
+            }).ConfigureAwait(false);
+            return;
+        }
+        if (action == "live" && m == "GET")
+        {
+            var sc = SideChats.View(manager, id);
+            if (sc == null)
+            {
+                await Text(res, 404, "no such side chat: " + id).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, new JsonObject
+            {
+                ["side"] = sc,
+                ["pending"] = SideChats.Pending(manager, id),
+            }).ConfigureAwait(false);
+            return;
+        }
+        if (action == "events" && m == "GET")
+        {
+            await SideEvents(req, res, id).ConfigureAwait(false);
+            return;
+        }
+        if (action == "send" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var (ok, error) = await SideChats.Send(manager, id, Json.Str(body["text"]), Json.Str(body["requestId"])).ConfigureAwait(false);
+            if (!ok)
+            {
+                await Text(res, 400, error ?? "the side chat did not take it").ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        if (action == "interrupt" && m == "POST")
+        {
+            try
+            {
+                manager.Interrupt(id);
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await SendJson(res, 200, new JsonObject { ["ok"] = false, ["error"] = ex.Message }).ConfigureAwait(false);
+            }
+            return;
+        }
+        if (action == "reply" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            try
+            {
+                manager.Reply(id, Json.Str(body["id"]), Json.Str(body["decision"]), Json.Str(body["message"]), body["answers"], Json.Str(body["mode"]));
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await SendJson(res, 200, new JsonObject { ["ok"] = false, ["error"] = ex.Message }).ConfigureAwait(false);
+            }
+            return;
+        }
+        if (action == "close" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            if (!SideChats.Close(manager, id, Json.Bool(body["confirmed"])))
+            {
+                await Text(res, 404, "no such side chat: " + id).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        await Text(res, 404, "not found").ConfigureAwait(false);
+    }
+
+    // SideEvents is the side chat's own stream: its events, and the SideChat
+    // status as a named "status" event whenever it changes (side.go's
+    // sideStream). The main page's stream leaves side events out.
+    private async Task SideEvents(HttpListenerRequest req, HttpListenerResponse res, string id)
+    {
+        var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
+        var cursor = long.TryParse(q["after"], out var a) && a > 0 ? a : 0;
+        res.StatusCode = 200;
+        res.ContentType = "text/event-stream";
+        res.Headers["Cache-Control"] = "no-cache";
+        res.SendChunked = true;
+        var outStream = res.OutputStream;
+        async Task Send(string frame)
+        {
+            var bytes = Encoding.UTF8.GetBytes(frame);
+            await outStream.WriteAsync(bytes).ConfigureAwait(false);
+            await outStream.FlushAsync().ConfigureAwait(false);
+        }
+        var lastStatus = "";
+        var lastPing = DateTime.UtcNow;
+        try
+        {
+            while (listener.IsListening)
+            {
+                var events = manager.Store.EventsAfter(cursor, 100);
+                foreach (var e in events)
+                {
+                    cursor = e.Seq;
+                    if (e.Session != id) continue;
+                    await Send($"id: {e.Seq}\ndata: {Json.Dump(e.ToJson())}\n\n").ConfigureAwait(false);
+                }
+                var sc = SideChats.View(manager, id);
+                var status = sc != null ? Json.Dump(sc) : "";
+                if (status.Length > 0 && status != lastStatus)
+                {
+                    lastStatus = status;
+                    await Send($"event: status\ndata: {status}\n\n").ConfigureAwait(false);
+                    if (Json.Str(sc!["status"]) is "closed" or "interrupted")
+                    {
+                        break;
+                    }
+                }
+                if (DateTime.UtcNow - lastPing > TimeSpan.FromSeconds(15))
+                {
+                    lastPing = DateTime.UtcNow;
+                    await Send("event: ping\ndata: {}\n\n").ConfigureAwait(false);
+                }
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // The page closed its side of the stream.
+        }
     }
 
 
@@ -2170,6 +2342,12 @@ internal sealed class Server : IDisposable
                 foreach (var e in events)
                 {
                     cursor = e.Seq;
+                    // A side chat's events belong to its own stream: the main
+                    // page must not take them for a session of its list.
+                    if (e.Session.Length > 0 && SideChats.IsSide(manager.Store, e.Session))
+                    {
+                        continue;
+                    }
                     if (e.Session.Length > 0 && session.Length > 0 && e.Session != session && e.Kind is not ("status" or "deleted" or "prefs"))
                     {
                         continue;
