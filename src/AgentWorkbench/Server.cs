@@ -28,6 +28,8 @@ internal sealed class Server : IDisposable
     private readonly RoutineScheduler routines;
     // The CLI sign-ins started from the page (agents_login.go).
     private readonly Logins logins = new();
+    // The command on this computer acting for the user (local_agent.go).
+    private readonly LocalAgent localAgent = new();
     // Who may reach the workbench: this computer, or another device signed in
     // with the pairing code or password (auth.go).
     private readonly Remote remote;
@@ -343,6 +345,29 @@ internal sealed class Server : IDisposable
         }
     }
 
+    // LocalAgentApi serves the command on this computer (local_agent.go):
+    // what an agent may do here without the page's sign-in, admitted only by
+    // LocalAgent.Authorized. For now the user's own repository of assistants.
+    private async Task LocalAgentApi(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    {
+        if (rest == "assistants/clone" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var url = Json.Str(body["url"]);
+            var (result, error) = await System.Threading.Tasks.Task.Run(() =>
+                Repository.Use(manager, assistants, url)).ConfigureAwait(false);
+            if (error != null)
+            {
+                await Text(res, 400, error).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, result!).ConfigureAwait(false);
+            return;
+        }
+        await Text(res, 404, "not found").ConfigureAwait(false);
+    }
+
+
     // OriginAllowed: a change may come from the workbench's own origin, the
     // origin the request was made to, or an address listed in Settings
     // (auth.go originAllowed).
@@ -387,6 +412,17 @@ internal sealed class Server : IDisposable
                 return;
             }
             var path = req.Url?.AbsolutePath ?? "/";
+            if (path.StartsWith("/api/local/", StringComparison.Ordinal))
+            {
+                // Not a page: the command on this computer, with the token.
+                if (!localAgent.Authorized(req))
+                {
+                    await Text(res, 403, "forbidden").ConfigureAwait(false);
+                    return;
+                }
+                await LocalAgentApi(req, res, path["/api/local/".Length..], req.HttpMethod).ConfigureAwait(false);
+                return;
+            }
             if (path.StartsWith("/api/", StringComparison.Ordinal))
             {
                 res.Headers["Cache-Control"] = "no-store";
