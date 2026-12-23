@@ -707,6 +707,19 @@ internal sealed class Server : IDisposable
                 await RoutinesApi(req, res, rt["routines/".Length..], m).ConfigureAwait(false);
                 return;
             case "assistants":
+                if (m == "POST")
+                {
+                    // A new assistant from the page (assistant.go's NewAssistant).
+                    var nb = await Read(req).ConfigureAwait(false);
+                    var (made, nerr) = assistants.New(Json.Str(nb["name"]), Json.Str(nb["dir"]), Json.Str(nb["agent"]), Json.Str(nb["sessions"]));
+                    if (nerr != null)
+                    {
+                        await Text(res, 400, nerr).ConfigureAwait(false);
+                        return;
+                    }
+                    await SendJson(res, 200, made!).ConfigureAwait(false);
+                    return;
+                }
                 await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
                 return;
             case "assistants/reload":
@@ -2059,13 +2072,27 @@ internal sealed class Server : IDisposable
             case "" when m == "PATCH":
                 {
                     var change = await Read(req).ConfigureAwait(false);
-                    assistants.Patch(dir, change);
+                    if (assistants.Patch(dir, change) == null)
+                    {
+                        await Text(res, 404, "no such assistant: " + dir).ConfigureAwait(false);
+                        return true;
+                    }
                     await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                     return true;
                 }
             case "" when m == "GET":
-                await SendJson(res, 200, assistants.Ensure(dir)).ConfigureAwait(false);
-                return true;
+                {
+                    // Reading an assistant does not make one: an unknown name
+                    // is 404, not a fresh record (assistant.go's assistant(dir)).
+                    var found = dir == "main" ? assistants.Ensure(dir) : assistants.All().FirstOrDefault(a => Json.Str(a["dir"]) == dir);
+                    if (found == null)
+                    {
+                        await Text(res, 404, "no such assistant: " + dir).ConfigureAwait(false);
+                        return true;
+                    }
+                    await SendJson(res, 200, found).ConfigureAwait(false);
+                    return true;
+                }
             case "options" when m == "GET":
                 await SendJson(res, 200, new JsonObject { ["model"] = "", ["effort"] = "", ["mode"] = "", ["permissions"] = "" }).ConfigureAwait(false);
                 return true;

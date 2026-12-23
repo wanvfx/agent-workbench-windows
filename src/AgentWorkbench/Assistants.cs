@@ -20,23 +20,90 @@ internal sealed class Assistants
         this.store = store;
     }
 
-    // The assistants this client knows. "main" (MOSS) is created the first
-    // time it is asked for, so the page always has one to open.
+    // The assistants this client knows. "main" (MOSS) is always there and
+    // first (assistant.go's sortAssistants: Moss, then the rest by name);
+    // the other records follow.
     public List<JsonObject> All()
     {
-        var list = new List<JsonObject>();
+        var list = new List<JsonObject> { Ensure("main") };
+        var seen = new HashSet<string>(StringComparer.Ordinal) { "main" };
         foreach (var id in Ids())
         {
+            if (!seen.Add(id)) continue;
             if (Load(id) is { } a)
             {
                 list.Add(a);
             }
         }
-        if (list.Count == 0)
-        {
-            list.Add(Ensure("main"));
-        }
         return list;
+    }
+
+    // New adds an assistant (assistant.go's NewAssistant): a name, a folder
+    // (the name's slug when none is given), an agent and how its sessions
+    // are kept. A folder that is already there is refused, and so is a name
+    // another assistant already has: Moss is Moss, and a second one would
+    // only be a puzzle on the page.
+    public (JsonObject? created, string? error) New(string name, string dir, string agent, string sessions)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.Length > 60 || name.Contains('\n') || name.Contains('\r'))
+        {
+            return (null, "name it: one line, at most 60 characters");
+        }
+        dir = dir.Trim();
+        if (dir.Length == 0) dir = Slug(name);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(dir, "^[a-z0-9][a-z0-9._-]{0,62}$") || dir == "shared")
+        {
+            return (null, "folder: lowercase letters, digits, - . _ (not \"shared\")");
+        }
+        if (agent.Length == 0 || Registry.Find(agent) == null)
+        {
+            return (null, "agent must be one of the installed tools");
+        }
+        if (sessions != "per-task" && sessions != "continuous")
+        {
+            return (null, "sessions: per-task or continuous");
+        }
+        if (Load(dir) != null)
+        {
+            return (null, dir + " already exists");
+        }
+        foreach (var other in All())
+        {
+            if (string.Equals(Json.Str(other["name"]), name, StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, $"there is already an assistant called {name}");
+            }
+        }
+        var fresh = new JsonObject
+        {
+            ["dir"] = dir,
+            ["name"] = name,
+            ["agent"] = agent,
+            ["sessions"] = sessions,
+            ["memory"] = "state",
+            ["enabled"] = true,
+            ["ready"] = false,
+            ["icon"] = "moss",
+            ["iconVersion"] = 0,
+            ["options"] = new JsonObject(),
+        };
+        Save(dir, fresh);
+        return (fresh, null);
+    }
+
+    // Slug is a folder name for an assistant's name, as the page's folderFor
+    // makes one: lowercase letters and digits, the rest a dash.
+    public static string Slug(string name)
+    {
+        var s = name.Trim().ToLowerInvariant();
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in s)
+        {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) sb.Append(ch);
+            else if (sb.Length > 0 && sb[^1] != '-') sb.Append('-');
+        }
+        return sb.ToString().Trim('-');
     }
 
     // Ensure reads one assistant, creating MOSS's first record when it is
@@ -69,7 +136,11 @@ internal sealed class Assistants
     // settings does not drop another's.
     public JsonObject? Patch(string dir, JsonObject change)
     {
-        var a = Ensure(dir);
+        // Only an assistant that is there is changed: a PATCH to a name no
+        // record has used to invent one (Moss's second face in the store),
+        // which is not what an edit is.
+        var a = dir == "main" ? Ensure(dir) : Load(dir);
+        if (a == null) return null;
         foreach (var kv in change)
         {
             if (kv.Key == "options" && kv.Value is JsonObject incoming)

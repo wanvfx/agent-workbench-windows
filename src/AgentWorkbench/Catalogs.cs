@@ -195,6 +195,8 @@ internal static class Catalogs
         if (f.Description.Length > 0) patch["description"] = f.Description;
         if (f.Capabilities.Count > 0) patch["capabilities"] = new JsonArray([.. f.Capabilities.Select(x => (JsonNode)JsonValue.Create(x))]);
         if (f.Requires.Count > 0) patch["requires"] = new JsonArray([.. f.Requires.Select(x => (JsonNode)JsonValue.Create(x))]);
+        // The record is made first: Patch only edits an assistant that is there.
+        store.Ensure(dir);
         store.Patch(dir, patch);
         return (store.Ensure(dir), null);
     }
