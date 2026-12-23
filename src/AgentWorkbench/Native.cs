@@ -231,11 +231,34 @@ internal sealed class ClaudeNative(string home) : INativeReader, IDeletable
             }
         }
         var start = Math.Max(0, end - limit);
+        // A subagent's steps show under the Agent call that started it: the
+        // parent's lines carry the call (tool_use id), agent-*.meta.json
+        // names the subagent, and its own records are read here
+        // (subagents.go's claudeSubagentTail).
+        var subagentsDir = Path.Combine(Path.GetDirectoryName(found)!, nativeId, "subagents");
+        Dictionary<string, string>? subByTool = null;
+        var budget = ClaudeSubagent.PageBudget;
         for (var i = start; i < end; i++)
         {
             if (Json.Parse(lines[i]) is { } v)
             {
                 page.Events.Add(new JsonObject { ["seq"] = 0, ["session"] = Session.NativeKey(agent, nativeId), ["kind"] = "native", ["data"] = v, ["time"] = Json.Str(v["timestamp"]) });
+                if (v["message"]?["content"] is JsonArray content)
+                {
+                    foreach (var item in content)
+                    {
+                        if (Json.Str(item?["type"]) != "tool_use") continue;
+                        var toolId = Json.Str(item?["id"]);
+                        if (toolId.Length == 0) continue;
+                        subByTool ??= ClaudeSubagent.ByTool(subagentsDir);
+                        if (!subByTool.TryGetValue(toolId, out var subAgentId)) continue;
+                        foreach (var sub in ClaudeSubagent.Tail(subagentsDir, subAgentId, toolId, ref budget))
+                        {
+                            sub["session"] = Session.NativeKey(agent, nativeId);
+                            page.Events.Add(sub);
+                        }
+                    }
+                }
             }
         }
         page.HasMore = start > 0;
