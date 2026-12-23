@@ -75,16 +75,19 @@ internal static class Catalogs
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                var (_, err) = Git(Path.GetDirectoryName(dir)!, ["clone", "-q", "--no-checkout", "--", url, dir]);
+                var (_, err) = GitOut(Path.GetDirectoryName(dir)!, ["clone", "-q", "--no-checkout", "--", url, dir]);
                 if (err != null) return (dir, "", $"could not fetch the catalog {url}: {err}");
             }
             else
             {
-                var (_, ferr) = Git(dir, ["fetch", "-q", "origin"]);
+                var (_, ferr) = GitOut(dir, ["fetch", "-q", "origin"]);
                 if (ferr != null) return (dir, "", $"could not fetch the catalog {url}: {ferr}");
             }
-            var (outHead, herr) = Git(dir, ["rev-parse", "origin/HEAD"]);
-            if (herr != null) (outHead, _) = Git(dir, ["rev-parse", "FETCH_HEAD"]);
+            var (outHead, herr) = GitOut(dir, ["rev-parse", "origin/HEAD"]);
+            if (herr != null) (outHead, _) = GitOut(dir, ["rev-parse", "FETCH_HEAD"]);
+            // A local catalog (a path) or a repository without origin/HEAD:
+            // the clone's own HEAD is the branch it was cloned at.
+            if (string.IsNullOrWhiteSpace(outHead)) (outHead, _) = GitOut(dir, ["rev-parse", "HEAD"]);
             if (string.IsNullOrWhiteSpace(outHead)) return (dir, "", "could not read the catalog's newest commit");
             return (dir, outHead.Trim(), null);
         }
@@ -99,14 +102,14 @@ internal static class Catalogs
     {
         var (dir, commit, error) = Fetch(url);
         if (error != null) return ([], error);
-        var (outNames, err) = Git(dir, ["ls-tree", "-z", "--name-only", commit]);
+        var (outNames, err) = GitOut(dir, ["ls-tree", "-z", "--name-only", commit]);
         if (err != null) return ([], err);
         var list = new List<JsonObject>();
         var assistantsRoot = Agents.Home("assistants");
         foreach (var name in outNames.Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {
             if (name.StartsWith('.')) continue;
-            var (toml, terr) = Git(dir, ["show", commit + ":" + name + "/assistant.toml"]);
+            var (toml, terr) = GitOut(dir, ["show", commit + ":" + name + "/assistant.toml"]);
             if (terr != null) continue;
             var f = AssistantToml.Parse(toml);
             if (f.Name.Length == 0) continue;
@@ -146,7 +149,7 @@ internal static class Catalogs
         if (Directory.Exists(target)) return (null, $"{dir} already exists");
         var (clone, commit, error) = Fetch(url);
         if (error != null) return (null, error);
-        var (tree, terr) = Git(clone, ["ls-tree", "-r", "-z", commit, "--", path + "/"]);
+        var (tree, terr) = GitOut(clone, ["ls-tree", "-r", "-z", commit, "--", path + "/"]);
         if (terr != null) return (null, terr);
         var files = new List<(string rel, byte[] data)>();
         foreach (var entry in tree.Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -159,7 +162,7 @@ internal static class Catalogs
             var rel = name.StartsWith(path + "/", StringComparison.Ordinal) ? name[(path.Length + 1)..] : name;
             if (rel.Contains("..") || Path.IsPathRooted(rel)) return (null, "the catalog names a file outside the assistant's folder");
             if (!IsDefinitionFile(rel)) continue;
-            var bytes = GitBytes(clone, ["show", commit + ":" + name]);
+            var bytes = GitBytesOut(clone, ["show", commit + ":" + name]);
             if (bytes == null) continue;
             files.Add((rel, bytes));
         }
@@ -198,6 +201,23 @@ internal static class Catalogs
         // The record is made first: Patch only edits an assistant that is there.
         store.Ensure(dir);
         store.Patch(dir, patch);
+        // The lock names where it came from and the digest of each file as
+        // that commit has it: the base of the next update and of "changed
+        // here" (catalog.go's writeLock).
+        try
+        {
+            var lockRoot = Agents.Home("assistants");
+            var lockMap = CatalogLock.Read(lockRoot);
+            var entry = new CatalogLock.Entry { Catalog = url, Path = path, Commit = commit };
+            foreach (var (rel, data) in files) entry.Files[rel] = CatalogUpdate.Digest(data);
+            lockMap[dir] = entry;
+            CatalogLock.Write(lockRoot, lockMap);
+        }
+        catch (Exception)
+        {
+            // The assistant is installed; a lock that could not be written
+            // only means its update cannot be checked.
+        }
         return (store.Ensure(dir), null);
     }
 
@@ -216,13 +236,13 @@ internal static class Catalogs
             || rel.StartsWith("examples/", StringComparison.Ordinal);
     }
 
-    private static (string output, string? error) Git(string dir, string[] args)
+    internal static (string output, string? error) GitOut(string dir, string[] args)
     {
         var (ok, outText, errText) = Run(dir, args);
         return ok ? (outText, null) : (outText, errText.Length > 0 ? errText : "git failed");
     }
 
-    private static byte[]? GitBytes(string dir, string[] args)
+    internal static byte[]? GitBytesOut(string dir, string[] args)
     {
         try
         {

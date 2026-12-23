@@ -105,6 +105,19 @@ internal sealed class Server : IDisposable
         // What falls due runs (routine.go's RunRoutines): load the stored
         // routines and arm the timer.
         routines.Start();
+        // Installed assistants' catalogs: what they could update, a minute
+        // after start and then daily (catalog_update.go's updateLoop).
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try { await System.Threading.Tasks.Task.Delay(TimeSpan.FromMinutes(1), stop.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            while (!stop.Token.IsCancellationRequested)
+            {
+                CatalogUpdate.CheckUpdates();
+                try { await System.Threading.Tasks.Task.Delay(TimeSpan.FromHours(24), stop.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+            }
+        });
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
@@ -2025,11 +2038,45 @@ internal sealed class Server : IDisposable
     }
 
 
-    private JsonObject AssistantsView() => new()
+    private JsonObject AssistantsView()
     {
-        ["root"] = AssistantRoot(),
-        ["assistants"] = new JsonArray([.. assistants.All().Select(a => (JsonNode)a.DeepClone())]),
-    };
+        var list = assistants.All();
+        var root = Agents.Home("assistants");
+        var lockMap = CatalogLock.Read(root);
+        foreach (var a in list)
+        {
+            var dir = Json.Str(a["dir"]);
+            if (!lockMap.TryGetValue(dir, out var e)) continue;
+            var c = new JsonObject { ["url"] = e.Catalog, ["path"] = e.Path, ["commit"] = e.Commit };
+            var changed = new JsonArray();
+            var missing = new JsonArray();
+            foreach (var rel in e.Files.Keys.OrderBy(k => k, StringComparer.Ordinal))
+            {
+                var p = Path.Combine(root, dir, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(p)) missing.Add(rel);
+                else
+                {
+                    try
+                    {
+                        if (CatalogUpdate.Digest(File.ReadAllBytes(p)) != e.Files[rel]) changed.Add(rel);
+                    }
+                    catch (Exception)
+                    {
+                        missing.Add(rel);
+                    }
+                }
+            }
+            if (changed.Count > 0) c["changed"] = changed;
+            if (missing.Count > 0) c["missing"] = missing;
+            if (CatalogUpdate.Pending.TryGetValue(dir, out var u)) c["update"] = u.DeepClone();
+            a["catalog"] = c;
+        }
+        return new JsonObject
+        {
+            ["root"] = AssistantRoot(),
+            ["assistants"] = new JsonArray([.. list.Select(a => (JsonNode)a.DeepClone())]),
+        };
+    }
 
     // AssistantSettingsView is the advisor's own settings: the page keeps a
     // language here.
@@ -2179,8 +2226,25 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonObject { ["session"] = "" }).ConfigureAwait(false);
                 return true;
             case "update" when m == "POST":
-                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-                return true;
+                {
+                    // Updating an installed assistant from its catalog
+                    // (catalog_update.go's UpdateFromCatalog): what it would
+                    // do, or with apply, doing it.
+                    var ub = await Read(req).ConfigureAwait(false);
+                    var apply = Json.Bool(ub["apply"]);
+                    var choices = ub["choices"] as JsonObject;
+                    var commit = Json.Str(ub["commit"]);
+                    try
+                    {
+                        var plan = await System.Threading.Tasks.Task.Run(() => CatalogUpdate.Run(dir, apply, choices, commit)).ConfigureAwait(false);
+                        await SendJson(res, 200, plan).ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                    }
+                    return true;
+                }
         }
         return false;
     }
