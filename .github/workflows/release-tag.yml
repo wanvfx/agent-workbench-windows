@@ -8,10 +8,17 @@
 # the effect of itself, and leaves "publish whatever tag exists" unable to run
 # without also deciding whether to mint a new one.
 #
-# The tag is `client-<upstream tag>-<date>`: `client-` so it never collides with
-# an upstream tag name, the upstream tag so a person can map a download back to
-# the code it follows, and the date so a second follow of the same upstream tag
-# (a re-pin to the same release after other changes) gets its own version.
+# The tag is `client-<upstream tag>-<date>-<head>`: `client-` so it never
+# collides with an upstream tag name, the upstream tag so a person can map a
+# download back to the code it follows, the date so the release reads as a
+# date, and the *client's own* short sha so every release is a different name.
+#
+# The sha is HEAD, not the pin. A pin-only name (`...-<date>-<pin>`) could only
+# ever produce one tag per day per pin, so a second release the same day -- a
+# feature landed after the pin moved, or a fix on top of it -- found the name
+# taken and exited as "already exists", leaving the new code unpublished. HEAD
+# is what the tag builds, so it is what makes the name unique; the pin stays in
+# the tag message and in UPSTREAM.md, where a person looks for it.
 name: Release tag
 
 on:
@@ -118,21 +125,23 @@ jobs:
         run: |
           $upstream = '${{ steps.pin.outputs.tag }}'
           $date = Get-Date -Format 'yyyyMMdd'
-          # The pin's short sha is part of the name: upstream's main moves
-          # without a new tag, and two follows of the same release on the same
-          # day would otherwise want the same name for different code.
-          $short = (Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value.Substring(0, 7)
+          # The commit this tag builds, not the pin: a second release the same
+          # day has a different HEAD, so it gets a different name. A repeat of
+          # the same commit is the same release and is skipped below.
+          $short = (git rev-parse --short HEAD).Trim()
           $tag = "client-$upstream-$date-$short"
 
-          # Re-running the same day is a no-op rather than a failure: the tag
-          # already points at this commit, so the release already exists.
+          # Re-running on the same commit is a no-op rather than a failure: the
+          # tag already points at this commit, so the release already exists.
+          # A *different* commit the same day has a different $short and is not
+          # caught here.
           $existing = git ls-remote --tags origin "refs/tags/$tag"
           if ($existing) {
             Write-Output "tag $tag already exists; nothing to do"
             exit 0
           }
 
-          git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $(Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value"
+          git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $(Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value" -m "Built from: $(git rev-parse HEAD)"
           git push origin "refs/tags/$tag"
           Write-Output "pushed $tag"
 
