@@ -531,8 +531,16 @@ internal static class Agents
         };
     }
 
-    public static string Home(string rel) => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), rel);
+    public static string Home(string rel)
+    {
+        // AGENT_WORKBENCH_HOME points the client at a home of its own: a test
+        // fixture, or a portable run, must not read or write the real profile.
+        var over = Environment.GetEnvironmentVariable("AGENT_WORKBENCH_HOME");
+        var profile = !string.IsNullOrWhiteSpace(over)
+            ? over!
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return System.IO.Path.Combine(profile, rel);
+    }
 
     // LocalSignIn says whether the CLI already holds a credential of its own,
     // for the tools this client drives without CC Switch: Claude's settings

@@ -558,7 +558,54 @@ internal sealed class Server : IDisposable
             case "assistants/settings":
                 await SendJson(res, 200, AssistantSettingsView()).ConfigureAwait(false);
                 return;
-            case "assistants/catalogs":
+            case "assistants/catalogs" when m == "GET":
+                await SendJson(res, 200, new JsonArray([.. Catalogs.Sources(manager.Store).Select(x => (JsonNode)x)])).ConfigureAwait(false);
+                return;
+            case "assistants/catalogs" when m == "PUT":
+                {
+                    // The body is a JSON array ([{url}]), not an object, so it
+                    // is read here rather than through Read().
+                    using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
+                    var text = await reader.ReadToEndAsync().ConfigureAwait(false);
+                    JsonArray arr;
+                    try
+                    {
+                        arr = JsonNode.Parse(text) as JsonArray ?? new JsonArray();
+                    }
+                    catch (System.Text.Json.JsonException)
+                    {
+                        arr = new JsonArray();
+                    }
+                    var (list, error) = Catalogs.SetSources(manager.Store, arr);
+                    if (error != null)
+                    {
+                        await Text(res, 400, error).ConfigureAwait(false);
+                        return;
+                    }
+                    await SendJson(res, 200, new JsonArray([.. list!.Select(x => (JsonNode)x)])).ConfigureAwait(false);
+                    return;
+                }
+            case "assistants/catalog" when m == "GET":
+                {
+                    var url = q["url"] ?? "";
+                    if (url.Length == 0)
+                    {
+                        await Text(res, 400, "a catalog url is required").ConfigureAwait(false);
+                        return;
+                    }
+                    var (entries, error) = await System.Threading.Tasks.Task.Run(() => Catalogs.List(manager, url)).ConfigureAwait(false);
+                    if (error != null)
+                    {
+                        await Text(res, 400, error).ConfigureAwait(false);
+                        return;
+                    }
+                    await SendJson(res, 200, new JsonObject
+                    {
+                        ["catalog"] = url,
+                        ["assistants"] = new JsonArray([.. entries.Select(x => (JsonNode)x)]),
+                    }).ConfigureAwait(false);
+                    return;
+                }
             case "assistants/changes":
             case "assistants/migrate":
             case "assistants/sync":
@@ -571,9 +618,18 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonObject { ["session"] = null, ["root"] = AssistantRoot() }).ConfigureAwait(false);
                 return;
             case "assistants/install":
-                await Read(req).ConfigureAwait(false);
-                await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
-                return;
+                {
+                    var ib = await Read(req).ConfigureAwait(false);
+                    var (installed, error) = await System.Threading.Tasks.Task.Run(() =>
+                        Catalogs.Install(manager, assistants, Json.Str(ib["catalog"]), Json.Str(ib["path"]), Json.Str(ib["dir"]), Json.Str(ib["agent"]))).ConfigureAwait(false);
+                    if (error != null)
+                    {
+                        await Text(res, 400, error).ConfigureAwait(false);
+                        return;
+                    }
+                    await SendJson(res, 200, installed!).ConfigureAwait(false);
+                    return;
+                }
             case var ap when ap.StartsWith("assistants/", StringComparison.Ordinal):
                 if (await AssistantRoute(req, res, ap["assistants/".Length..], m).ConfigureAwait(false))
                 {
