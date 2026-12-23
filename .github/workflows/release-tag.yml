@@ -141,7 +141,12 @@ jobs:
             exit 0
           }
 
-          git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $(Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value" -m "Built from: $(git rev-parse HEAD)"
+          # Read the pin and the commit into variables: inside "$(...)" a
+          # following ".Matches[0]" is outside the subexpression and would be
+          # written into the tag message as literal text.
+          $pin = (Select-String -Path UPSTREAM.md -Pattern '^pinned:\s*(\S+)').Matches[0].Groups[1].Value
+          $sha = (git rev-parse HEAD).Trim()
+          git tag -a $tag -m "Follow upstream $upstream" -m "Pin: $pin" -m "Built from: $sha"
           git push origin "refs/tags/$tag"
           Write-Output "pushed $tag"
 
