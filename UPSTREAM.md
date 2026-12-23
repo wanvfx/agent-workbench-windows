@@ -9,8 +9,13 @@ the Go program it reimplements as a Windows 11 desktop client.
 
 - repo: wanvfx/agent-workbench-windows (this repository)
 - upstream: winkidney/agent-workbench (read-only reference)
-- pinned: 301f9bba93e23b00fe4ac1501849c2486eb25f68
-- release: v0.7.78
+- pinned: 34dd0f04f925447dbcd0a11f9d70e33e12691982
+- release: v0.11.1
+
+The client's own version is the upstream tag it follows: `WorkbenchVersion` in
+Directory.Build.props, set by `bump.py --version`, so Settings → About reads the
+same number as the upstream release it tracks. `bump.py --pin` alone does not
+change it; pass `--version` in the same run or the two drift apart.
 
 The keys at the top are the machine-readable part: `repo:` and `pinned:` are
 read by `scripts/check_upstream.py`; `bump.py` rewrites `pinned:` (with `--pin`),

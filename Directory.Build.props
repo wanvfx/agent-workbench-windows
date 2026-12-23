@@ -6,7 +6,11 @@
     clone building.
   -->
   <PropertyGroup>
-    <WorkbenchVersion Condition="'$(WorkbenchVersion)' == ''">0.2.0</WorkbenchVersion>
+    <!-- The client's version is the upstream tag it follows, so "About" and
+         the upstream release a person compares it against read the same
+         number (UPSTREAM.md's pinned-tag). scripts/bump.py sets it with its
+         version option; keep the two in step when the pin moves. -->
+    <WorkbenchVersion Condition="'$(WorkbenchVersion)' == ''">0.11.1</WorkbenchVersion>
     <Authors>wanvfx</Authors>
     <Product>Agent Workbench for Windows</Product>
     <Copyright>MIT</Copyright>

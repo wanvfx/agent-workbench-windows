@@ -208,7 +208,10 @@ export function AboutTab({ active }: { active: boolean }) {
             {release && w.repo && (
               <a
                 className="about-link"
-                href={`${w.repo}/releases/tag/v${w.version.replace(/^v/, "")}`}
+                // The client's releases are tagged client-<version>-<date>-<sha>,
+                // not v<version>, so a link to a bare tag 404s. The list is the
+                // one address that always exists.
+                href={`${w.repo}/releases`}
                 target="_blank"
                 rel="noreferrer"
               >

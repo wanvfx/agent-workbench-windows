@@ -30,11 +30,15 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsNotAsErrors>CA1822;CA1001;CA1305;CA1307;CA2007;CA1062;CA2234;CA1002;CA1819;CA1054;CA1056;CA5394;CA1852;CA1861</WarningsNotAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <!-- The version comes from git describe (Directory.Build.props). -->
+    <!-- The version is the upstream tag this client follows
+         (Directory.Build.props). IncludeSourceRevisionInInformationalVersion is
+         off on purpose: the SDK would otherwise append "+<git sha>", and the
+         About page would read "0.11.1+093304f8faff…" instead of "0.11.1". -->
     <Version>$(WorkbenchVersion)</Version>
     <AssemblyVersion>$(WorkbenchVersion)</AssemblyVersion>
     <FileVersion>$(WorkbenchVersion)</FileVersion>
     <InformationalVersion>$(WorkbenchVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

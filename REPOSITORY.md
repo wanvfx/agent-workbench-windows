@@ -214,7 +214,9 @@ make release-check # 发布前自检
 
 ### 7.1 产品版本号
 
-`Directory.Build.props` 的 `WorkbenchVersion`，当前 `0.1.8`。它同时是 `AssemblyVersion`、`FileVersion`、`InformationalVersion`，也是 zip 文件名的来源。
+`Directory.Build.props` 的 `WorkbenchVersion`，当前 `0.11.1`。它同时是 `AssemblyVersion`、`FileVersion`、`InformationalVersion`，也是 zip 文件名的来源。
+
+**它等于上游 tag，不带 `v`。** 上游现在是 `v0.11.1`，客户端就显示 `0.11.1`；设置 → 关于里也是这个数，后面不跟 `+<git sha>`（csproj 关掉了 `IncludeSourceRevisionInInformationalVersion`）。跟随上游时用 `bump.py --pin <sha> --tag v0.11.1 --version 0.11.1`，一条命令把三处一起改；只给 `--pin` 会让版本号停在旧值。
 
 `scripts/bump.py --version <ver>` 会改它，但**只有 `--pin/--tag` 变更才会触发发布**，所以改版本号不会单独出包。
 
@@ -361,3 +363,4 @@ py -3 scripts/check_upstream.py --json   # 给脚本用
 | 2026-12-23 | 记录自动 pin 不触发发布的故障，以及手动触发 `release-tag.yml` 的恢复步骤；补发 `client-v0.11.1-20261223-34dd0f0`。 |
 | 2026-12-23 | 七项功能移植进客户端（`4c71878`）：`Wiki.cs`、`Warm.cs`、`web/src/wiki/`、折叠回复、预热接线、Knowledge 置顶。C# 31 项、前端 612 项、浏览器 21 + 11 项全通过。 |
 | 2026-12-23 | 修发布标签命名：改用 HEAD 短哈希，同一天可以发多个版本；标签信息补 `Built from:`，并修掉 `$(...)` 后跟 `.Matches[0]` 导致 pin 显示成 PowerShell 源码的 bug。发布 0.2.0（`client-v0.11.1-20261223-5611a93`）。 |
+| 2026-12-23 | 版本号与上游统一：`WorkbenchVersion` 从 `0.2.0` 改为 `0.11.1`，关掉 `IncludeSourceRevisionInInformationalVersion` 去掉 `+<sha>` 后缀；关于页的发布链接改指 releases 列表（原链接拼 `v<version>` 会 404）。 |
