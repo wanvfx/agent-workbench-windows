@@ -165,7 +165,7 @@ Go 侧的 `npm run build` 同样必须先于 `go build`，原因相同（`go:emb
 改 UPSTREAM.md 的 pinned/pinned-tag
         ↓  push 到 main
 release-tag.yml  （监听 UPSTREAM.md 路径）
-        ↓  生成并推送 client-<tag>-<YYYYMMDD>-<7位哈希>
+        ↓  生成并推送 client-<tag>-<YYYYMMDD>-<HEAD短哈希>
 ci.yml 的 release job  （监听 client-* 标签）
         ↓  windows-latest 上 dotnet publish 两套（full + slim）× 两架构
 publish job
@@ -180,6 +180,10 @@ gh workflow run release-tag.yml -f pinned-tag=v0.11.1
 ```
 
 **注意**：`release-tag.yml` 用 `secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN` 推送标签，并需要 `actions: write`——因为用仓库自己的 `GITHUB_TOKEN` 推的标签不会触发后续 workflow。
+
+**标签名里是 HEAD 的短哈希，不是 pin 的。** 早期版本用 pin 的哈希，于是「同一天 + 同一个 pin」只能有一个标签：代码改动后想再发一版，名字已被占用，工作流判定「已存在」直接退出，新代码就没发出去（2026-12-23 实际发生过）。改成 HEAD 后每次发布都是唯一名字；同一提交重复触发仍然正确退出，因为那确实是同一个版本。pin 现在写在标签信息里（`Pin:` 一行）和 `UPSTREAM.md` 里。
+
+**`ci.yml` 只监听 `v*` 标签**，`client-*` 标签由 `release-tag.yml` 新建后主动 `gh workflow run ci.yml --ref $tag` 触发。手工打 `client-*` 标签不会自动构建，需要手动 dispatch。
 
 `upstream.yml` 每六小时轮询上游，发现 `pinned` 或 `pinned-tag` 变化就自动提交 `chore(upstream): follow main at <sha>`。这类提交同样会触发 `release-tag.yml`，所以**仓库可能在你不知情时已经前进了一个版本**。推文档前先 `git fetch`，避免基于旧 pin 提交。
 
@@ -356,3 +360,4 @@ py -3 scripts/check_upstream.py --json   # 给脚本用
 | 2026-12-23 | 远端 `upstream.yml` 已把 pin 自动推进到 `34dd0f0`（`v0.11.1`）；本文档随之更正 pin 事实与功能覆盖范围。 |
 | 2026-12-23 | 记录自动 pin 不触发发布的故障，以及手动触发 `release-tag.yml` 的恢复步骤；补发 `client-v0.11.1-20261223-34dd0f0`。 |
 | 2026-12-23 | 七项功能移植进客户端（`4c71878`）：`Wiki.cs`、`Warm.cs`、`web/src/wiki/`、折叠回复、预热接线、Knowledge 置顶。C# 31 项、前端 612 项、浏览器 21 + 11 项全通过。 |
+| 2026-12-23 | 修发布标签命名：改用 HEAD 短哈希，同一天可以发多个版本；标签信息补 `Built from:`，并修掉 `$(...)` 后跟 `.Matches[0]` 导致 pin 显示成 PowerShell 源码的 bug。发布 0.2.0（`client-v0.11.1-20261223-5611a93`）。 |
