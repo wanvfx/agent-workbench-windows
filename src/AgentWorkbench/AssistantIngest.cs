@@ -299,7 +299,7 @@ internal static class AssistantIngest
         var run = m.Create(agent, assistantDir, "Ingest: " + Clip(s.Title.Trim(), 60), "", null);
         change["run"] = run.ID;
         m.Store.SaveChange(change);
-        var prompt = Prompt(rel);
+        var prompt = Background.Preamble + Prompt(rel);
         _ = Task.Run(async () =>
         {
             try
@@ -329,18 +329,18 @@ internal static class AssistantIngest
                 }
                 else
                 {
-                    change["status"] = "done";
-                    if (m.Store.Get(Key(s.ID)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2)
+                    Background.Finish(m.Store, change);
+                    if (Json.Str(change["status"]) == "done")
                     {
-                        var prev = (int)Json.Num(dj2["turns"]);
-                        if (turns.Count > prev)
+                        if (m.Store.Get(Key(s.ID)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2)
+                        {
+                            var prev = (int)Json.Num(dj2["turns"]);
+                            if (turns.Count > prev) m.Store.Set(Key(s.ID), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
+                        }
+                        else
                         {
                             m.Store.Set(Key(s.ID), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
                         }
-                    }
-                    else
-                    {
-                        m.Store.Set(Key(s.ID), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
                     }
                 }
                 change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
@@ -391,7 +391,7 @@ internal static class AssistantIngest
         var run = m.Create(agent, assistantDir, "Ingest: " + Clip(Json.Str(old["title"]), 60), "", null);
         change["run"] = run.ID;
         m.Store.SaveChange(change);
-        var prompt = Prompt(Json.Str(old["source"]));
+        var prompt = Background.Preamble + Prompt(Json.Str(old["source"]));
         var to = (int)Json.Num(old["to"]);
         var sourceSession = Json.Str(old["session"]);
         _ = Task.Run(async () =>
@@ -421,15 +421,14 @@ internal static class AssistantIngest
                 }
                 else
                 {
-                    change["status"] = "done";
-                    if (sourceSession.Length > 0)
+                    Background.Finish(m.Store, change);
+                    if (Json.Str(change["status"]) == "done" && sourceSession.Length > 0)
                     {
                         var prev = 0;
                         if (m.Store.Get(Key(sourceSession)) is { Length: > 0 } rawDone && Json.Parse(rawDone) is { } dj) prev = (int)Json.Num(dj["turns"]);
                         if (to > prev) m.Store.Set(Key(sourceSession), new JsonObject { ["turns"] = to }.ToJsonString());
                     }
                 }
-                change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
                 m.Store.SaveChange(change);
                 return;
             }

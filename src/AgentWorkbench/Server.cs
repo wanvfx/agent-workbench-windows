@@ -109,6 +109,9 @@ internal sealed class Server : IDisposable
         routines.Start();
         // Installed assistants' catalogs: what they could update, a minute
         // after start and then daily (catalog_update.go's updateLoop).
+        // Background runs a stop of the workbench cut short are failed now
+        // (assistant_background.go's endOpenChanges).
+        Background.EndOpen(manager.Store);
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try { await System.Threading.Tasks.Task.Delay(TimeSpan.FromMinutes(1), stop.Token).ConfigureAwait(false); }
@@ -868,7 +871,16 @@ internal sealed class Server : IDisposable
                     }
                     if (what == "undo")
                     {
-                        await Text(res, 400, "undo is not available on this client").ConfigureAwait(false);
+                        // Reverts the change's commit (assistant_background.go's
+                        // UndoChange): only its own files, other work stays.
+                        var (undone, uerr) = await System.Threading.Tasks.Task.Run(() =>
+                            Background.Undo(manager.Store, cid)).ConfigureAwait(false);
+                        if (uerr != null)
+                        {
+                            await Text(res, 400, uerr).ConfigureAwait(false);
+                            return;
+                        }
+                        await SendJson(res, 200, undone!).ConfigureAwait(false);
                         return;
                     }
                     if (what != "retry")
