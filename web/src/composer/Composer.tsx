@@ -68,6 +68,15 @@ type ComposerSession = {
 // Unsent drafts survive switching sessions: the text, and the images and
 // files added (only their names; the workbench keeps them).
 const drafts = new Map<string, string>();
+
+// prefillDraft starts a message in a session's composer without sending it:
+// kept as its draft, and delivered to the composer already showing it.
+export function prefillDraft(session: string, text: string) {
+  drafts.set(session, text);
+  window.dispatchEvent(
+    new CustomEvent("workbench:compose", { detail: { session, text } }),
+  );
+}
 const imageDrafts = new Map<string, Attachment[]>();
 
 // Command and skill catalogs per session, refreshed after a minute.

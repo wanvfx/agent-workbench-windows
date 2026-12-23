@@ -190,6 +190,11 @@ internal sealed class Server : IDisposable
         var suggestions = Flag("pref.suggestions");
         var sleep = Flag("pref.preventSleep");
         var lockOn = Flag("pref.preventLock");
+        // Whether each kind of conversation shows the work behind its replies
+        // (transcript/details.ts). Assistant sessions default to folded: a
+        // long agent run is noise unless it is asked for.
+        var assistantDetails = Flag("pref.assistantDetails");
+        var sessionDetails = manager.Store.Get("pref.sessionDetails") != "0";
         var err = KeepAwake.Error;
         JsonObject Awake(bool on) => new()
         {
@@ -202,6 +207,8 @@ internal sealed class Server : IDisposable
             ["suggestions"] = suggestions,
             ["preventSleep"] = sleep,
             ["preventLock"] = lockOn,
+            ["assistantDetails"] = assistantDetails,
+            ["sessionDetails"] = sessionDetails,
             ["awake"] = new JsonObject { ["sleep"] = Awake(sleep), ["lock"] = Awake(lockOn) },
         };
     }
@@ -492,6 +499,10 @@ internal sealed class Server : IDisposable
                         manager.Store.Set("pref.preventSleep", Json.Bool(prefBody["preventSleep"]) ? "1" : "0");
                     if (prefBody.ContainsKey("preventLock"))
                         manager.Store.Set("pref.preventLock", Json.Bool(prefBody["preventLock"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("assistantDetails"))
+                        manager.Store.Set("pref.assistantDetails", Json.Bool(prefBody["assistantDetails"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("sessionDetails"))
+                        manager.Store.Set("pref.sessionDetails", Json.Bool(prefBody["sessionDetails"]) ? "1" : "0");
                     KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
                     await SendJson(res, 200, Preferences()).ConfigureAwait(false);
                     return;
@@ -622,6 +633,40 @@ internal sealed class Server : IDisposable
                 return;
             case "media":
                 await Media(req, res, q["path"] ?? "").ConfigureAwait(false);
+                return;
+            case "wiki" when m is "GET" or "HEAD":
+                await WikiView(req, res).ConfigureAwait(false);
+                return;
+            case "wiki" when m is not ("GET" or "HEAD"):
+                res.Headers["Allow"] = "GET, HEAD";
+                await Text(res, 405, "The wiki is read here, not changed.").ConfigureAwait(false);
+                return;
+            case "wiki/media" when m is "GET" or "HEAD":
+                await WikiMedia(req, res, q["path"] ?? "").ConfigureAwait(false);
+                return;
+            case "wiki/media":
+                res.Headers["Allow"] = "GET, HEAD";
+                await Text(res, 405, "The wiki is read here, not changed.").ConfigureAwait(false);
+                return;
+            case "engines/warm" when m == "POST":
+                {
+                    var wbody = await Read(req).ConfigureAwait(false);
+                    var agent = Json.Str(wbody["agent"]);
+                    var cwd = Json.Str(wbody["cwd"]);
+                    if (cwd.Trim().Length == 0 || !Directory.Exists(cwd))
+                    {
+                        await Text(res, 400, "the folder does not exist: " + cwd).ConfigureAwait(false);
+                        return;
+                    }
+                    manager.Warm.New(agent, cwd, Options.From(wbody["options"] as JsonObject));
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return;
+                }
+            case "engines/warm":
+                await Text(res, 404, "not found").ConfigureAwait(false);
+                return;
+            case "engines/starting":
+                await SendJson(res, 200, manager.Warm.Starting(q["agent"] ?? "", q["cwd"] ?? "")).ConfigureAwait(false);
                 return;
             case "dirs":
                 await SendJson(res, 200, Dirs(q["path"] ?? "")).ConfigureAwait(false);
@@ -1255,6 +1300,89 @@ internal sealed class Server : IDisposable
             return;
         }
         res.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'";
+        await Bytes(res, mime, data).ConfigureAwait(false);
+    }
+
+    // WikiView is the whole shared wiki in one answer: the page works out
+    // titles, links, backlinks, groups and the graph from it (wiki.go). It
+    // only reads; an unchanged wiki costs a 304.
+    private static async Task WikiView(HttpListenerRequest req, HttpListenerResponse res)
+    {
+        var root = Wiki.Root(out var problem);
+        if (root == null)
+        {
+            if (problem != null)
+            {
+                await Text(res, problem.StartsWith("Set up", StringComparison.Ordinal) ? 404 : 403, problem).ConfigureAwait(false);
+            }
+            else
+            {
+                await SendJson(res, 200, new JsonObject { ["root"] = "", ["pages"] = new JsonArray() }).ConfigureAwait(false);
+            }
+            return;
+        }
+        var tag = Wiki.Tag(root);
+        res.Headers["Cache-Control"] = "private, no-cache";
+        res.Headers["ETag"] = tag;
+        if (string.Equals(req.Headers["If-None-Match"], tag, StringComparison.Ordinal))
+        {
+            res.StatusCode = 304;
+            res.ContentLength64 = 0;
+            return;
+        }
+        var wiki = Wiki.Read(root);
+        var body = new JsonObject { ["root"] = root, ["pages"] = wiki.Pages };
+        if (wiki.Truncated)
+        {
+            body["truncated"] = true;
+        }
+        await SendJson(res, 200, body).ConfigureAwait(false);
+    }
+
+    // WikiMedia serves one of the wiki's images or videos, by a path relative
+    // to the wiki, with the same sandboxing /api/media gives a session's.
+    private static async Task WikiMedia(HttpListenerRequest req, HttpListenerResponse res, string path)
+    {
+        var root = Wiki.Root(out var problem);
+        if (root == null)
+        {
+            await Text(res, problem != null ? 404 : 404, problem ?? "no wiki").ConfigureAwait(false);
+            return;
+        }
+        var mime = Wiki.Mime(path);
+        if (mime.Length == 0)
+        {
+            await Text(res, 415, "unsupported media type").ConfigureAwait(false);
+            return;
+        }
+        var full = Wiki.Resolve(root, path, out _);
+        if (full == null)
+        {
+            await Text(res, 404, "not found").ConfigureAwait(false);
+            return;
+        }
+        byte[] data;
+        try
+        {
+            data = File.ReadAllBytes(full);
+        }
+        catch (Exception)
+        {
+            await Text(res, 404, "not found").ConfigureAwait(false);
+            return;
+        }
+        // The bytes must still be an image: a .png that is HTML is refused.
+        if (mime.StartsWith("image/", StringComparison.Ordinal) && mime != "image/svg+xml")
+        {
+            if (Uploaded.Sniff(data).Length == 0)
+            {
+                await Text(res, 415, "not a supported image").ConfigureAwait(false);
+                return;
+            }
+            mime = Uploaded.Sniff(data);
+        }
+        res.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'";
+        res.Headers["Cache-Control"] = "private, no-cache";
         await Bytes(res, mime, data).ConfigureAwait(false);
     }
 

@@ -25,6 +25,9 @@ internal sealed partial class Manager : IDisposable
     private readonly Dictionary<string, Runtime> sessions = [];
     private readonly CancellationTokenSource cancel = new();
     public Store Store { get; }
+    // Warm holds the engine started while a new session's first message is
+    // still being written; the session takes it over when it is created.
+    public Warm Warm { get; }
 
     // FindNative is how a session id the client holds no row for is looked up
     // among the CLIs' own records (a session the page opened from history
@@ -39,7 +42,45 @@ internal sealed partial class Manager : IDisposable
     public Manager(Store store)
     {
         Store = store;
+        Warm = new Warm(this);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Shutdown();
+    }
+
+    // AttachWarm puts a spare engine into the session table under its own id
+    // and starts it, so the same Start path brings it up and reads its
+    // initialize answer. Called with Warm's lock held.
+    public void AttachWarm(Runtime r)
+    {
+        lock (mu)
+        {
+            sessions[r.Session.ID] = r;
+        }
+        _ = Start(r.Session.ID);
+    }
+
+    // DetachWarm stops a spare that is no longer wanted.
+    public void DetachWarm(Runtime r)
+    {
+        lock (mu)
+        {
+            sessions.Remove(r.Session.ID);
+        }
+        StopQuiet(r);
+    }
+
+    // StopQuiet ends an engine without the events a user-visible stop sends:
+    // a spare the user never asked for must not appear in the timeline.
+    private void StopQuiet(Runtime r)
+    {
+        try
+        {
+            r.Proc?.Stop();
+        }
+        catch (Exception)
+        {
+            // Already gone.
+        }
+        r.Proc = null;
     }
 
     // Changes wakes every waiting event stream; a reader takes the signal

@@ -13,7 +13,10 @@ import {
   type Side,
   type Widths,
 } from "./layout/widths";
-import { Composer, type Attached } from "./composer/Composer";
+import { Composer, prefillDraft, type Attached } from "./composer/Composer";
+import { showsDetails } from "./components/DetailToggles";
+import { usePreferences } from "./composer/suggestion";
+import { WikiView } from "./wiki/WikiView";
 import { sessionToken, type Target } from "./composer/targets";
 
 // stage names the step the start is on, for the desktop shell's splash. It is
@@ -314,6 +317,13 @@ export default function App() {
       cwd?: string;
       assistant?: Assistant;
       continues?: string;
+      text?: string;
+    } | null>(null),
+    // The knowledge wiki screen (upstream wiki.go): its own route, with the
+    // page list and the graph. Null while a conversation is showing.
+    [wiki, setWiki] = useState<{
+      path?: string;
+      graph?: boolean;
     } | null>(null),
     // "/snippets": the snippets file open in its dialog.
     [editingSnippets, setEditingSnippets] = useState(false),
@@ -444,6 +454,8 @@ export default function App() {
     }
   };
   const sidebarPrefs = usePrefs(paired, catchError);
+  // Whether each kind of conversation folds the work behind its replies.
+  const { prefs: preferences } = usePreferences();
   const receivePrefs = useRef(sidebarPrefs.receive);
   // Opens a session from a routine's notification (set below).
   const openSession = useRef<(id: string) => void>(() => {});
@@ -843,6 +855,7 @@ export default function App() {
       navigating.current = "push";
     setNotFound(null);
     setComposing(null);
+    setWiki(null);
     setActive(id);
     // On narrow screens the sidebar overlays the conversation.
     if (innerWidth <= 850) setLeft(false);
@@ -1030,6 +1043,7 @@ export default function App() {
     dir: string,
     how: "push" | "replace" = "push",
     list = sessions,
+    text?: string,
   ) => {
     const seq = ++routeSeq.current;
     return api<Opened>(
@@ -1038,15 +1052,18 @@ export default function App() {
     ).then((o) => {
       if (seq !== routeSeq.current) return;
       if (o.session) {
+        if (text) prefillDraft(o.session, text);
         selectSession(o.session);
         if (how === "replace") navigating.current = "replace";
       } else {
         navigating.current = how;
         setNotFound(null);
+        setWiki(null);
         const prev = o.previous && list.find((x) => x.id === o.previous);
         setComposing({
           assistant: o.assistant,
           continues: prev ? displayTitle(prev, sidebarPrefs.prefs) : undefined,
+          text,
         });
       }
       if (innerWidth <= 850) setLeft(false);
@@ -1127,6 +1144,7 @@ export default function App() {
     navigating.current = "push";
     setNotFound(null);
     setComposing(null);
+    setWiki(null);
     setActive(homeSession(sessions));
   };
   // The continuous assistant whose ongoing topic is the open session.
@@ -1215,6 +1233,7 @@ export default function App() {
     routeSeq.current++;
     navigating.current = "push";
     setNotFound(null);
+    setWiki(null);
     setComposing({ cwd: dir });
     if (innerWidth <= 850) setLeft(false);
   };
@@ -1628,7 +1647,13 @@ export default function App() {
     return () => document.removeEventListener("pointerdown", down, true);
   }, []);
   const rightView: "side" | "outputs" | null =
-    current && sideOpen[current.id] ? "side" : panel ? "outputs" : null;
+    wiki !== null
+      ? null
+      : current && sideOpen[current.id]
+        ? "side"
+        : panel
+          ? "outputs"
+          : null;
   const openPanels = { left, right: !!rightView };
   // A preview keeps the right panel's width the user set; dragging it stores
   // a width of its own (preview) that is used from then on.
@@ -1802,9 +1827,30 @@ export default function App() {
               tr,
             )}
             onReconnect={renewStream}
+            wikiOpen={wiki !== null}
+            onOpenWiki={() => {
+              setWiki({});
+              setComposing(null);
+              setNotFound(null);
+              if (innerWidth <= 850) setLeft(false);
+            }}
           />
         )}
-        {/* Replies are styled like the agent's own terminal UI. */}
+        {wiki !== null ? (
+          <WikiView
+            route={wiki}
+            onRoute={(next) => setWiki(next)}
+            onAsk={(text) => {
+              setWiki(null);
+              void openAssistantNow("main", "push", sessions, text).catch(
+                catchError,
+              );
+            }}
+            view={(items, i) => view(items, i)}
+            heading={null}
+          />
+        ) : (
+        /* Replies are styled like the agent's own terminal UI. */
         <main className="conversation" data-agent={current?.agent}>
           <header className="conversation-heading">
             <Button
@@ -2213,8 +2259,11 @@ export default function App() {
                       // Cards under the timeline show what they wait for.
                       approvals.size ? undefined : current.attention
                     }
-                    verbose={verbose}
-                    hasMore={transcript.hasMore}
+   verbose={verbose}
+   details={showsDetails(preferences, !!topicOf)}
+   running={running}
+   waiting={!!current.attention}
+   hasMore={transcript.hasMore}
                     loadingEarlier={transcript.loadingEarlier}
                     onLoadEarlier={transcript.loadEarlier}
                   />
@@ -2453,6 +2502,7 @@ export default function App() {
               workspaces={workspaces}
               prefs={sidebarPrefs.prefs}
               initialCwd={composing?.cwd}
+              initialText={composing?.text}
               // The live entry, so its card follows changes to its file.
               assistant={
                 composing?.assistant &&
@@ -2474,6 +2524,7 @@ export default function App() {
             />
           )}
         </main>
+        )}
         {editingSnippets && (
           <SnippetsDialog onClose={() => setEditingSnippets(false)} />
         )}

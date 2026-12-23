@@ -25,6 +25,7 @@ import {
   Copy,
   EyeOff,
   Eye,
+  BookOpen,
   Folder,
   FolderOpen,
   MoreHorizontal,
@@ -1450,6 +1451,8 @@ export function Sidebar({
   onOpenAssistant,
   connection,
   onReconnect,
+  wikiOpen,
+  onOpenWiki,
 }: {
   sessions: Session[];
   workspaces: string[];
@@ -1471,6 +1474,10 @@ export function Sidebar({
   // Routine runs waiting for approval, by assistant (routines/waiting.ts).
   waitingRuns?: WaitingRuns;
   assistantRoot: string;
+  // Whether the wiki screen is showing, and how to open it (App.tsx owns the
+  // state; the sidebar only offers the entry).
+  wikiOpen: boolean;
+  onOpenWiki: () => void;
   // Known whether they are set up; until then nothing is offered.
   assistantsReady: boolean;
   // Which agents can run, for the assistant menu's agent switch.
@@ -1658,6 +1665,29 @@ export function Sidebar({
         )}
       </div>
       <nav className="sidebar-scroll" aria-label={tr("sidebar.sessions")}>
+        {/* The knowledge wiki comes first: it is where what matters is kept,
+            and reading it is the first thing a person does (sidebar.go). */}
+        <Section
+          id="knowledge"
+          title={tr("sidebar.section.knowledge")}
+          forceOpen={false}
+        >
+          <div className="session-row assistant-row" style={{ paddingLeft: 6 }}>
+            <span className="tree-spacer" />
+            <button
+              type="button"
+              className={
+                "session-main" + (wikiOpen ? " active" : "")
+              }
+              aria-current={wikiOpen ? "page" : undefined}
+              title={tr("sidebar.wikiTitle")}
+              onClick={onOpenWiki}
+            >
+              <BookOpen size={15} aria-hidden />
+              <span className="session-name">{tr("sidebar.wiki")}</span>
+            </button>
+          </div>
+        </Section>
         {/* Not set up: the personal assistant is offered, and set up on
             first use (assistants/SetUpDialog.tsx). */}
         {assistantsReady && !assistantRoot && !model.searching && (

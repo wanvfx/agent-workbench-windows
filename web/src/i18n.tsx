@@ -11,6 +11,8 @@ import { previewPart } from "./i18n/parts/preview";
 import { mediaPart } from "./i18n/parts/media";
 import { libPart } from "./i18n/parts/lib";
 import { themesPart } from "./i18n/parts/themes";
+import { wikiPart } from "./i18n/parts/wiki";
+import { workPart } from "./i18n/parts/work";
 
 // The language the interface is shown in, remembered per browser
 // (separate from the language assistants write in).
@@ -308,6 +310,8 @@ const PARTS = [
   mediaPart,
   libPart,
   themesPart,
+  wikiPart,
+  workPart,
 ];
 
 export const STRINGS = {

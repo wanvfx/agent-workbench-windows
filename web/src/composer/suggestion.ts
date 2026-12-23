@@ -27,6 +27,9 @@ export type Preferences = {
   suggestions: boolean;
   preventSleep?: boolean;
   preventLock?: boolean;
+  // Whether the work behind a reply is folded, for each kind of session.
+  assistantDetails?: boolean;
+  sessionDetails?: boolean;
   // Read only: the server's answer, never sent.
   awake?: { sleep: AwakeItem; lock: AwakeItem };
 };

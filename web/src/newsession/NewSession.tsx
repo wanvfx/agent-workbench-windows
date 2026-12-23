@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
+import { PixelChase } from "../components/pixel";
 import { NewSessionOptions, type Options } from "../AgentControls";
 import { api } from "../lib/api";
 import { randomUUID } from "../lib/uuid";
@@ -41,6 +42,9 @@ import {
   type AgentId,
 } from "../lib/agents";
 import { QuickStart } from "../assistants/QuickStart";
+import { startingMcp, startingVerb } from "../composer/StatusLine";
+import { warm } from "../lib/warm";
+import { useEngineStart } from "./engineStart";
 import { AssistantHome } from "../assistants/lazy";
 import { CommandMenu } from "../composer/CommandMenu";
 import {
@@ -72,6 +76,7 @@ export function NewSession({
   initialCwd,
   assistant,
   continues,
+  initialText,
   onCreated,
   onView,
   onEditSnippets,
@@ -86,6 +91,8 @@ export function NewSession({
   assistant?: Assistant;
   // The title of the session this new topic continues from.
   continues?: string;
+  // A message started for it (Ask Moss in the wiki), not sent.
+  initialText?: string;
   onCreated: (s: Session) => void;
   // Opens added images in the viewer.
   onView?: (items: ViewItem[], index: number) => void;
@@ -214,10 +221,20 @@ export function NewSession({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  // While it is written, its engine starts; another agent, folder or
+  // permission makes it another engine.
+  const warmNew = () => {
+    if (cwd) warm(agent, "engines/warm", { agent, cwd, options });
+  };
+  const writing = !!text.trim() && !busy;
+  useEffect(() => {
+    if (writing) warmNew();
+  }, [writing, agent, cwd, options.permissions]);
+  const start = useEngineStart(busy, agent, cwd);
   const images = useAttachments();
   // The media viewer's "Paste into message" lands here.
   useComposerInbox(images);
@@ -499,6 +516,24 @@ export function NewSession({
           {savedDefault && !changed && (
             <span className="new-hint" role="status">
               {tr("newSession.savedDefault")}
+            </span>
+          )}
+          {busy && (
+            <span className="new-hint">
+              <span className="starting-note" role="status">
+                <PixelChase size={8} />
+                {start.phase === "mcp" && start.mcpTotal
+                  ? startingMcp(
+                      {
+                        done: start.mcpDone ?? 0,
+                        total: start.mcpTotal,
+                        waiting: start.mcpWaiting,
+                      },
+                      tr,
+                    )
+                  : startingVerb(agent, tr)}
+                …
+              </span>
             </span>
           )}
           <div className="composer-actions">

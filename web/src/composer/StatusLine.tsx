@@ -8,6 +8,30 @@ import {
   type ComposerTranslate,
 } from "../i18n/parts/composer";
 
+// What an agent does while it starts, before any turn.
+export function startingMcp(
+  mcp: { done: number; total: number; waiting?: string[] },
+  t: ComposerTranslate = composerEnglish,
+): string {
+  const names = mcp.waiting ?? [];
+  const more = names.length - 3;
+  return (
+    t("composer.status.mcpStarting", { done: mcp.done, total: mcp.total }) +
+    (names.length
+      ? ` · ${names.slice(0, 3).join(", ")}${more > 0 ? ` +${more}` : ""}`
+      : "")
+  );
+}
+
+export const startingVerb = (
+  agent?: string,
+  t: ComposerTranslate = composerEnglish,
+) =>
+  agent === "codex"
+    ? t("composer.status.startingCodex")
+    : agent === "agy"
+      ? t("composer.status.startingAgy")
+      : t("composer.status.startingClaude");
 // What the agent is doing right now, derived from the newest live block.
 export function activity(
   state: State,

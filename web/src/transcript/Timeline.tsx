@@ -57,6 +57,13 @@ import {
   parseAnswers,
   type AskState,
 } from "./questions";
+import {
+  itemOf,
+  progress,
+  withoutDetails,
+  type Item,
+  type Work,
+} from "./details";
 
 const ESTIMATE: Record<string, number> = {
   user: 64,
@@ -758,11 +765,99 @@ function RowBody(props: RowProps) {
   }
 }
 
+// WorkRow is one folded run of work: how far it went, what it said on the
+// way, and the step running now. Opened, its own rows follow it (details.ts).
+export function WorkRow({
+  work,
+  open,
+  waiting,
+  startedAt,
+  onToggle,
+}: {
+  work: Work;
+  open: boolean;
+  // It waits for the user (an approval, a question).
+  waiting?: boolean;
+  startedAt?: number | null;
+  onToggle: (work: Work, open: boolean) => void;
+}) {
+  const env = useEnv();
+  const { t: tr } = useI18n();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!work.live || !startedAt) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [work.live, startedAt]);
+  const ms = work.live
+    ? startedAt
+      ? now - startedAt
+      : undefined
+    : work.durationMs;
+  const time = ms !== undefined && ms >= 1000 ? formatDuration(ms) : "";
+  const steps = work.steps
+    ? work.steps === 1
+      ? tr("work.oneStep")
+      : tr("work.steps", { n: work.steps })
+    : "";
+  const head = work.live
+    ? [waiting ? tr("work.waiting") : tr("work.working"), time, steps]
+    : work.interrupted
+      ? [tr("work.interrupted"), time, steps]
+      : [
+          time
+            ? tr("work.workedFor", { time })
+            : work.steps
+              ? tr("work.worked")
+              : work.members.some((b) => b.kind === "thinking")
+                ? tr("work.thought")
+                : tr("work.details"),
+          steps,
+        ];
+  const { said, step } = work.live
+    ? progress(work, env.cwd)
+    : { said: "", step: "" };
+  return (
+    <div className={"row work" + (work.live ? " live" : "")}>
+      <span className="mark">
+        {work.live && !waiting ? <PixelChase size={8} /> : "✻"}
+      </span>
+      <div className="body">
+        <button
+          type="button"
+          className="work-head"
+          aria-expanded={open}
+          title={open ? tr("work.hideDetails") : tr("work.showDetails")}
+          onClick={() => onToggle(work, !open)}
+        >
+          <span className="work-line">
+            {head.filter(Boolean).join(" · ")}
+            <ChevronRight
+              size={12}
+              className={open ? "fold-chevron open" : "fold-chevron"}
+            />
+          </span>
+          {!open && (said || step) && (
+            <span className="work-now">
+              {said && <span className="work-said">{said}</span>}
+              {step && <span className="work-step">{step}</span>}
+            </span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
 export function Timeline({
   state,
   agent,
   attention,
   verbose,
+  details = true,
+  running = false,
+  waiting,
+  startedAt,
   hasMore,
   loadingEarlier,
   onLoadEarlier,
@@ -773,6 +868,12 @@ export function Timeline({
   // pending in the cards under the timeline is left out by the caller.
   attention?: string;
   verbose: boolean;
+  // Off: the work behind each reply is folded (details.ts).
+  details?: boolean;
+  // The session's turn goes on, waits for the user, and since when.
+  running?: boolean;
+  waiting?: boolean;
+  startedAt?: number | null;
   hasMore: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
@@ -795,6 +896,20 @@ export function Timeline({
       ? agyPendingPlan(blocks, attention === "plan")
       : pendingPlan(blocks);
   }, [state, agent, attention]);
+  // Which folded run is open. Nothing is open at first: the replies are what
+  // a person reads, and each run opens on its own row.
+  const [openWork, setOpenWork] = useState<Record<string, boolean>>({});
+  const isOpen = useCallback((w: Work) => !!openWork[w.key], [openWork]);
+  const toggleWork = useCallback((w: Work, on: boolean) => {
+    setOpenWork((s) => ({ ...s, [w.key]: on }));
+  }, []);
+  const items = useMemo<Item[]>(
+    () =>
+      details
+        ? rows.map((b) => ({ key: b.key, kind: b.kind, block: b }))
+        : withoutDetails(rows, { running, asks, planKey, isOpen }),
+    [details, rows, running, asks, planKey, isOpen],
+  );
   // Where in the timeline the thing waited for is, when it is in sight.
   const source = useMemo(
     () =>
@@ -983,28 +1098,40 @@ export function Timeline({
           )}
           <div className="timeline-inner" style={{ height: total }}>
             {virtual.getVirtualItems().map((v) => {
-              const b = rows[v.index];
+              const item = items[v.index];
+              const b = item.block;
               return (
                 <div
                   key={v.key}
                   data-index={v.index}
-                  data-key={b.key}
+                  data-key={item.key}
                   ref={virtual.measureElement}
                   className={
                     "vrow after-" +
-                    (rows[v.index - 1]?.kind ?? "none") +
-                    (b.key === located ? " located" : "")
+                    (items[v.index - 1]?.kind ?? "none") +
+                    (item.key === located ? " located" : "")
                   }
                   style={{ transform: `translateY(${v.start}px)` }}
                 >
-                  <Row
-                    block={b}
-                    kids={kids.get(b.key)}
-                    open={verbose || open.has(b.key)}
-                    onToggle={toggle}
-                    ask={asks.get(b.key)}
-                    planPrompt={b.key === planKey}
-                  />
+                  {item.work && (
+                    <WorkRow
+                      work={item.work}
+                      open={isOpen(item.work)}
+                      waiting={waiting}
+                      startedAt={startedAt}
+                      onToggle={toggleWork}
+                    />
+                  )}
+                  {b && (
+                    <Row
+                      block={b}
+                      kids={kids.get(b.key)}
+                      open={verbose || open.has(b.key)}
+                      onToggle={toggle}
+                      ask={asks.get(b.key)}
+                      planPrompt={b.key === planKey}
+                    />
+                  )}
                 </div>
              );
            })}

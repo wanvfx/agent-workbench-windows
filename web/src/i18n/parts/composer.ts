@@ -157,6 +157,10 @@ export const composerPart = {
       "Move it to the background and keep going (Ctrl+B)",
     "composer.status.background": "⌃B background",
     "composer.status.startingAgent": "Starting {agent}",
+    "composer.status.startingCodex": "Starting Codex",
+    "composer.status.startingAgy":
+      "Starting Antigravity · signing in, reading its models",
+    "composer.status.startingClaude": "Starting Claude",
     "composer.status.sending": "Sending",
     "composer.status.closing": "Closing",
 
@@ -327,6 +331,9 @@ export const composerPart = {
     "composer.status.backgroundTitle": "移到后台并继续（Ctrl+B）",
     "composer.status.background": "⌃B 后台",
     "composer.status.startingAgent": "正在启动 {agent}",
+    "composer.status.startingCodex": "正在启动 Codex",
+    "composer.status.startingAgy": "正在启动 Antigravity · 正在登录并读取模型",
+    "composer.status.startingClaude": "正在启动 Claude",
     "composer.status.sending": "正在发送",
     "composer.status.closing": "正在关闭",
 

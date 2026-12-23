@@ -27,6 +27,10 @@ internal sealed partial class Manager
         {
             throw new ArgumentException("the folder does not exist: " + cwd);
         }
+        // A spare engine started while the message was written is taken over
+        // here, so the session does not start a second one (warm.go's
+        // takeSpare). The spare's own id is replaced by the session's.
+        Runtime? warm = Warm.Take(agent, cwd, options);
         var s = new Session
         {
             ID = Id.Next(),
@@ -42,6 +46,18 @@ internal sealed partial class Manager
         lock (mu)
         {
             var r = new Runtime { Session = s, Options = options ?? new Options() };
+            if (warm != null)
+            {
+                sessions.Remove(warm.Session.ID);
+                warm.Session.ID = s.ID;
+                warm.Session.Title = s.Title;
+                warm.Session.Status = "sleeping";
+                warm.Session.Updated = s.Updated;
+                warm.Session.Workspace = s.Workspace;
+                warm.Session.ExplicitName = s.ExplicitName;
+                warm.Options = r.Options;
+                r = warm;
+            }
             sessions[s.ID] = r;
             Store.Save(s);
             // The settings a session starts with are its own from the first
