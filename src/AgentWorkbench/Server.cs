@@ -28,6 +28,9 @@ internal sealed class Server : IDisposable
     private readonly RoutineScheduler routines;
     // The CLI sign-ins started from the page (agents_login.go).
     private readonly Logins logins = new();
+    // Who may reach the workbench: this computer, or another device signed in
+    // with the pairing code or password (auth.go).
+    private readonly Remote remote;
     // The assistants this client keeps (MOSS): stored here, not in files.
     private readonly Assistants assistants;
     // The shells the preview panel opens, one per tab.
@@ -46,6 +49,7 @@ internal sealed class Server : IDisposable
     {
         this.manager = manager;
         routines = new RoutineScheduler(manager);
+        remote = new Remote(manager.Store);
         this.catalog = catalog;
         listen = $"{listenHost}:{port}";
         // A prefix needs the wildcard: http.sys dispatches by host, so a
@@ -59,7 +63,28 @@ internal sealed class Server : IDisposable
         loopback = listenHost is "0.0.0.0" or "127.0.0.1" or "localhost" or "[::]" or "::";
         Url = $"http://{HostName}:{port}";
         listener = new HttpListener();
-        if (loopback)
+        var bindAll = listenHost is "0.0.0.0" or "::" or "[::]" or "+" or "*";
+        if (bindAll)
+        {
+            // Other devices reach it: one prefix for every address. http.sys
+            // needs a URL ACL for "+" (netsh http add urlacl url=http://+:PORT/
+            // user=Everyone); a non-elevated client falls back to loopback and
+            // says so.
+            try
+            {
+                listener.Prefixes.Add($"http://+:{port}/");
+                loopback = false;
+                remote.BindAll = true;
+            }
+            catch (Exception)
+            {
+                listener = new HttpListener();
+                listener.Prefixes.Add($"http://localhost:{port}/");
+                listener.Prefixes.Add($"http://{HostName}:{port}/");
+                loopback = true;
+            }
+        }
+        else if (loopback)
         {
             listener.Prefixes.Add($"http://localhost:{port}/");
             listener.Prefixes.Add($"http://{HostName}:{port}/");
@@ -134,7 +159,7 @@ internal sealed class Server : IDisposable
     // SettingsView is the settings the Access & security tab reads and saves.
     private JsonObject SettingsView()
     {
-        var remote = manager.Store.Get("pref.remoteAccess") ?? "off";
+        var remoteMode = manager.Store.Get("pref.remoteAccess") ?? "off";
         var origins = manager.Store.Get("pref.allowedOrigins");
         JsonArray list;
         try
@@ -147,11 +172,11 @@ internal sealed class Server : IDisposable
         }
         return new JsonObject
         {
-            ["remoteAccess"] = remote,
+            ["remoteAccess"] = remote.Mode,
             ["localSignin"] = Flag("pref.localSignin"),
             ["thisComputer"] = true,
             ["allowedOrigins"] = list,
-            ["signedIn"] = 0,
+            ["signedIn"] = remote.SignedIn(),
             ["storageBytes"] = manager.Store.SizeBytes(),
             ["retentionDays"] = 7,
         };
@@ -222,7 +247,7 @@ internal sealed class Server : IDisposable
     }
 
     private readonly int port;
-    private readonly bool loopback;
+    private bool loopback;
 
     public void Start()
     {
@@ -243,6 +268,19 @@ internal sealed class Server : IDisposable
             listener = new HttpListener();
             listener.Prefixes.Add($"http://localhost:{port}/");
             Url = $"http://localhost:{port}";
+            StartOrExplain();
+        }
+        catch (HttpListenerException ex) when (ex.ErrorCode == 5 && remote.BindAll)
+        {
+            // http://+:PORT/ needs a URL ACL (admin). Without one, bind this
+            // computer only and say how to open it to other devices.
+            Log.Info("wildcard listen needs a URL ACL: netsh http add urlacl url=http://+:" + port + "/ user=Everyone; falling back to this computer only");
+            listener.Close();
+            listener = new HttpListener();
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            Url = $"http://localhost:{port}";
+            remote.BindAll = false;
+            loopback = true;
             StartOrExplain();
         }
         catch (HttpListenerException ex)
@@ -292,6 +330,34 @@ internal sealed class Server : IDisposable
         }
     }
 
+    // OriginAllowed: a change may come from the workbench's own origin, the
+    // origin the request was made to, or an address listed in Settings
+    // (auth.go originAllowed).
+    private bool OriginAllowed(HttpListenerRequest req, string origin)
+    {
+        if (string.Equals(origin, Url, StringComparison.OrdinalIgnoreCase)) return true;
+        var reqOrigin = $"{(req.IsSecureConnection ? "https" : "http")}://{req.Url?.Authority}";
+        if (string.Equals(origin, reqOrigin, StringComparison.OrdinalIgnoreCase)) return true;
+        var raw = manager.Store.Get("pref.allowedOrigins");
+        if (raw != null)
+        {
+            try
+            {
+                if (JsonNode.Parse(raw) is JsonArray a
+                    && a.Any(x => string.Equals(Json.Str(x), origin, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // An unreadable setting allows nothing extra.
+            }
+        }
+        return false;
+    }
+
+
     private async Task Handle(HttpListenerContext ctx)
     {
         var req = ctx.Request;
@@ -300,8 +366,9 @@ internal sealed class Server : IDisposable
         {
             res.Headers["X-Content-Type-Options"] = "nosniff";
             res.Headers["Referrer-Policy"] = "no-referrer";
-            var host = (req.Url?.Host ?? "").ToLowerInvariant();
-            if (host != HostName && host != "localhost" && host != "127.0.0.1")
+            // Who may be served at all (auth.go access.go): this computer, or
+            // another device while access from other devices is on.
+            if (!remote.Allowed(req, HostName))
             {
                 await Text(res, 403, "unrecognized host").ConfigureAwait(false);
                 return;
@@ -316,11 +383,32 @@ internal sealed class Server : IDisposable
                 if (req.HttpMethod is not ("GET" or "HEAD"))
                 {
                     var origin = req.Headers["Origin"];
-                    if (origin != null && !string.Equals(origin, Url, StringComparison.OrdinalIgnoreCase))
+                    if (origin != null && !OriginAllowed(req, origin))
                     {
                         await Text(res, 403, "invalid origin").ConfigureAwait(false);
                         return;
                     }
+                }
+                // Another device (or this one when sign-in here is on) must
+                // be signed in before any API answers, except the sign-in
+                // itself and the status that says whether it is needed.
+                var apiPath = path[5..];
+                var local = Remote.IsThisComputer(req);
+                if (apiPath is not ("login" or "auth/status" or "about") && !remote.Authenticated(req, local))
+                {
+                    if (remote.Mode == "password")
+                    {
+                        res.Headers["WWW-Authenticate"] = "Basic realm=\"Agent Workbench\"";
+                    }
+                    res.StatusCode = 401;
+                    await SendJson(res, 401, new JsonObject
+                    {
+                        ["authenticated"] = false,
+                        ["local"] = false,
+                        ["thisComputer"] = local,
+                        ["method"] = remote.Mode,
+                    }).ConfigureAwait(false);
+                    return;
                 }
                 await Api(ctx, req, res, path[5..]).ConfigureAwait(false);
                 return;
@@ -388,15 +476,39 @@ internal sealed class Server : IDisposable
         switch (path)
         {
             case "auth/status":
-                await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = true, ["thisComputer"] = true, ["method"] = "off" }).ConfigureAwait(false);
-                return;
+                {
+                    var local = Remote.IsThisComputer(req);
+                    var ok = remote.Authenticated(req, local);
+                    await SendJson(res, 200, new JsonObject
+                    {
+                        ["authenticated"] = ok,
+                        ["local"] = local && !remote.LocalSignin,
+                        ["thisComputer"] = local,
+                        ["method"] = remote.Mode,
+                    }).ConfigureAwait(false);
+                    return;
+                }
             case "login" when m == "POST":
-                // Access is off for this client: it listens on this computer
-                // only, so there is no code to check and nothing to sign in
-                // to. The page's form still asks, and answers "authenticated".
-                await Read(req).ConfigureAwait(false);
-                await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = true, ["thisComputer"] = true, ["method"] = "off" }).ConfigureAwait(false);
-                return;
+                {
+                    var lbody = await Read(req).ConfigureAwait(false);
+                    var mode = remote.Mode;
+                    var isLocal = Remote.IsThisComputer(req);
+                    if (mode == "off")
+                    {
+                        // Other devices are off: this computer is already in.
+                        await SendJson(res, 200, new JsonObject { ["authenticated"] = isLocal, ["local"] = isLocal, ["thisComputer"] = isLocal, ["method"] = "off" }).ConfigureAwait(false);
+                        return;
+                    }
+                    var token = remote.SignIn(req, Json.Str(lbody["code"]), Json.Str(lbody["username"]), Json.Str(lbody["password"]));
+                    if (token.Length == 0)
+                    {
+                        await Text(res, 401, "the sign-in is not right").ConfigureAwait(false);
+                        return;
+                    }
+                    res.Headers.Add("Set-Cookie", $"{Remote.CookieName}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200");
+                    await SendJson(res, 200, new JsonObject { ["authenticated"] = true, ["local"] = false, ["thisComputer"] = isLocal, ["method"] = mode }).ConfigureAwait(false);
+                    return;
+                }
             case "about":
                 await SendJson(res, 200, About.View(Url, "wpf", started, manager)).ConfigureAwait(false);
                 return;
@@ -404,9 +516,15 @@ internal sealed class Server : IDisposable
                 {
                     var sbody = await Read(req).ConfigureAwait(false);
                     if (sbody.ContainsKey("remoteAccess"))
-                        manager.Store.Set("pref.remoteAccess", Json.Str(sbody["remoteAccess"]));
+                    {
+                        var mode = Json.Str(sbody["remoteAccess"]);
+                        manager.Store.Set("pref.remoteAccess", mode is "pairing" or "password" ? mode : "off");
+                        if (mode == "pairing") _ = remote.PairingCode();
+                    }
                     if (sbody.ContainsKey("localSignin"))
                         manager.Store.Set("pref.localSignin", Json.Bool(sbody["localSignin"]) ? "1" : "0");
+                    if (sbody.ContainsKey("username") || sbody.ContainsKey("password"))
+                        remote.SaveCredentials(Json.Str(sbody["username"]), Json.Str(sbody["password"]));
                     if (sbody["allowedOrigins"] is JsonArray origins)
                         manager.Store.Set("pref.allowedOrigins", origins.ToJsonString());
                     await SendJson(res, 200, SettingsView()).ConfigureAwait(false);
@@ -416,10 +534,20 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, SettingsView()).ConfigureAwait(false);
                 return;
             case "settings/secrets":
-                await SendJson(res, 200, new JsonObject()).ConfigureAwait(false);
-                return;
+                {
+                    var sec = new JsonObject();
+                    if (remote.Mode == "pairing") sec["pairingCode"] = remote.PairingCode();
+                    if (remote.Mode == "password")
+                    {
+                        var (u, p) = remote.Credentials();
+                        sec["username"] = u;
+                        sec["password"] = p;
+                    }
+                    await SendJson(res, 200, sec).ConfigureAwait(false);
+                    return;
+                }
             case "settings/signout-others" when m == "POST":
-                await SendJson(res, 200, new JsonObject { ["ended"] = 0, ["settings"] = SettingsView() }).ConfigureAwait(false);
+                await SendJson(res, 200, new JsonObject { ["ended"] = remote.SignOutOthers(req), ["settings"] = SettingsView() }).ConfigureAwait(false);
                 return;
             case "options-refresh" when m == "PUT":
                 {
