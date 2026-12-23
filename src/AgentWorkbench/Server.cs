@@ -24,6 +24,8 @@ internal sealed class Server : IDisposable
 
     private HttpListener listener;
     private readonly Manager manager;
+    // Runs the routines that fall due (routine.go's RunRoutines).
+    private readonly RoutineScheduler routines;
     // The assistants this client keeps (MOSS): stored here, not in files.
     private readonly Assistants assistants;
     // The shells the preview panel opens, one per tab.
@@ -41,6 +43,7 @@ internal sealed class Server : IDisposable
     public Server(Manager manager, NativeCatalog catalog, string listenHost, int port)
     {
         this.manager = manager;
+        routines = new RoutineScheduler(manager);
         this.catalog = catalog;
         listen = $"{listenHost}:{port}";
         // A prefix needs the wildcard: http.sys dispatches by host, so a
@@ -72,6 +75,9 @@ internal sealed class Server : IDisposable
         manager.FindNative = id => catalog.Find(id);
         manager.DeleteNative = (agent, native) => catalog.Delete(agent, native);
         assistants = new Assistants(manager.Store);
+        // What falls due runs (routine.go's RunRoutines): load the stored
+        // routines and arm the timer.
+        routines.Start();
         // Probe the installed CLIs' versions in the background so the first
         // agents/setup answer already has them cached.
         _ = System.Threading.Tasks.Task.Run(Proc.WarmVersions);
@@ -521,7 +527,10 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonObject { ["pins"] = new JsonArray(), ["order"] = new JsonArray(), ["hidden"] = new JsonArray(), ["collapsed"] = new JsonArray() }).ConfigureAwait(false);
                 return;
             case "routines":
-                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                await RoutinesApi(req, res, "", m).ConfigureAwait(false);
+                return;
+            case var rt when rt.StartsWith("routines/", StringComparison.Ordinal):
+                await RoutinesApi(req, res, rt["routines/".Length..], m).ConfigureAwait(false);
                 return;
             case "assistants":
                 await SendJson(res, 200, AssistantsView()).ConfigureAwait(false);
@@ -1306,6 +1315,117 @@ internal sealed class Server : IDisposable
     // WikiView is the whole shared wiki in one answer: the page works out
     // titles, links, backlinks, groups and the graph from it (wiki.go). It
     // only reads; an unchanged wiki costs a 304.
+    // RoutinesApi serves /api/routines[/{id}[/runs|/run|/approve|/dismiss|/seen]]
+    // (routine.go's routinesAPI). A routine is a scheduled message or command;
+    // the scheduler in RoutineScheduler carries it out.
+    private async Task RoutinesApi(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    {
+        var parts = rest.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var id = parts.Length > 0 ? Uri.UnescapeDataString(parts[0]) : "";
+        var action = parts.Length > 1 ? parts[1] : "";
+        var runId = parts.Length > 2 ? parts[2] : "";
+
+        if (id.Length == 0 && m == "GET")
+        {
+            await SendJson(res, 200, new JsonArray([.. routines.List().Select(r => (JsonNode)r.ToJson())])).ConfigureAwait(false);
+            return;
+        }
+        if (id.Length == 0 && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var v = Routine.FromJson(body);
+            v.ID = "";
+            v.CreatedBy = "page";
+            var saved = routines.Save(v, out var problem);
+            if (problem != null)
+            {
+                await Text(res, 400, problem).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, saved.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 1 && m == "PUT")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var v = Routine.FromJson(body);
+            v.ID = id;
+            var saved = routines.Save(v, out var problem);
+            if (problem != null)
+            {
+                await Text(res, 400, problem).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, saved.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 1 && m == "PATCH")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            if (body["enabled"] == null)
+            {
+                await Text(res, 400, "send {enabled}").ConfigureAwait(false);
+                return;
+            }
+            var on = Json.Bool(body["enabled"]);
+            var saved = routines.SetEnabled(id, on, out var problem);
+            if (problem != null)
+            {
+                await Text(res, 400, problem).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, saved!.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 1 && m == "DELETE")
+        {
+            if (!routines.Delete(id))
+            {
+                await Text(res, 404, "no such routine: " + id).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 2 && action == "runs" && m == "GET")
+        {
+            var runs = routines.Runs(id);
+            await SendJson(res, 200, new JsonArray([.. runs.Select(r => (JsonNode)r.ToJson())])).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 2 && action == "run" && m == "POST")
+        {
+            var run = routines.RunNow(id, out var problem);
+            if (problem != null)
+            {
+                await Text(res, 400, problem).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, run.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 2 && action == "seen" && m == "POST")
+        {
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        // Approve/dismiss/start of a waiting or held run: this client runs a
+        // routine's command and sends its output straight on, so there is no
+        // waiting run to answer. The page may still call them.
+        if (parts.Length == 2 && (action == "approve" || action == "dismiss") && m == "POST")
+        {
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 4 && action == "runs" && (runId == "approve" || runId == "dismiss" || runId == "start") && m == "POST")
+        {
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        await Text(res, 404, "not found").ConfigureAwait(false);
+    }
+
+
     private static async Task WikiView(HttpListenerRequest req, HttpListenerResponse res)
     {
         var root = Wiki.Root(out var problem);

@@ -28,7 +28,10 @@ internal sealed class Store : IDisposable
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,title TEXT,native_id TEXT,status TEXT,updated TEXT);
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT,kind TEXT,data TEXT,time TEXT);
-CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);");
+CREATE TABLE IF NOT EXISTS routines(id TEXT PRIMARY KEY,data TEXT NOT NULL,created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS routine_runs(id TEXT PRIMARY KEY,routine TEXT NOT NULL,started TEXT NOT NULL,data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);
+CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine,started);");
         RepairMovedEvents();
     }
 
@@ -347,5 +350,120 @@ ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,cwd=excluded.cwd,title=exclud
             db.Dispose();
         }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    // --- routines (routine.go's store methods) ---------------------------
+
+    public List<Routine> Routines()
+    {
+        var list = new List<Routine>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routines ORDER BY created";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    list.Add(Routine.FromJson(o));
+                }
+            }
+        }
+        return list;
+    }
+
+    public Routine? GetRoutine(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routines WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteScalar() is string s && Json.Parse(s) is { } o ? Routine.FromJson(o) : null;
+        }
+    }
+
+    public void SaveRoutine(Routine v)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"INSERT INTO routines(id,data,created) VALUES($id,$data,$created)
+ON CONFLICT(id) DO UPDATE SET data=excluded.data";
+            cmd.Parameters.AddWithValue("$id", v.ID);
+            cmd.Parameters.AddWithValue("$data", v.ToJson().ToJsonString());
+            cmd.Parameters.AddWithValue("$created", v.Created);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public void DeleteRoutine(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM routines WHERE id=$id; DELETE FROM routine_runs WHERE routine=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public void SaveRun(RoutineRun run)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"INSERT INTO routine_runs(id,routine,started,data) VALUES($id,$routine,$started,$data)
+ON CONFLICT(id) DO UPDATE SET data=excluded.data";
+            cmd.Parameters.AddWithValue("$id", run.ID);
+            cmd.Parameters.AddWithValue("$routine", run.Routine);
+            cmd.Parameters.AddWithValue("$started", run.Started);
+            cmd.Parameters.AddWithValue("$data", run.ToJson().ToJsonString());
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Runs lists a routine's runs, newest first.
+    public List<RoutineRun> Runs(string routine, int limit)
+    {
+        var list = new List<RoutineRun>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs WHERE routine=$r ORDER BY started DESC, rowid DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$r", routine);
+            cmd.Parameters.AddWithValue("$n", limit);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    list.Add(RoutineRun.FromJson(o));
+                }
+            }
+        }
+        return list;
+    }
+
+    // OpenRuns lists runs left in a non-final state by a previous process.
+    public List<RoutineRun> OpenRuns()
+    {
+        var list = new List<RoutineRun>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    var run = RoutineRun.FromJson(o);
+                    if (run.Status is "running" or "queued" or "waiting") list.Add(run);
+                }
+            }
+        }
+        return list;
     }
 }
