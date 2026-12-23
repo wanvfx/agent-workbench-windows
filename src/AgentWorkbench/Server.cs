@@ -26,6 +26,8 @@ internal sealed class Server : IDisposable
     private readonly Manager manager;
     // Runs the routines that fall due (routine.go's RunRoutines).
     private readonly RoutineScheduler routines;
+    // The CLI sign-ins started from the page (agents_login.go).
+    private readonly Logins logins = new();
     // The assistants this client keeps (MOSS): stored here, not in files.
     private readonly Assistants assistants;
     // The shells the preview panel opens, one per tab.
@@ -449,22 +451,66 @@ internal sealed class Server : IDisposable
                         manager.Store.Set("agents.program." + spec.Id, Json.Str(o["path"]).Trim());
                         manager.Store.Set("agents.home." + spec.Id, Json.Str(o["home"]).Trim());
                     }
-                    await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                    await SendJson(res, 200, AgentsViewWithLogin()).ConfigureAwait(false);
                     return;
                 }
             case "agents/setup":
-                await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                await SendJson(res, 200, AgentsViewWithLogin()).ConfigureAwait(false);
                 return;
             case var ap when ap.StartsWith("agents/", StringComparison.Ordinal) && ap.EndsWith("/check", StringComparison.Ordinal) && m == "POST":
                 {
                     var id = ap["agents/".Length..^"/check".Length];
                     var cbody = await Read(req).ConfigureAwait(false);
-                    await SendJson(res, 200, Agents.One(id, Json.Str(cbody["path"]), Json.Str(cbody["home"]))).ConfigureAwait(false);
+                    await SendJson(res, 200, AgentsViewOneWithLogin(id, Json.Str(cbody["path"]), Json.Str(cbody["home"]))).ConfigureAwait(false);
                     return;
                 }
             case var lp when lp.StartsWith("agents/", StringComparison.Ordinal) && (lp.EndsWith("/login", StringComparison.Ordinal) || lp.EndsWith("/login/code", StringComparison.Ordinal)):
-                await SendJson(res, 200, new JsonObject { ["state"] = "none" }).ConfigureAwait(false);
-                return;
+                {
+                    var segs = lp.Split('/');
+                    var agentId = segs.Length >= 2 ? segs[1] : "";
+                    var isCode = lp.EndsWith("/login/code", StringComparison.Ordinal);
+                    if (isCode)
+                    {
+                        if (m != "POST")
+                        {
+                            await Text(res, 405, "method not allowed").ConfigureAwait(false);
+                            return;
+                        }
+                        var cb = await Read(req).ConfigureAwait(false);
+                        var (cst, cerr) = logins.Code(agentId, Json.Str(cb["code"]));
+                        if (cerr != null)
+                        {
+                            await Text(res, 400, cerr).ConfigureAwait(false);
+                            return;
+                        }
+                        await SendJson(res, 200, cst!).ConfigureAwait(false);
+                        return;
+                    }
+                    switch (m)
+                    {
+                        case "GET":
+                            await SendJson(res, 200, logins.Snapshot(agentId)).ConfigureAwait(false);
+                            return;
+                        case "POST":
+                            {
+                                var lb = await Read(req).ConfigureAwait(false);
+                                var (lst, lerr) = logins.Start(agentId, Json.Str(lb["method"]));
+                                if (lerr != null)
+                                {
+                                    await Text(res, 400, lerr).ConfigureAwait(false);
+                                    return;
+                                }
+                                await SendJson(res, 200, lst!).ConfigureAwait(false);
+                                return;
+                            }
+                        case "DELETE":
+                            logins.Cancel(agentId);
+                            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                            return;
+                    }
+                    await Text(res, 405, "method not allowed").ConfigureAwait(false);
+                    return;
+                }
             case var up when up.StartsWith("agents/", StringComparison.Ordinal) && up.EndsWith("/usage", StringComparison.Ordinal):
                 // Usage is read from the CLI's own records; this client does
                 // not probe it, so the tab shows that no windows were reported.
@@ -678,7 +724,7 @@ internal sealed class Server : IDisposable
                     var visAgent = p["agents/".Length..^"/visible".Length];
                     var vbody = await Read(req).ConfigureAwait(false);
                     manager.Store.Set("agents.hidden." + visAgent, Json.Bool(vbody["visible"]) ? "0" : "1");
-                    await SendJson(res, 200, Agents.View()).ConfigureAwait(false);
+                    await SendJson(res, 200, AgentsViewWithLogin()).ConfigureAwait(false);
                     return;
                 }
             case "events":
@@ -1811,6 +1857,33 @@ internal sealed class Server : IDisposable
 
     // AssistantsView is what the page's list reads: the assistants' folder and
     // the assistants themselves (useAssistants).
+    // AgentsViewWithLogin is Agents.View with each agent's sign-in state
+    // attached while a login is under way (agents_login.go's AgentsView).
+    private JsonObject AgentsViewWithLogin()
+    {
+        var view = Agents.View();
+        foreach (var kv in view)
+        {
+            if (kv.Value is JsonObject o)
+            {
+                var st = logins.Snapshot(kv.Key);
+                if (Json.Str(st["state"]) != "none") o["login"] = st;
+            }
+        }
+        return view;
+    }
+
+    // AgentsViewOneWithLogin is Agents.One for the check endpoint, with the
+    // same sign-in state.
+    private JsonObject AgentsViewOneWithLogin(string id, string program, string home)
+    {
+        var o = Agents.One(id, program, home);
+        var st = logins.Snapshot(id);
+        if (Json.Str(st["state"]) != "none") o["login"] = st;
+        return o;
+    }
+
+
     private JsonObject AssistantsView() => new()
     {
         ["root"] = AssistantRoot(),
