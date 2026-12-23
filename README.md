@@ -72,6 +72,8 @@ AgentWorkbench uninstall    移除登录启动（--purge 同时删除数据）
 
 跟进上游不是自动合并：新的上游提交是一个**需要审阅的信号**，拉取请求会带上具体改动。
 
+> **先读 [REPOSITORY.md](REPOSITORY.md)。** 它写清了两件事：本仓库（Windows 客户端，产品）与上游 Go 项目（只读参考）是**两个独立仓库**，不共享历史、不能互相推送；以及各自的构建顺序、发布方式和功能差异。在动手改代码或发布之前看一遍，避免把改动推到上游仓库。
+
 ### 安全
 
 窗口驱动的是能以你的身份读写文件、执行命令的代理，因此访问这个窗口就等于访问你的 shell。
@@ -142,6 +144,8 @@ This client follows the upstream repository, and says so in [UPSTREAM.md](UPSTRE
 - **Every release** is built from the pinned version, with checksums, and published here.
 
 Following upstream is not automatic merging: a new upstream commit is a *signal to review*, and the pull request carries what changed.
+
+> **Read [REPOSITORY.md](REPOSITORY.md) first.** It states that this repository (the Windows client, the product) and the upstream Go project (read-only reference) are **two separate repositories** — no shared history, no cross-pushing — and records each one's build order, release path and feature gaps. Check it before changing code or publishing, so a change never lands in the upstream repository.
 
 ### Security
 

@@ -1,0 +1,346 @@
+# 仓库关系与构建说明
+
+> **给人和 AI 看的唯一事实来源。** 先读这一份，再动代码。
+> 最后更新：2026-12-23（pin 到 v0.11.1 / `34dd0f0` 之后）
+> 维护规则：每次发布或移植功能后，更新第八节的功能清单和第十节的变更记录。
+
+---
+
+## 一、一句话结论
+
+| | |
+| --- | --- |
+| **产品** | **Windows 客户端** — 仓库 `wanvfx/agent-workbench-windows`，C# + WPF + WebView2，只跑 Windows 11 |
+| **上游** | **Go 项目** — 仓库 `winkidney/agent-workbench`，Go + React 单二进制，跨平台，**别人维护，我们只读参考** |
+| **关系** | Windows 客户端是**参照上游重写**的，不是上游的 fork、不是包装、不启动 `agent-workbench.exe` |
+| **不能做的事** | 把 Go 仓库的提交推到会覆盖 C# 客户端；把 C# 的发布标签推到 Go 仓库；把两个仓库当同一份代码改 |
+
+---
+
+## 二、两个仓库的对照
+
+| 项目 | Windows 客户端（**产品**） | Go 上游（**参考**） |
+| --- | --- | --- |
+| 仓库 | `wanvfx/agent-workbench-windows` | `winkidney/agent-workbench` |
+| 本机路径 | `F:\agent-workbench-windows` | `F:\开发中\agent-workbench` |
+| 写权限 | **有**（我们的账号 `wanvfx`） | **无**（只读，推任何东西都会 403） |
+| 语言 / 框架 | C# / .NET 11（`net11.0-windows`）+ WPF + WebView2 | Go（`module github.com/winkidney/agent-workbench`）+ React |
+| 后端代码 | `src/AgentWorkbench/`（35 个 `.cs`，`Server.cs` 最大） | `internal/workbench/`（206 个 `.go`，98 个测试文件） |
+| 前端代码 | `web/`（React + Vite，12 个 i18n part） | `web/`（React + Vite，13 个 i18n part，多出 `wiki.ts`、`work.ts`） |
+| 入口 | `AgentWorkbench.exe`（`Program.cs`） | `agent-workbench`（`cmd/agent-workbench`） |
+| 默认地址 | `http://127.0.0.1:17890` | `agent.localhost:17880` |
+| 数据目录 | `%LOCALAPPDATA%\AgentWorkbench` | 默认实例 `agent-workbench` 的数据目录 |
+| 前端如何进二进制 | `<EmbeddedResource Include="..\..\web\dist\**\*" LogicalName="web.%(RecursiveDir)%(Filename)%(Extension)" />` | `go:embed` |
+| 测试 | `tests/AgentWorkbench.Tests`（14 项）+ `web`（83 文件 / 563 项） | `go test ./...`（98 个测试文件）+ `web`（93 文件 / 644 项） |
+| 版本号 | `Directory.Build.props` 的 `WorkbenchVersion` | 上游 tag（`v0.11.1` 等） |
+| 发布标签 | `client-<上游tag>-<日期>-<短哈希>`，如 `client-v0.11.1-20261223-34dd0f0` | `v*`，如 `v0.11.1` |
+| 发布方式 | `release-tag.yml` + `ci.yml` 的 release job | `release.yml` + goreleaser |
+| 产物 | `AgentWorkbench_<ver>_windows_{x64,arm64}[_slim].zip` + `checksums.txt` | 三平台 cli + windows windowless + deb/rpm + checksums |
+
+---
+
+## 三、为什么特别容易搞混
+
+这次（2026-12-23）就出过这个错，根因是三条同时成立：
+
+1. **两个仓库都有 `web/`，结构相似**，`App.tsx` 都在 10 万字节量级，看起来像同一份。
+2. **两个仓库都有 `assistants/`**，`assistant.toml` 格式相同。
+3. **两个仓库都能 `npm ci && npm run build`**，命令一样。
+
+于是「在 Go 仓库里改完，直接 push」这种直觉操作，会去推 `winkidney/agent-workbench`，得到：
+
+```
+remote: Permission to winkidney/agent-workbench.git denied to wanvfx.
+fatal: unable to access 'https://github.com/winkidney/agent-workbench/': The requested URL returned error: 403
+```
+
+**这不是凭据坏了，也不是今天才坏。** 你的账号对你的仓库一直有写权限（`git push --dry-run` 可验证），只是对上游没有。
+
+### 三条硬规则
+
+1. **改产品，就在 `F:\agent-workbench-windows` 改。** 在 Go 仓库里改出来的东西，只是**参考实现**，不会自动进入产品。
+2. **要发布，就在 `F:\agent-workbench-windows` 发。** 产品仓库的 `main` 变更会触发 `release-tag.yml`；Go 仓库的 `main` 变更不会触发任何东西（而且你推不上去）。
+3. **不要合并两个仓库的历史。** 它们没有共同祖先：Go 仓库 249 个提交，C# 仓库 70 个，互不包含。任何 `merge` / `rebase` / `push --force` 都会毁掉一边。
+
+---
+
+## 四、代码怎么对应
+
+`UPSTREAM.md` 里的映射表是权威版本，这里只列最容易找错的几条：
+
+| Go 上游 | C# 客户端 | 说明 |
+| --- | --- | --- |
+| `internal/workbench/server.go` | `src/AgentWorkbench/Server.cs` | 所有 `/api/` 路由；C# 版 87 KB，是最大的单文件 |
+| `internal/workbench/manager.go` | `Manager.cs` / `ManagerReceive.cs` / `ManagerSessions.cs` / `ManagerTurns.cs` / `ManagerArchive.cs` | C# 按职责拆成五个文件 |
+| `internal/workbench/native.go`、`claude_records.go`、`rollout.go` | `Native.cs` | 读 CLI 自己的记录，从不写入 |
+| `internal/workbench/proc_windows.go`、`launch_direct.go` | `DirectProcess.cs` / `ConPty.cs` | Windows 进程与伪终端 |
+| `internal/workbench/dirs.go`、`instance.go` | `Paths.cs` | 路径与实例名 |
+| `web/`（`go:embed`） | `web/`（`<EmbeddedResource>`） | 同一套 React 思路，代码已各自演进 |
+
+### C# 客户端独有的部分（Go 上游没有）
+
+这些是 Windows 原生能力，**不是从 Go 抄的**，也没有 Go 对应物：
+
+| 文件 | 作用 |
+| --- | --- |
+| `MainWindow.cs`、`SplashWindow.cs`、`BrandMark.cs` | WPF 窗口、启动画面、品牌图形 |
+| `Win32.cs`、`Native.cs` | Win32 互操作、原生调用 |
+| `ConPty.cs`、`Terminals.cs` | Windows 伪控制台（ConPTY），全屏程序能正常绘制 |
+| `KeepAwake.cs` | 阻止系统睡眠/锁屏 |
+| `CcSwitch.cs` | 与 cc-switch 的集成 |
+| `Dsh.cs`、`DshNative.cs`、`DshPresets.cs` | DeepSeek Harness 集成与预设 |
+| `ToolModes.cs`、`ToolModels.cs` | 多工具模式与模型名 |
+| `FolderPicker.cs` | 原生文件夹选择对话框 |
+| `app.manifest` | DPI 感知、Windows 11 兼容性声明 |
+
+---
+
+## 五、构建
+
+### 5.1 Windows 客户端（产品）
+
+前置：.NET 11 SDK、Node.js 22+、WebView2 运行时（Windows 11 自带）。
+
+```powershell
+cd F:\agent-workbench-windows
+
+# 1) 前端：必须先构建，C# 项目用 EmbeddedResource 把 web/dist 打进程序集
+cd web
+npm ci
+npm test              # 83 文件 / 563 项
+npm run build         # 产出 web/dist
+cd ..
+
+# 2) 后端
+dotnet build src/AgentWorkbench/AgentWorkbench.csproj -c Release --nologo
+dotnet test tests/AgentWorkbench.Tests/AgentWorkbench.Tests.csproj -c Release --nologo
+
+# 3) 运行
+dotnet run --project src/AgentWorkbench -- start
+```
+
+**顺序不能颠倒。** 先 `dotnet build` 再 `npm run build` 会打进旧的 `web/dist`，页面是旧的但编译不会报错。
+
+单文件发布（与 CI 一致）：
+
+```powershell
+dotnet publish src/AgentWorkbench/AgentWorkbench.csproj -c Release -r win-x64 `
+  -p:PublishSingleFile=true -p:SelfContained=true `
+  -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none --nologo -o dist/win-x64/full
+```
+
+`IncludeAllContentForSelfExtract=true` 是必需的：WPF 的 `DirectWriteForwarder.dll` 是混合模式程序集，塞进单文件再读回来会 `BadImageFormatException`。
+
+### 5.2 Go 上游（参考）
+
+前置：Go 1.26+、Node.js 22+。
+
+```powershell
+cd F:\开发中\agent-workbench
+
+# 前端（必须先构建，go:embed 会打进二进制）
+cd web && npm ci && npm test && npm run build && cd ..
+
+# 后端
+go vet ./...
+go test ./...                 # internal/workbench 约 8 分钟
+go build -o agent-workbench.exe ./cmd/agent-workbench
+
+# 运行（隔离数据目录，不碰用户实例）
+.\agent-workbench.exe serve --listen 127.0.0.1:17983 --data-dir .smoke-data
+```
+
+Go 侧的 `npm run build` 同样必须先于 `go build`，原因相同（`go:embed`）。
+
+---
+
+## 六、发布
+
+### 6.1 Windows 客户端（产品）
+
+发布是**两步自动流程**，不要手工打 `client-*` 标签。
+
+```
+改 UPSTREAM.md 的 pinned/pinned-tag
+        ↓  push 到 main
+release-tag.yml  （监听 UPSTREAM.md 路径）
+        ↓  生成并推送 client-<tag>-<YYYYMMDD>-<7位哈希>
+ci.yml 的 release job  （监听 client-* 标签）
+        ↓  windows-latest 上 dotnet publish 两套（full + slim）× 两架构
+publish job
+        ↓  softprops/action-gh-release 上传 4 个 zip + checksums.txt
+```
+
+手工触发（不改 pin 也能发）：
+
+```powershell
+gh workflow run release-tag.yml -f pinned-tag=v0.11.1
+# 或在 GitHub Actions 页面点 Run workflow
+```
+
+**注意**：`release-tag.yml` 用 `secrets.UPSTREAM_FOLLOW_TOKEN || secrets.GITHUB_TOKEN` 推送标签，并需要 `actions: write`——因为用仓库自己的 `GITHUB_TOKEN` 推的标签不会触发后续 workflow。
+
+`upstream.yml` 每六小时轮询上游，发现 `pinned` 或 `pinned-tag` 变化就自动提交 `chore(upstream): follow main at <sha>`。这类提交同样会触发 `release-tag.yml`，所以**仓库可能在你不知情时已经前进了一个版本**。推文档前先 `git fetch`，避免基于旧 pin 提交。
+
+**已知故障（2026-12-23 实测）**：`upstream.yml` 的自动提交用 `GITHUB_TOKEN` 推送，GitHub 会抑制它触发的 workflow。结果 pin 已经到 `v0.11.1`，但 `release-tag.yml` 从未运行，也就没有 `client-v0.11.1-*` 标签和 release。此时必须手动触发：
+
+```powershell
+# 用有写权限的 PAT 调 API（GITHUB_TOKEN 不行，它没有 actions:write）
+gh workflow run release-tag.yml -f pinned-tag=v0.11.1
+```
+
+或者推一个空提交到 `main`，让 `release-tag.yml` 的 `paths: [UPSTREAM.md]` 之外的触发条件生效。手动触发后约 3 分钟出标签，再约 3 分钟出四个 zip。
+
+`Upstream` 轮询工作流本身也在失败（连续三次 `failure`），怀疑是 GitHub 公开 API 的 60 次/小时限额。发版前顺手看一眼它的结论。
+
+### 6.2 Go 上游（参考）
+
+上游的发布由作者做，我们**不发布**。若要在本地验证 goreleaser 配置：
+
+```powershell
+cd F:\开发中\agent-workbench
+make dist          # goreleaser snapshot，产物在 dist/
+make release-check # 发布前自检
+```
+
+---
+
+## 七、版本与 pin
+
+### 7.1 产品版本号
+
+`Directory.Build.props` 的 `WorkbenchVersion`，当前 `0.1.8`。它同时是 `AssemblyVersion`、`FileVersion`、`InformationalVersion`，也是 zip 文件名的来源。
+
+`scripts/bump.py --version <ver>` 会改它，但**只有 `--pin/--tag` 变更才会触发发布**，所以改版本号不会单独出包。
+
+### 7.2 上游 pin
+
+`UPSTREAM.md` 顶部四行是机器可读的：
+
+```yaml
+repo: winkidney/agent-workbench
+pinned: 34dd0f04f925447dbcd0a11f9d70e33e12691982
+pinned-tag: v0.11.1
+followed-at: 2026-12-23
+```
+
+- `pinned` 是**上游 tag 指向的提交**（不是 tag 对象本身）。`v0.10.0` 的 tag 对象是 `0ab54cb`，它指向的提交是 `53d3123`。
+- 当前 pin：`v0.11.1` 的 tag 对象是 `5f4f4a3`，指向的提交是 `34dd0f0`。
+- `pinned-tag` 决定发布标签名。
+- `followed-at` 是 pin 移动的日期。
+
+更新命令（**必须用仓库自带脚本，不要手改**）：
+
+```powershell
+cd F:\agent-workbench-windows
+py -3 scripts/bump.py --pin 34dd0f04f925447dbcd0a11f9d70e33e12691982 --tag v0.11.1
+git add UPSTREAM.md
+git commit -m "chore(upstream): follow main at 34dd0f0 (v0.11.1)"
+git push origin main
+```
+
+`py -3` 而不是 `python`：本机 `python` 不在 PATH，`py` 启动器可用（Python 3.13.3）。
+
+检查上游是否又动了：
+
+```powershell
+py -3 scripts/check_upstream.py          # 一行结论
+py -3 scripts/check_upstream.py --json   # 给脚本用
+```
+
+---
+
+## 八、功能差异（截至 2026-12-23）
+
+### 8.1 Go 上游有、Windows 客户端**还没有**
+
+这些是上游 `v0.9.0` 到 `v0.11.1` 新增的，**只存在于 Go 仓库**（当前 pin `v0.11.1` = `34dd0f0` 已包含全部七项）：
+
+| 功能 | Go 上游 | Windows 客户端 |
+| --- | --- | --- |
+| 只读知识库浏览器（页面/反向链接/大纲/搜索/关系图/媒体） | ✅ `internal/workbench/wiki.go` + `web/src/wiki/` | ❌ 没有 `web/src/wiki/`，没有 `/api/wiki` |
+| 侧栏 Knowledge 分区置顶 | ✅ | ❌ |
+| 知识库分组折叠 | ✅ | ❌ |
+| 折叠回复工作过程 + 双语偏好 | ✅ | ❌ |
+| 撰写消息时预热 Codex/Antigravity | ✅ `internal/workbench/warm.go` + `/api/engines/warm` | ❌ 没有 `/api/engines/warm` |
+| 知识库关系图触屏手势 + 缩放控件 | ✅ | ❌ |
+| 知识库侧栏可调宽度 | ✅ | ❌ |
+
+**这意味着**：`UPSTREAM.md` 写 `pinned-tag: v0.11.1` 只表示「我们参考到那个版本」，**不表示客户端已经实现了那些功能**。要让用户真正用上，必须在 `src/AgentWorkbench/Server.cs` 加接口、在 `web/src/` 加组件。
+
+### 8.2 Windows 客户端有、Go 上游没有
+
+见第四节「C# 客户端独有的部分」：WPF 窗口、ConPTY 终端、登录启动、托盘、cc-switch / DSH 集成、工具模式、原生文件夹选择。
+
+### 8.3 两边都有但实现不同
+
+| 方面 | Go 上游 | Windows 客户端 |
+| --- | --- | --- |
+| 进程管理 | 进程组 + 作业对象 | 作业对象（每个引擎一个） |
+| 存储 | 数据目录下 SQLite | `%LOCALAPPDATA%\AgentWorkbench` 下 SQLite |
+| 后台运行 | systemd unit | 登录启动（`install`/`uninstall`） |
+| 打包 | 单二进制（`go:embed`） | 单 exe（`EmbeddedResource` + `PublishSingleFile`） |
+
+---
+
+## 九、本次会话的改造记录（2026-12-22 ~ 12-23）
+
+### 9.1 做了什么
+
+在 **Go 仓库**（`F:\开发中\agent-workbench`）把上游 `v0.9.0` → `v0.11.1` 的 7 个功能适配进本地分支，共 10 个提交。这 7 个功能分布在上游 `v0.9.0`（知识库）、`v0.9.1`（分组折叠）、`v0.10.0`（回复折叠）、`v0.11.0`（预热）、`v0.11.1`（触屏手势、列宽）：
+
+| 提交 | 内容 |
+| --- | --- |
+| `a6bcf1f` | 只读知识库浏览器：`internal/workbench/wiki.go`、`web/src/wiki/*`、i18n、依赖 `d3-force` + DOMPurify 3.5.2 |
+| `4075cb8` | Knowledge 分区置顶、Moss 未配置提示、`mossIn()`、本地化 |
+| `217a05d` | Wiki 页面分组折叠、`stored.ts`、`PageGroup`、共享 Show more/less |
+| `a097fd3` | 折叠回复工作过程、`DetailToggles`、`details.ts`、`WorkRow`、双语 |
+| `4d5440f` | 撰写消息时预热 Codex/Antigravity：`warm.go`、`warm.ts`、`engineStart.ts`、`Loading.tsx`（上游 `v0.11.0`） |
+| `e1cff21` | 关系图触屏手势 + 缩放按钮双语（上游 `v0.11.1`） |
+| `10aaf3b` | Wiki 侧栏可调宽度（`columns.ts`、`ResizeHandle`，上游 `v0.11.1`） |
+| `0d34a94` | Wiki 状态化 + Ask Moss 预填草稿 + 加载文案本地化 |
+| `4825032` | 记录本次适配与验证 |
+| `36e5576` | 新增文件 Prettier 格式化 |
+
+验证：`go test ./...` 全通过（`internal/workbench` 473s）、前端 644 项、`tsc`、`vite build`、真实 Chromium 冒烟 36 + 25 项、跨平台编译（linux/darwin/windows × amd64/arm64）。
+
+### 9.2 这些改动在哪
+
+| | 状态 |
+| --- | --- |
+| Go 仓库 `F:\开发中\agent-workbench` | 在 `main` 的 `36e5576`，领先 `origin/main` 17 个提交，**未推送**（上游仓库我们无写权限） |
+| Windows 客户端 `F:\agent-workbench-windows` | **没有这些功能**；pin 为 `34dd0f0`（`v0.11.1`），已发布 `client-v0.10.0-20261223-53d3123` 和 `client-v0.11.1-20261223-34dd0f0` |
+
+### 9.3 下次要做什么
+
+若要把这些功能真正做进 Windows 客户端，按这个顺序：
+
+1. `Server.cs` 加 `/api/wiki`（GET 列表、`wiki/media` 只读媒体、ETag/304、405 写拒绝、路径越界拒绝）。
+2. `web/src/wiki/` 从 Go 仓库移植 `model.ts`、`layout.ts`、`columns.ts`、`WikiView.tsx`、`Graph.tsx`、`wiki.css`。
+3. `web/src/i18n/parts/wiki.ts` 与 `work.ts` 合并进客户端词典（客户端现有 12 个 part，Go 有 13 个，多出的正是这两个新 part）。
+4. `Server.cs` 加 `/api/engines/warm` 与 `/api/engines/starting`，预热逻辑移植 `warm.go`。
+5. 侧栏加 Knowledge 分区，置顶。
+6. `Directory.Build.props` 升版本号，走 `release-tag.yml` 发布。
+
+---
+
+## 十、给后续 AI 的维护规则
+
+1. **先判断在哪个仓库。** 看 `go.mod`（Go 上游）还是 `Directory.Build.props` + `*.csproj`（Windows 产品）。看错仓库，后面全错。
+2. **产品改动只进 `F:\agent-workbench-windows`。** Go 仓库的改动是参考，不会自动成为产品功能。
+3. **发布只从产品仓库。** `client-*` 标签由 `release-tag.yml` 自动生成，不要手工 `git tag`。
+4. **pin 用 `scripts/bump.py` 改。** 手改 `UPSTREAM.md` 会漏掉 `followed-at` 或写成 tag 对象哈希。
+5. **构建顺序：前端先于后端。** 两边都是把前端产物嵌进二进制，顺序反了不报错但产物是旧的。
+6. **功能声明要对应代码。** 说「支持 X」之前，确认 `src/AgentWorkbench/` 有实现、`web/src/` 有界面。`UPSTREAM.md` 的 pin 不是功能清单。
+7. **每次发布后更新本文档第八节和第十一节。**
+
+---
+
+## 十一、变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-12-23 | 初版。记录两个仓库的关系、构建、发布、功能差异，以及 v0.9.0→v0.11.1 的适配过程。 |
+| 2026-12-23 | 远端 `upstream.yml` 已把 pin 自动推进到 `34dd0f0`（`v0.11.1`）；本文档随之更正 pin 事实与功能覆盖范围。 |
+| 2026-12-23 | 记录自动 pin 不触发发布的故障，以及手动触发 `release-tag.yml` 的恢复步骤；补发 `client-v0.11.1-20261223-34dd0f0`。 |
