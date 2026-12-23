@@ -345,19 +345,17 @@ internal sealed class CodexNative(string home) : INativeReader
                 }
             }
         }
-        var end = lines.Count;
-        if (before.Length > 0 && int.TryParse(before, out var at) && at > 0 && at < lines.Count)
+        // The rollout's completed items become the item/completed events the
+        // page reads, and a subAgentActivity item is followed by that
+        // subagent thread's tool items (CodexRollout, subagents.go).
+        var events = CodexRollout.Events(lines, Session.NativeKey(agent, nativeId), Rollout);
+        var end = events.Count;
+        if (before.Length > 0 && int.TryParse(before, out var at) && at > 0 && at < events.Count)
         {
             end = at;
         }
         var start = Math.Max(0, end - limit);
-        for (var i = start; i < end; i++)
-        {
-            if (Json.Parse(lines[i]) is { } v)
-            {
-                page.Events.Add(new JsonObject { ["seq"] = 0, ["session"] = Session.NativeKey(agent, nativeId), ["kind"] = "native", ["data"] = v, ["time"] = Json.Str(v["timestamp"]) });
-            }
-        }
+        for (var i = start; i < end; i++) page.Events.Add(events[i]);
         page.HasMore = start > 0;
         page.Next = start.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return page;
