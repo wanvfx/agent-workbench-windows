@@ -806,7 +806,47 @@ internal sealed class Server : IDisposable
                     }).ConfigureAwait(false);
                     return;
                 }
-            case "assistants/changes":
+            case "assistants/changes" when m == "GET":
+                await SendJson(res, 200, new JsonArray([.. manager.Store.Changes().Select(x => (JsonNode)x)])).ConfigureAwait(false);
+                return;
+            case var cp when cp.StartsWith("assistants/changes/", StringComparison.Ordinal) && m == "POST":
+                {
+                    // Retry a failed ingest (ingest.go's RetryChange); undo
+                    // is a git operation this client does not do.
+                    var segs = cp.Split('/');
+                    var cid = segs.Length > 2 ? segs[2] : "";
+                    var what = segs.Length > 3 ? segs[3] : "";
+                    var change = manager.Store.GetChange(cid);
+                    if (change == null)
+                    {
+                        await Text(res, 404, "no such change").ConfigureAwait(false);
+                        return;
+                    }
+                    if (what == "undo")
+                    {
+                        await Text(res, 400, "undo is not available on this client").ConfigureAwait(false);
+                        return;
+                    }
+                    if (what != "retry")
+                    {
+                        await Text(res, 404, "not found").ConfigureAwait(false);
+                        return;
+                    }
+                    if (Json.Str(change["kind"]) != "ingest" || Json.Str(change["status"]) != "failed")
+                    {
+                        await Text(res, 400, "only a failed ingest can be run again").ConfigureAwait(false);
+                        return;
+                    }
+                    var retried = await System.Threading.Tasks.Task.Run(() =>
+                        AssistantIngest.Retry(manager, assistants, change)).ConfigureAwait(false);
+                    if (retried.error != null)
+                    {
+                        await Text(res, 400, retried.error).ConfigureAwait(false);
+                        return;
+                    }
+                    await SendJson(res, 200, retried.change!).ConfigureAwait(false);
+                    return;
+                }
             case "assistants/migrate":
             case "assistants/sync":
                 // Catalogues, pending changes and sync are not read by this
@@ -2194,12 +2234,22 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, new JsonObject { ["entries"] = new JsonArray() }).ConfigureAwait(false);
                 return true;
             case "memory" when m == "POST":
-                // A memory note an assistant's answer carries: read so the
-                // page's notice settles, and kept nowhere (this client has no
-                // wiki of its own).
-                await Read(req).ConfigureAwait(false);
-                await SendJson(res, 200, new JsonObject { ["entries"] = new JsonArray(), ["saved"] = false }).ConfigureAwait(false);
-                return true;
+                {
+                    // Updating the wiki from the assistant's conversation now
+                    // (ingest.go's IngestNow): the new turns are written as a
+                    // record under raw/sessions/ and the assistant's agent is
+                    // asked to ingest it.
+                    await Read(req).ConfigureAwait(false);
+                    var (started, error) = await System.Threading.Tasks.Task.Run(() =>
+                        AssistantIngest.IngestNow(manager, catalog, assistants, dir, "")).ConfigureAwait(false);
+                    if (error != null)
+                    {
+                        await Text(res, 400, error).ConfigureAwait(false);
+                        return true;
+                    }
+                    await SendJson(res, 200, new JsonObject { ["started"] = started }).ConfigureAwait(false);
+                    return true;
+                }
             case "message" when m == "POST":
                 // A message to an assistant opens (or continues) a session in
                 // its folder; this client starts a plain new session there.

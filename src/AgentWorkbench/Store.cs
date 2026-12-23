@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,agent TEXT,cwd TEXT,titl
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT,kind TEXT,data TEXT,time TEXT);
 CREATE TABLE IF NOT EXISTS routines(id TEXT PRIMARY KEY,data TEXT NOT NULL,created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS routine_runs(id TEXT PRIMARY KEY,routine TEXT NOT NULL,started TEXT NOT NULL,data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_changes(id TEXT PRIMARY KEY,started TEXT NOT NULL,data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);
 CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine,started);");
         RepairMovedEvents();
@@ -512,5 +513,49 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
             }
         }
         return list;
+    }
+
+    // --- assistant changes (ingest / background runs, assistant_background.go) ---
+
+    public void SaveChange(JsonObject change)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"INSERT INTO assistant_changes(id,started,data) VALUES($id,$started,$data)
+ON CONFLICT(id) DO UPDATE SET data=excluded.data";
+            cmd.Parameters.AddWithValue("$id", Json.Str(change["id"]));
+            cmd.Parameters.AddWithValue("$started", Json.Str(change["started"]));
+            cmd.Parameters.AddWithValue("$data", Json.Dump(change));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public List<JsonObject> Changes(int limit = 50)
+    {
+        var list = new List<JsonObject>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM assistant_changes ORDER BY started DESC, rowid DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$n", limit);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o) list.Add(o);
+            }
+        }
+        return list;
+    }
+
+    public JsonObject? GetChange(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM assistant_changes WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteScalar() is string s ? Json.Parse(s) : null;
+        }
     }
 }
