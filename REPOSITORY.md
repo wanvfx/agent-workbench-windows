@@ -1,7 +1,7 @@
 # 仓库关系与构建说明
 
 > **给人和 AI 看的唯一事实来源。** 先读这一份，再动代码。
-> 最后更新：2026-12-23（pin 到 v0.11.1 / `34dd0f0` 之后）
+> 最后更新：2026-12-23（七项功能已移植进客户端之后）
 > 维护规则：每次发布或移植功能后，更新第八节的功能清单和第十节的变更记录。
 
 ---
@@ -253,21 +253,21 @@ py -3 scripts/check_upstream.py --json   # 给脚本用
 
 ## 八、功能差异（截至 2026-12-23）
 
-### 8.1 Go 上游有、Windows 客户端**还没有**
+### 8.1 上游 `v0.9.0`→`v0.11.1` 的七项功能：**已移植**
 
-这些是上游 `v0.9.0` 到 `v0.11.1` 新增的，**只存在于 Go 仓库**（当前 pin `v0.11.1` = `34dd0f0` 已包含全部七项）：
+2026-12-23 全部移植进客户端（提交 `4c71878`）。两边现在都有：
 
 | 功能 | Go 上游 | Windows 客户端 |
 | --- | --- | --- |
-| 只读知识库浏览器（页面/反向链接/大纲/搜索/关系图/媒体） | ✅ `internal/workbench/wiki.go` + `web/src/wiki/` | ❌ 没有 `web/src/wiki/`，没有 `/api/wiki` |
-| 侧栏 Knowledge 分区置顶 | ✅ | ❌ |
-| 知识库分组折叠 | ✅ | ❌ |
-| 折叠回复工作过程 + 双语偏好 | ✅ | ❌ |
-| 撰写消息时预热 Codex/Antigravity | ✅ `internal/workbench/warm.go` + `/api/engines/warm` | ❌ 没有 `/api/engines/warm` |
-| 知识库关系图触屏手势 + 缩放控件 | ✅ | ❌ |
-| 知识库侧栏可调宽度 | ✅ | ❌ |
+| 只读知识库浏览器（页面/反向链接/大纲/搜索/关系图/媒体） | ✅ `internal/workbench/wiki.go` | ✅ `src/AgentWorkbench/Wiki.cs` + `web/src/wiki/` |
+| 侧栏 Knowledge 分区置顶 | ✅ | ✅ `Sidebar.tsx` 顶部 |
+| 知识库分组折叠 | ✅ | ✅ `WikiView.tsx` + `groups.test.tsx` |
+| 折叠回复工作过程 + 双语偏好 | ✅ | ✅ `transcript/details.ts` + `DetailToggles.tsx` |
+| 撰写消息时预热 Codex/Antigravity | ✅ `internal/workbench/warm.go` | ✅ `src/AgentWorkbench/Warm.cs` + `lib/warm.ts` |
+| 知识库关系图触屏手势 + 缩放控件 | ✅ | ✅ `Graph.tsx` |
+| 知识库侧栏可调宽度 | ✅ | ✅ `columns.ts` + `ResizeHandle` |
 
-**这意味着**：`UPSTREAM.md` 写 `pinned-tag: v0.11.1` 只表示「我们参考到那个版本」，**不表示客户端已经实现了那些功能**。要让用户真正用上，必须在 `src/AgentWorkbench/Server.cs` 加接口、在 `web/src/` 加组件。
+**但 `pinned-tag` 仍然不是功能清单**：它只表示「我们参考到那个版本」。新增功能必须在 `src/AgentWorkbench/` 有实现、`web/src/` 有界面，才算客户端具备。
 
 ### 8.2 Windows 客户端有、Go 上游没有
 
@@ -312,16 +312,27 @@ py -3 scripts/check_upstream.py --json   # 给脚本用
 | Go 仓库 `F:\开发中\agent-workbench` | 在 `main` 的 `36e5576`，领先 `origin/main` 17 个提交，**未推送**（上游仓库我们无写权限） |
 | Windows 客户端 `F:\agent-workbench-windows` | **没有这些功能**；pin 为 `34dd0f0`（`v0.11.1`），已发布 `client-v0.10.0-20261223-53d3123` 和 `client-v0.11.1-20261223-34dd0f0` |
 
-### 9.3 下次要做什么
+### 9.3 移植进 Windows 客户端（2026-12-23，提交 `4c71878`）
 
-若要把这些功能真正做进 Windows 客户端，按这个顺序：
+按这个顺序完成，每步都单独验证：
 
-1. `Server.cs` 加 `/api/wiki`（GET 列表、`wiki/media` 只读媒体、ETag/304、405 写拒绝、路径越界拒绝）。
-2. `web/src/wiki/` 从 Go 仓库移植 `model.ts`、`layout.ts`、`columns.ts`、`WikiView.tsx`、`Graph.tsx`、`wiki.css`。
-3. `web/src/i18n/parts/wiki.ts` 与 `work.ts` 合并进客户端词典（客户端现有 12 个 part，Go 有 13 个，多出的正是这两个新 part）。
-4. `Server.cs` 加 `/api/engines/warm` 与 `/api/engines/starting`，预热逻辑移植 `warm.go`。
-5. 侧栏加 Knowledge 分区，置顶。
-6. `Directory.Build.props` 升版本号，走 `release-tag.yml` 发布。
+| 步骤 | 落点 | 验证 |
+| --- | --- | --- |
+| `/api/wiki` 与 `/api/wiki/media` | `src/AgentWorkbench/Wiki.cs`、`Server.cs` 路由 | `WikiTests` 8 项 |
+| `/api/engines/warm` 与 `starting` | `src/AgentWorkbench/Warm.cs`、`Manager.AttachWarm`、`Create` 接管 | `WarmTests` 8 项 |
+| `web/src/wiki/` 六个模块 | `model.ts`、`layout.ts`、`columns.ts`、`WikiView.tsx`、`Graph.tsx`、`wiki.css` | `vitest` 32 项 |
+| 侧栏 Knowledge 置顶 | `Sidebar.tsx` + `sidebar.wiki` 词条 | 浏览器冒烟 |
+| 折叠回复工作过程 | `transcript/details.ts`、`WorkRow`、`DetailToggles.tsx`、设置页 | `details.test.tsx` 14 项 |
+| 预热接线 | `lib/warm.ts`、`newsession/engineStart.ts`、`NewSession.tsx` | 浏览器冒烟 |
+| 词典 | `i18n/parts/wiki.ts`、`work.ts` 注册进 `PARTS` | `i18n.test.ts` |
+
+移植时改了五处客户端特有的地方，**不要照抄 Go 版**：
+
+1. `lib/base.ts` 的 `apiUrl` / `storageKey` 在客户端不存在：直接用 `/api/...` 路径与 `localStorage` 原键。
+2. `ResizeHandle` 的签名不同：客户端没有 `limits` 属性，`onCommit` 只收一个参数。
+3. `Env` 类型不同：客户端的 `thumb(path, base, stamp)` 取代了 Go 的 `media(...)` 四参数。
+4. `summarize.ts` 没有导出 `firstLine`：在 `details.ts` 内置了一份。
+5. `reducer.ts` 缺时间继承：`Draft.upsert` / `replace` / `native` 分支补上 `time`，否则流式回复的时间不对。
 
 ---
 
@@ -344,3 +355,4 @@ py -3 scripts/check_upstream.py --json   # 给脚本用
 | 2026-12-23 | 初版。记录两个仓库的关系、构建、发布、功能差异，以及 v0.9.0→v0.11.1 的适配过程。 |
 | 2026-12-23 | 远端 `upstream.yml` 已把 pin 自动推进到 `34dd0f0`（`v0.11.1`）；本文档随之更正 pin 事实与功能覆盖范围。 |
 | 2026-12-23 | 记录自动 pin 不触发发布的故障，以及手动触发 `release-tag.yml` 的恢复步骤；补发 `client-v0.11.1-20261223-34dd0f0`。 |
+| 2026-12-23 | 七项功能移植进客户端（`4c71878`）：`Wiki.cs`、`Warm.cs`、`web/src/wiki/`、折叠回复、预热接线、Knowledge 置顶。C# 31 项、前端 612 项、浏览器 21 + 11 项全通过。 |
