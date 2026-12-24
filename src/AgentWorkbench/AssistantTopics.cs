@@ -155,6 +155,29 @@ internal static class AssistantTopics
         return CurrentTopic(m, store, dir, a, DateTime.Now);
     }
 
+    // TurnEnded marks a continuous assistant's topic for a new one once a
+    // turn leaves its context past ContextLimit (assistant.go's
+    // assistantTurnEnded).
+    public const double ContextLimit = 0.6;
+
+    public static void TurnEnded(Manager m, string id, string cwd, double used, double window)
+    {
+        if (window <= 0 || used / window < ContextLimit) return;
+        foreach (var a in new Assistants(m.Store).All())
+        {
+            if (Json.Str(a["sessions"]) != "continuous") continue;
+            var dir = Json.Str(a["dir"]);
+            var path = Path.Combine(Agents.Home("assistants"), dir);
+            if (!string.Equals(path.TrimEnd('\\'), cwd.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+            var st = TopicState(m.Store, dir);
+            if (st.Current == id && !st.RotateNext)
+            {
+                st.RotateNext = true;
+                SaveTopic(m.Store, dir, st);
+            }
+        }
+    }
+
     // NewTopicFor starts a new topic for a continuous assistant now.
     public static string? NewTopicFor(Manager m, Store store, Assistants assistants, string dir)
     {

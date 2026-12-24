@@ -9,6 +9,7 @@ namespace AgentWorkbench.Tests;
 // AssistantTopicsTests covers a continuous assistant's ongoing conversation:
 // the state, the topic day, starting a new topic, and that a per-task
 // assistant has none.
+[Collection("wiki-home")]
 public sealed class AssistantTopicsTests : IDisposable
 {
     private readonly string dir;
@@ -103,6 +104,35 @@ public sealed class AssistantTopicsTests : IDisposable
         Assert.Equal(s.ID, AssistantTopics.TopicNow(m, m.Store, assistants, "notes"));
     }
 
+
+    [Fact]
+    public void A_turn_past_the_context_limit_marks_the_topic_for_rotation()
+    {
+        var (a, err) = assistants.New("Notes", "notes", "claude", "continuous");
+        Assert.Null(err);
+        var notesDir = Path.Combine(Agents.Home("assistants"), "notes");
+        Directory.CreateDirectory(notesDir);
+        var s = m.Create("claude", notesDir, "Topic", "", null);
+        AssistantTopics.SaveTopic(m.Store, "notes", new AssistantTopics.State { Current = s.ID });
+        // Under the limit: nothing.
+        AssistantTopics.TurnEnded(m, s.ID, notesDir, 100000, 200000);
+        Assert.False(AssistantTopics.TopicState(m.Store, "notes").RotateNext);
+        // Past it: the topic turns over on the next message.
+        AssistantTopics.TurnEnded(m, s.ID, s.Cwd, 130000, 200000);
+        Assert.True(AssistantTopics.TopicState(m.Store, "notes").RotateNext);
+    }
+
+    [Fact]
+    public void Switching_to_continuous_starts_a_new_topic()
+    {
+        var (a, err) = assistants.New("Notes", "notes", "claude", "per-task");
+        Assert.Null(err);
+        AssistantTopics.SaveTopic(m.Store, "notes", new AssistantTopics.State { Current = "old", Previous = ["older"] });
+        assistants.Patch("notes", new JsonObject { ["sessions"] = "continuous" });
+        var st = AssistantTopics.TopicState(m.Store, "notes");
+        Assert.Equal("", st.Current);
+        Assert.Equal(["older", "old"], st.Previous);
+    }
     public void Dispose()
     {
         m.Dispose();

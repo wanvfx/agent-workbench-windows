@@ -197,6 +197,17 @@ internal sealed partial class Manager
         }
         r.Turn = false;
         r.TurnId = "";
+        // The context the turn left: a continuous assistant's topic turns
+        // over once a turn leaves its context past the limit (queue.go's
+        // turnEnded → assistantTurnEnded).
+        if (r.ContextWindow > 0)
+        {
+            var used = r.ContextUsed;
+            var window = r.ContextWindow;
+            var cwd = r.Session.Cwd;
+            var ended = r.Session.ID;
+            _ = Task.Run(() => AssistantTopics.TurnEnded(this, ended, cwd, used, window));
+        }
         r.Session.Status = failed ? "idle" : "idle";
         r.Last = DateTime.UtcNow;
         Store.Save(r.Session);

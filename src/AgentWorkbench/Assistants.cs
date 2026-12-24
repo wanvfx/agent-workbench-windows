@@ -151,6 +151,7 @@ internal sealed class Assistants
         // which is not what an edit is.
         var a = dir == "main" ? Ensure(dir) : Load(dir);
         if (a == null) return null;
+        var was = Json.Str(a["sessions"]);
         foreach (var kv in change)
         {
             if (kv.Key == "options" && kv.Value is JsonObject incoming)
@@ -166,6 +167,12 @@ internal sealed class Assistants
             a[kv.Key] = kv.Value?.DeepClone();
         }
         Save(dir, a);
+        // Switched to one ongoing conversation: whatever topic there was is
+        // over (assistant.go's UpdateAssistant: switched && continuous).
+        if (was != "continuous" && Json.Str(a["sessions"]) == "continuous")
+        {
+            AssistantTopics.NewTopic(store, dir, AssistantTopics.TopicState(store, dir), null);
+        }
         return a;
     }
 

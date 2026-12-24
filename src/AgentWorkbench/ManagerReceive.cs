@@ -281,6 +281,10 @@ internal sealed partial class Manager
         }
         if (type == "assistant")
         {
+            // Each reply of the main conversation says how much context it
+            // was given (telemetry.go's track): a subagent's replies have
+            // their own context.
+            if (v["parent_tool_use_id"] == null) ClaudeContext(r, Json.Obj(v["message"]));
             var text = ClaudeText(Json.Obj(v["message"])["content"]);
             if (text.Length > 0)
             {
@@ -291,6 +295,7 @@ internal sealed partial class Manager
         }
         if (type == "result")
         {
+            ClaudeResult(r, v);
             Emit(r.Session.ID, "native", v);
             var failed = Json.Bool(v["is_error"]) && !r.Interrupted;
             EndTurn(r, failed);
@@ -303,6 +308,52 @@ internal sealed partial class Manager
         }
         // prompt_suggestion and anything newer: the page decides what to keep.
         Emit(r.Session.ID, "native", v);
+    }
+
+    // ClaudeContext: a reply's input tokens (plus cache read and write) are
+    // the context it was given; the model in use is kept for the result's
+    // window (telemetry.go's claudeContextUsed).
+    private void ClaudeContext(Runtime r, JsonObject msg)
+    {
+        var model = Json.Str(msg["model"]);
+        if (model == "<synthetic>") return;
+        if (model.Length > 0) r.Effective.Model = model;
+        var u = Json.Obj(msg["usage"]);
+        if (u["input_tokens"] == null) return;
+        var used = Json.Num(u["input_tokens"]) + Json.Num(u["cache_read_input_tokens"]) + Json.Num(u["cache_creation_input_tokens"]);
+        if (used <= 0) return;
+        r.ContextUsed = used;
+        if (r.ContextWindow <= 0 && model.Length > 0)
+        {
+            // A window learned from an earlier turn of this model.
+            if (double.TryParse(Store.Get("context-window:" + model), out var w) && w > 0) r.ContextWindow = w;
+        }
+    }
+
+    // ClaudeResult: a result's modelUsage names the context window of the
+    // model in use, or the largest one named (telemetry.go's claudeWindow).
+    private void ClaudeResult(Runtime r, JsonObject v)
+    {
+        var models = Json.Obj(v["modelUsage"]);
+        if (models.Count == 0) return;
+        var w = 0.0;
+        if (r.Effective.Model.Length > 0 && models[r.Effective.Model] is { } mine) w = Json.Num(Json.Obj(mine)["contextWindow"]);
+        if (w <= 0)
+        {
+            foreach (var kv in models)
+            {
+                var x = Json.Num(Json.Obj(kv.Value)["contextWindow"]);
+                if (x > w) w = x;
+            }
+        }
+        if (w > 0)
+        {
+            r.ContextWindow = w;
+            if (r.Effective.Model.Length > 0)
+            {
+                Store.Set("context-window:" + r.Effective.Model, w.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
     }
 
     private static string ClaudeText(JsonNode? content)
@@ -414,6 +465,18 @@ internal sealed partial class Manager
                 Emit(r.Session.ID, "native", v);
                 EndTurn(r, Json.Str(done["status"]) is "failed" or "interrupted");
                 return;
+            case "thread/tokenUsage/updated":
+                {
+                    // Codex says how much context the thread was given and
+                    // its window (telemetry.go's track).
+                    var p = Json.Obj(v["params"]);
+                    var u = Json.Obj(p["tokenUsage"]);
+                    r.ContextUsed = Json.Num(Json.Obj(u["last"])["inputTokens"]);
+                    var w = Json.Num(u["modelContextWindow"]);
+                    if (w > 0) r.ContextWindow = w;
+                    Emit(r.Session.ID, "native", v);
+                    return;
+                }
             case "thread/settings/updated":
                 r.Effective = Options.From(Json.Obj(Json.Obj(v["params"])["settings"]));
                 Emit(r.Session.ID, "native", v);

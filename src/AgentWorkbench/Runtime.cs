@@ -31,6 +31,11 @@ internal sealed class Runtime
     // when it ends (queue.go's routineRun / steeredTags).
     public string TurnTag { get; set; } = "";
     public List<string> SteeredTags { get; } = [];
+    // How much context the last turn was given, and the model's window: a
+    // continuous assistant's topic turns over when a turn leaves its context
+    // past topicContext (telemetry.go's r.context, queue.go's turnEnded).
+    public double ContextUsed { get; set; }
+    public double ContextWindow { get; set; }
     public Options Options { get; set; } = new();
     public Options Effective { get; set; } = new();
     // The goal, as the agent reports it: active until met or cancelled
