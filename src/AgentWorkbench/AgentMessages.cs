@@ -37,6 +37,10 @@ internal sealed class AgentMessage
     public string Answered { get; set; } = "";
     public bool Auto { get; set; }
     public string Outgoing { get; set; } = "";
+    // Until it replies, the receiver's last reply of its latest turn, and how
+    // that turn ended when it did not end well: what the fallback forwards.
+    public string LastWords { get; set; } = "";
+    public string LastEnd { get; set; } = "";
 
     public JsonObject ToJson()
     {
@@ -63,6 +67,8 @@ internal sealed class AgentMessage
         if (Root.Length > 0) o["root"] = Root;
         if (Answered.Length > 0) o["answered"] = Answered;
         if (Auto) o["auto"] = true;
+        if (LastWords.Length > 0) o["lastWords"] = LastWords;
+        if (LastEnd.Length > 0) o["lastEnd"] = LastEnd;
         if (Outgoing.Length > 0) o["outgoing"] = Outgoing;
         return o;
     }
@@ -89,11 +95,13 @@ internal sealed class AgentMessage
         Created = Json.Str(o["created"]),
         Answered = Json.Str(o["answered"]),
         Auto = Json.Bool(o["auto"]),
+        LastWords = Json.Str(o["lastWords"]),
+        LastEnd = Json.Str(o["lastEnd"]),
         Outgoing = Json.Str(o["outgoing"]),
     };
 }
 
-internal static class AgentMessages
+internal static partial class AgentMessages
 {
     public const int DepthMax = 4;
     public const int RoundsMax = 20;
@@ -234,8 +242,33 @@ internal static class AgentMessages
         v.To = to.Trim();
         v.ToLabel = target.label;
         v.Status = "queued";
+        // To an assistant with a session per request, a sender that already
+        // talks with one of its sessions carries on there, so one piece of
+        // work stays in one conversation; --new starts another
+        // (agent_messages.go's followUp / conversationWith).
+        var continued = false;
+        if (from != null && target.dir.Length > 0 && !fresh)
+        {
+            var a = assistants.All().FirstOrDefault(x => Json.Str(x["dir"]) == target.dir);
+            if (a != null && Json.Str(a["sessions"]) != "continuous")
+            {
+                var sent = m.Store.AllMessages()
+                    .Where(x => x.From == from.ID && x.ToDir == target.dir && x.ToSession.Length > 0)
+                    .OrderBy(x => x.Created, StringComparer.Ordinal).ToList();
+                for (var i = sent.Count - 1; i >= 0; i--)
+                {
+                    var s = m.Get(sent[i].ToSession);
+                    if (s == null || s.Archived) continue;
+                    var at = AgentRoutes.AssistantOf(assistants, s.Cwd);
+                    if (at == null || Json.Str(at["dir"]) != target.dir) continue;
+                    target = new Target("", s.ID, target.label);
+                    continued = true;
+                    break;
+                }
+            }
+        }
         Save(m.Store, v);
-        var (state, ahead, err) = Deliver(m, assistants, v, target, fresh);
+        var (state, ahead, err) = Deliver(m, assistants, v, target, fresh).GetAwaiter().GetResult();
         if (err != null)
         {
             v.Status = "undeliverable";
@@ -248,10 +281,12 @@ internal static class AgentMessages
             ["state"] = state,
         };
         if (ahead > 0) res["ahead"] = ahead;
+        res["continued"] = continued;
+        res["started"] = from != null && target.dir.Length > 0 && !continued;
         return (res, null);
     }
 
-    private static (string state, int ahead, string? error) Deliver(Manager m, Assistants assistants, AgentMessage v, Target target, bool fresh)
+    private static async System.Threading.Tasks.Task<(string state, int ahead, string? error)> Deliver(Manager m, Assistants assistants, AgentMessage v, Target target, bool fresh)
     {
         var text = Header(v);
         string sid;
@@ -271,24 +306,29 @@ internal static class AgentMessages
                 v.ToSession = sid;
                 v.Status = "working";
                 Save(m.Store, v);
-                _ = m.Send(sid, text, null, false, false);
+                var res = await m.Send(sid, text, null, false, false, tag: "msg:" + v.ID).ConfigureAwait(false);
                 Handling[sid] = (v.ID, false, DateTime.UtcNow);
-                return ("sent", 0, null);
+                return (StateOf(res), 0, null);
             }
             sid = target.session;
             if (m.Get(sid) == null) return ("", 0, "the session does not exist: " + sid);
             v.ToSession = sid;
             v.Status = "working";
             Save(m.Store, v);
-            _ = m.Send(sid, text, null, false, false);
+            var res2 = await m.Send(sid, text, null, false, false, tag: "msg:" + v.ID).ConfigureAwait(false);
             Handling[sid] = (v.ID, false, DateTime.UtcNow);
-            return ("sent", 0, null);
+            return (StateOf(res2), 0, null);
         }
         catch (Exception ex)
         {
             return ("", 0, ex.Message);
         }
     }
+
+    // StateOf maps a steer result to the message state: steered into the
+    // running turn, queued behind it, or sent as a new turn.
+    private static string StateOf(SteerResult r) =>
+        r.Steered ? "steered" : r.Queued ? "queued" : "sent";
 
     // Header starts what the receiver gets: who sent it, its id, and how to
     // reply (agent_messages.go's messageHeader).
@@ -319,15 +359,45 @@ internal static class AgentMessages
             if (s.ID == v.From && v.From.Length > 0) return (null, "this session sent that message: reply answers messages sent to you");
             session = s.ID;
         }
-        if (v.ToSession.Length == 0) v.ToSession = session;
-        // A later reply adds to the earlier ones.
-        var answer = v.Status == "answered" && v.Reply.Length > 0 ? v.Reply + "\n\n" + text : text;
-        v.Status = "answered";
+        var (answer, err) = SendAnswer(m, assistants, v.ID, session, text, "answered", false);
+        return err != null ? (null, err) : (answer!.ToJson(), null);
+    }
+
+    // SendAnswer sends a reply back to where the message came from: the
+    // sender's session; when that is gone, its assistant's new session. auto:
+    // the receiver's last words, forwarded because it went idle without
+    // replying; dropped when a reply came meanwhile (agent_messages.go's
+    // sendAnswer).
+    public static (AgentMessage? message, string? error) SendAnswer(Manager m, Assistants assistants, string id, string from, string answer, string status, bool auto)
+    {
+        var v = Get(m.Store, id);
+        if (v == null) return (null, "no such message: " + id);
+        if (auto && v.Status != "working") return (v, null);
+        var text = ReplyText(v, from, answer, auto);
+        // Kept before it is sent: the sender's turn may start (and say it was
+        // delivered) before this returns.
+        if (v.Status == "answered" && v.Reply.Length > 0)
+        {
+            // A later reply adds to the earlier ones.
+            answer = v.Reply + "\n\n" + answer;
+        }
+        v.Status = status;
         v.Reply = answer;
-        v.Answered = Now();
-        v.Outgoing = ReplyText(v, session, text, false);
         v.ReplyStatus = "sending";
+        v.Outgoing = text;
+        v.Auto = v.Auto || auto;
+        v.Answered = Now();
+        if (v.ToSession.Length == 0) v.ToSession = from;
         Save(m.Store, v);
+        DeliverReply(m, assistants, v, text);
+        return (v, null);
+    }
+
+    // DeliverReply hands one reply (as replyText made it) to the sender: its
+    // session, or its assistant when the session is gone (agent_messages.go's
+    // deliverReply).
+    private static void DeliverReply(Manager m, Assistants assistants, AgentMessage v, string text)
+    {
         var replyTo = "";
         var replyStatus = "undeliverable";
         try
@@ -335,10 +405,9 @@ internal static class AgentMessages
             var dest = AnswerDestination(m, assistants, v);
             if (dest.session.Length > 0)
             {
-                _ = m.Send(dest.session, v.Outgoing, null, false, false);
+                _ = m.Send(dest.session, text, null, false, false, tag: "rep:" + v.ID);
                 replyTo = dest.session;
                 replyStatus = "queued";
-                Handling[dest.session] = (v.ID, true, DateTime.UtcNow);
             }
             else if (dest.dir.Length > 0)
             {
@@ -351,10 +420,9 @@ internal static class AgentMessages
                         var title = "Reply: " + (v.Text.Length > 40 ? v.Text[..40] : v.Text);
                         var ns = m.Create(Json.Str(a["agent"]), dir, title, "", null);
                         var q = v.Text.Length > 300 ? v.Text[..300] + "…" : v.Text;
-                        _ = m.Send(ns.ID, v.Outgoing + "\n\n(Workbench: it answers what " + Short(v.From) + " asked: \"" + q + "\")", null, false, false);
+                        _ = m.Send(ns.ID, text + "\n\n(Workbench: it answers what " + Short(v.From) + " asked: \"" + q + "\")", null, false, false, tag: "rep:" + v.ID);
                         replyTo = ns.ID;
                         replyStatus = "queued";
-                        Handling[ns.ID] = (v.ID, true, DateTime.UtcNow);
                     }
                 }
             }
@@ -363,10 +431,11 @@ internal static class AgentMessages
         {
             replyStatus = "undeliverable";
         }
-        v.ReplyTo = replyTo;
-        v.ReplyStatus = replyStatus;
-        Save(m.Store, v);
-        return (v.ToJson(), null);
+        Update(m.Store, v.ID, x =>
+        {
+            x.ReplyTo = replyTo;
+            if (x.ReplyStatus == "sending") x.ReplyStatus = replyStatus;
+        });
     }
 
     private static (string session, string dir) AnswerDestination(Manager m, Assistants assistants, AgentMessage v)

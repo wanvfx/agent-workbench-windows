@@ -333,15 +333,30 @@ internal sealed partial class Manager
 
     private void StopLocked(Runtime r, string status)
     {
+        // A stop ends what was queued for the session's turns and keeps its
+        // last words for the messages it never answered (queue.go's stop).
+        var stoppedTags = r.Queue.Select(q => q.Tag).Where(t => t.Length > 0).ToList();
+        var sessionId = r.Session.ID;
+        var hadWork = r.Turn || stoppedTags.Count > 0 || r.SteeredTags.Count > 0;
         r.Proc?.Stop();
         r.Proc = null;
         r.Ready = false;
         r.Turn = false;
+        r.TurnTag = "";
+        r.SteeredTags.Clear();
         r.Pending.Clear();
         r.AgyPrompts.Clear();
         r.Session.Status = status;
         Store.Save(r.Session);
         Emit(r.Session.ID, "status", r.Session.ToJson());
+        if (hadWork)
+        {
+            _ = Task.Run(() =>
+            {
+                foreach (var tag in stoppedTags) AgentMessages.EndTagged(this, tag, sessionId, "its session was stopped");
+                AgentMessages.NoteLastWords(this, sessionId, "", "its session was stopped", [], true);
+            });
+        }
     }
 
     // OnExit is the engine ending: what waits for the user is released, and

@@ -223,6 +223,11 @@ internal sealed partial class Manager
         return string.Join("\n\n", parts);
     }
 
+    // For the agent-message lifecycle: whether a receiver is idle, under the
+    // same lock every runtime field is read under.
+    public object Lock => mu;
+    public Runtime? FindRuntime(string id) => Find(id);
+
     private static string NowStamp() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
 }
 

@@ -308,6 +308,16 @@ internal sealed class Server : IDisposable
         }
         _ = Loop();
         WriteServerInfo();
+        // Agent messages: what was queued or on its way before this start
+        // goes again (queues live in memory), and a receiver idle without
+        // replying has its last words forwarded (agent_messages.go's
+        // recoverMessages / messageFallbackLoop).
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { AgentMessages.RecoverMessages(manager, assistants, started); }
+            catch (Exception) { /* the next message is a new one */ }
+        });
+        _ = System.Threading.Tasks.Task.Run(() => AgentMessages.RunFallbackLoop(manager, assistants, stop.Token));
     }
 
     // WriteServerInfo writes server.json into the data directory: how the
@@ -506,16 +516,9 @@ internal sealed class Server : IDisposable
         }
         if (rest == "targets" && m == "GET")
         {
-            var list = new JsonArray();
-            foreach (var a in assistants.All())
-            {
-                list.Add(new JsonObject { ["kind"] = "assistant", ["id"] = Json.Str(a["dir"]), ["name"] = Json.Str(a["name"]) });
-            }
-            foreach (var s in manager.Saved())
-            {
-                list.Add(new JsonObject { ["kind"] = "session", ["id"] = s.ID, ["name"] = s.Title });
-            }
-            await SendJson(res, 200, list).ConfigureAwait(false);
+            // The assistants and the latest sessions (all with all), as
+            // agent_messages.go's AgentTargets lists them.
+            await SendJson(res, 200, AgentMessages.Targets(manager, assistants, q["all"] == "1")).ConfigureAwait(false);
             return;
         }
         if (rest == "messages" && m == "POST")

@@ -26,6 +26,11 @@ internal sealed class Runtime
     public Dictionary<string, JsonObject> Pending { get; } = [];
     public List<Queued> Queue { get; } = [];
     public bool QueuePaused { get; set; }
+    // The tag of the message the current turn started for (a routine's run,
+    // an agent message), and the tags steered into it: what the turn handles
+    // when it ends (queue.go's routineRun / steeredTags).
+    public string TurnTag { get; set; } = "";
+    public List<string> SteeredTags { get; } = [];
     public Options Options { get; set; } = new();
     public Options Effective { get; set; } = new();
     // The goal, as the agent reports it: active until met or cancelled

@@ -186,6 +186,10 @@ internal sealed class Queued
     public required string ID { get; init; }
     public required string Text { get; init; }
     public List<string> Images { get; init; } = [];
+    // What the message is for (queue.go's routine): a routine's run
+    // ("routine:<run>") or an agent message ("msg:<id>" / "rep:<id>"), so the
+    // turn that handles it is known.
+    public string Tag { get; init; } = "";
 
     public JsonObject ToJson() => new()
     {

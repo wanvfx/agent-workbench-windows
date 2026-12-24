@@ -16,7 +16,7 @@ internal sealed partial class Manager
     // Send is one message from the page: a turn when the session is idle,
     // queued behind the running turn when the agent refuses to take it in
     // mid-turn, and a steer into the running turn when it does (steer.go).
-    public async Task<SteerResult> Send(string id, string text, IReadOnlyList<string>? images, bool queue, bool steer, bool now = false)
+    public async Task<SteerResult> Send(string id, string text, IReadOnlyList<string>? images, bool queue, bool steer, bool now = false, string tag = "")
     {
         var pics = Uploaded.Load(images ?? []);
         if (string.IsNullOrWhiteSpace(text) && pics.Count == 0)
@@ -53,16 +53,24 @@ internal sealed partial class Manager
             {
                 Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject { ["steered"] = true }));
                 SendPrompt(r, text, pics);
+                if (tag.Length > 0)
+                {
+                    r.SteeredTags.Add(tag);
+                    _ = Task.Run(() => AgentMessages.MessageStarted(this, tag));
+                }
                 return new SteerResult(true, false, false, "");
             }
             if (r.Turn || r.Pending.Count > 0 || queue)
             {
-                EnqueueLocked(r, text, pics, "");
+                EnqueueLocked(r, text, pics, tag);
                 return new SteerResult(false, true, false, r.Pending.Count > 0 ? "the agent is answering a request" : "the turn is running");
             }
             Emit(r.Session.ID, "user", UserShown(text, pics, new JsonObject()));
             r.Reply = "";
+            r.TurnTag = tag;
+            r.SteeredTags.Clear();
             BeginTurn(r);
+            if (tag.Length > 0) _ = Task.Run(() => AgentMessages.MessageStarted(this, tag));
             if (r.Session.Agent == "dsh")
             {
                 // DeepSeek Harness: one headless process per message.
@@ -193,6 +201,24 @@ internal sealed partial class Manager
         r.Last = DateTime.UtcNow;
         Store.Save(r.Session);
         Emit(r.Session.ID, "status", r.Session.ToJson());
+        // The messages this turn handled, and its last words for the fallback
+        // (queue.go's turn end): a receiver that never replies has them
+        // forwarded to the sender.
+        var handled = new List<string>();
+        foreach (var tag in new[] { r.TurnTag }.Concat(r.SteeredTags))
+        {
+            if (tag.StartsWith("msg:", StringComparison.Ordinal)) handled.Add(tag["msg:".Length..]);
+            else if (tag.StartsWith("rep:", StringComparison.Ordinal)) handled.Add(tag["rep:".Length..]);
+        }
+        var words = r.Reply;
+        var wasTagged = r.TurnTag.Length > 0 || r.SteeredTags.Count > 0;
+        var selfTurn = r.SelfTurn;
+        r.TurnTag = "";
+        r.SteeredTags.Clear();
+        if (wasTagged || selfTurn)
+        {
+            _ = Task.Run(() => AgentMessages.NoteLastWords(this, r.Session.ID, words, failed ? "the turn failed" : "", handled, selfTurn));
+        }
         if (failed)
         {
             // A failed turn pauses the queue: the next message would fail the
@@ -221,7 +247,7 @@ internal sealed partial class Manager
             }
             try
             {
-                await Send(r.Session.ID, next.Text, next.Images, false, false).ConfigureAwait(false);
+                await Send(r.Session.ID, next.Text, next.Images, false, false, tag: next.Tag).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex)
@@ -256,7 +282,7 @@ internal sealed partial class Manager
         {
             throw new InvalidOperationException($"the queue holds {QueueLimit} messages; wait for the turn");
         }
-        var q = new Queued { ID = Id.Next(), Text = text, Images = [.. pics.Select(p => p.ID)] };
+        var q = new Queued { ID = Id.Next(), Text = text, Images = [.. pics.Select(p => p.ID)], Tag = tag };
         r.Queue.Add(q);
         Emit(r.Session.ID, "queue", new JsonObject { ["items"] = Items(r), ["paused"] = r.QueuePaused });
     }
@@ -266,14 +292,22 @@ internal sealed partial class Manager
     // RemoveQueued takes a queued message out, by id.
     public void RemoveQueued(string id, string qid)
     {
+        string removedTag = "";
+        string sessionId = "";
         lock (mu)
         {
             if (Find(id) is not { } r)
             {
                 return;
             }
+            removedTag = r.Queue.FirstOrDefault(q => q.ID == qid)?.Tag ?? "";
+            sessionId = r.Session.ID;
             r.Queue.RemoveAll(q => q.ID == qid);
             Emit(r.Session.ID, "queue", new JsonObject { ["items"] = Items(r), ["paused"] = r.QueuePaused });
+        }
+        if (removedTag.Length > 0)
+        {
+            _ = Task.Run(() => AgentMessages.EndTagged(this, removedTag, sessionId, "the user removed it from the queue"));
         }
     }
 

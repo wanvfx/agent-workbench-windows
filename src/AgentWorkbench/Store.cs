@@ -705,4 +705,22 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
         }
         return list;
     }
+
+    // AllMessages lists every agent message, oldest first (the lifecycle
+    // sweeps filter them in memory: there are few).
+    public List<AgentMessage> AllMessages()
+    {
+        var list = new List<AgentMessage>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM agent_messages ORDER BY created";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o) list.Add(AgentMessage.FromJson(o));
+            }
+        }
+        return list;
+    }
 }
