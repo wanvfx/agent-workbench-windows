@@ -37,7 +37,7 @@ internal sealed class LocalAgent
     }
 
     // Authorized: a local address, no proxy header, and the token.
-    public bool Authorized(HttpListenerRequest req)
+    public bool Authorized(HttpReq req)
     {
         if (req.RemoteEndPoint?.Address is not { } remote || !LocalAddress(remote)) return false;
         foreach (var h in new[] { "Cf-Connecting-Ip", "X-Forwarded-For", "Forwarded", "Origin" })

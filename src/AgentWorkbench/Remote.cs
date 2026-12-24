@@ -94,7 +94,7 @@ internal sealed class Remote
     // IsThisComputer: a browser on this machine. A plain tunnel or proxy that
     // adds no headers still looks like one; for those, sign-in on this
     // computer can be turned on (LocalSignin).
-    public static bool IsThisComputer(HttpListenerRequest req)
+    public static bool IsThisComputer(HttpReq req)
     {
         var remote = req.RemoteEndPoint?.Address;
         if (remote == null || !IPAddress.IsLoopback(remote)) return false;
@@ -147,7 +147,7 @@ internal sealed class Remote
 
     // Allowed tells whether the request may be served at all: host name and
     // source address.
-    public bool Allowed(HttpListenerRequest req, string hostName) =>
+    public bool Allowed(HttpReq req, string hostName) =>
         AllowedHost(req.Url?.Host ?? "", req.RemoteEndPoint?.Address, hostName);
 
     // AllowedHost is Allowed without a request, for a test: host name,
@@ -167,7 +167,7 @@ internal sealed class Remote
     // Authenticated: this computer needs no sign-in unless LocalSignin is on;
     // another device needs a live session cookie (pairing) or valid Basic
     // credentials (password).
-    public bool Authenticated(HttpListenerRequest req, bool local)
+    public bool Authenticated(HttpReq req, bool local)
     {
         if (local && !LocalSignin) return true;
         var mode = Mode;
@@ -192,7 +192,7 @@ internal sealed class Remote
         }
     }
 
-    public bool CheckBasic(HttpListenerRequest req)
+    public bool CheckBasic(HttpReq req)
     {
         var header = req.Headers["Authorization"] ?? "";
         if (!header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase)) return false;
@@ -219,7 +219,7 @@ internal sealed class Remote
     }
 
     // TooMany says the client address has failed too often in the last minute.
-    public bool TooMany(HttpListenerRequest req) => TooManyFrom(req.RemoteEndPoint?.Address?.ToString() ?? "");
+    public bool TooMany(HttpReq req) => TooManyFrom(req.RemoteEndPoint?.Address?.ToString() ?? "");
 
     public bool TooManyFrom(string ip)
     {
@@ -232,7 +232,7 @@ internal sealed class Remote
         }
     }
 
-    private void Failed(HttpListenerRequest req)
+    private void Failed(HttpReq req)
     {
         var ip = req.RemoteEndPoint?.Address?.ToString() ?? "";
         lock (mu)
@@ -244,7 +244,7 @@ internal sealed class Remote
 
     // SignIn checks a pasted code (pairing) or credentials (password) and
     // returns the session token, or "" when it is wrong.
-    public string SignIn(HttpListenerRequest req, string code, string user, string pass) =>
+    public string SignIn(HttpReq req, string code, string user, string pass) =>
         SignInFrom(req.RemoteEndPoint?.Address?.ToString() ?? "", code, user, pass);
 
     // SignInFrom is SignIn without a request, for a test: the client address
@@ -279,7 +279,7 @@ internal sealed class Remote
 
     // SignOutOthers ends every session except the one the request carries and
     // says how many were ended.
-    public int SignOutOthers(HttpListenerRequest req)
+    public int SignOutOthers(HttpReq req)
     {
         var mine = req.Cookies[CookieName]?.Value ?? "";
         lock (mu)

@@ -400,7 +400,7 @@ internal static class Previews
     // workbench's own address, signed in by the grant in the path (files.go's
     // serveFiles). Sandboxed: the page gets an opaque origin of its own, except
     // a real PDF, which browsers show only unsandboxed.
-    public static async Task ServeFiles(HttpListenerContext ctx, string rest, string workbenchUrl)
+    public static async Task ServeFiles(HttpCtx ctx, string rest, string workbenchUrl)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -423,7 +423,7 @@ internal static class Previews
 
     // Serve answers /__preview/{id}/...: the grant signs the page in with a
     // cookie, then the file is served from its folder or the service proxied.
-    public static async Task Serve(HttpListenerContext ctx, string rest, string workbenchUrl)
+    public static async Task Serve(HttpCtx ctx, string rest, string workbenchUrl)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -512,7 +512,7 @@ internal static class Previews
     // ServeFile serves a file under the preview's root (preview.go's
     // serveFile): only regular files, only what mayServe allows, HTML in a
     // frame gets the panel's navigation script.
-    private static async Task ServeFile(HttpListenerContext ctx, Preview p, string tail, bool sandbox, string workbenchUrl)
+    private static async Task ServeFile(HttpCtx ctx, Preview p, string tail, bool sandbox, string workbenchUrl)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -590,7 +590,9 @@ internal static class Previews
             {
                 if (string.IsNullOrEmpty(priv)) continue;
                 var pf = Path.GetFullPath(priv);
-                if (full.StartsWith(pf, StringComparison.OrdinalIgnoreCase) || pf.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return true;
+                // holdsPrivate: the folder is, or holds, the home folder or the
+                // workbench's data folder (preview.go).
+                if (string.Equals(full, pf, StringComparison.OrdinalIgnoreCase) || pf.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return true;
             }
         }
         catch (Exception) { }
@@ -602,7 +604,7 @@ internal static class Previews
     // gets the navigation script; a page's absolute links are moved under the
     // preview's path (this client serves previews on its own origin under
     // /__preview/<id>/, there is no p-<id> host without a URL ACL).
-    private static async Task Proxy(HttpListenerContext ctx, Preview p, string tail)
+    private static async Task Proxy(HttpCtx ctx, Preview p, string tail)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -646,7 +648,11 @@ internal static class Previews
                 body = PreviewNav.WithNav(body);
                 nav = true;
             }
-            if (type is "text/html" or "text/css" && body.Length > 0)
+            // On a preview's own origin its root-relative links are already
+            // its own; only the /__preview/<id>/ path form needs them moved
+            // under the prefix.
+            var ownOrigin = p.URL.StartsWith("http://p-", StringComparison.Ordinal);
+            if (!ownOrigin && (type is "text/html" or "text/css") && body.Length > 0)
             {
                 var text = Encoding.UTF8.GetString(body);
                 text = RewriteLinks(text, prefix, type == "text/html");
@@ -690,7 +696,7 @@ internal static class Previews
         return text;
     }
 
-    private static async Task Text(HttpListenerResponse res, int status, string message)
+    private static async Task Text(HttpRes res, int status, string message)
     {
         var bytes = Encoding.UTF8.GetBytes(message);
         res.StatusCode = status;
@@ -720,7 +726,7 @@ internal static class PreviewNav
 
     // Framed: a request for a frame's page, or from a browser that does not say
     // what it is for (the script does nothing outside a frame).
-    public static bool Framed(System.Net.HttpListenerRequest r)
+    public static bool Framed(HttpReq r)
     {
         var dest = r.Headers["Sec-Fetch-Dest"] ?? "";
         return dest is "" or "iframe" or "frame";

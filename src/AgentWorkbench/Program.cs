@@ -23,7 +23,6 @@ Commands:
   doctor      check the agents and the platform
   version     print the version
   install     start the client at login, and now
-  install --urlacl   also register the URL ACL so previews get their own origins (asks for administrator once)
   uninstall   remove the login start (--purge also deletes data)
 
 Flags:
@@ -222,10 +221,6 @@ Flags:
         }
         Autostart.Install();
         Console.WriteLine($"starts at login; open {Autostart.Command}");
-        if (!urlAcl)
-        {
-            Console.WriteLine("run `AgentWorkbench.exe install --urlacl` once as administrator to give previews their own origins (p-<id>.localhost:PORT)");
-        }
         return 0;
     }
 

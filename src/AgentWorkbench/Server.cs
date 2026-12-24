@@ -4,6 +4,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -22,7 +28,10 @@ internal sealed class Server : IDisposable
     private const string SessionCookie = "aw_session";
     private const string HostName = "agent.localhost";
 
-    private HttpListener listener;
+    // Kestrel serves the handlers (Http.cs): it binds its own socket, so a
+    // preview's origin (p-<id>.<page host>:<port>) needs no URL ACL.
+    private WebApplication? app;
+    private bool bindAll;
     private readonly Manager manager;
     // Runs the routines that fall due (routine.go's RunRoutines).
     private readonly RoutineScheduler routines;
@@ -64,40 +73,13 @@ internal sealed class Server : IDisposable
         this.port = port;
         loopback = listenHost is "0.0.0.0" or "127.0.0.1" or "localhost" or "[::]" or "::";
         Url = $"http://{HostName}:{port}";
-        listener = new HttpListener();
-        var bindAll = listenHost is "0.0.0.0" or "::" or "[::]" or "+" or "*";
+        bindAll = listenHost is "0.0.0.0" or "::" or "[::]" or "+" or "*";
         if (bindAll)
         {
-            // Other devices reach it: one prefix for every address. http.sys
-            // needs a URL ACL for "+" (netsh http add urlacl url=http://+:PORT/
-            // user=Everyone); a non-elevated client falls back to loopback and
-            // says so.
-            try
-            {
-                listener.Prefixes.Add($"http://+:{port}/");
-                loopback = false;
-                remote.BindAll = true;
-            }
-            catch (Exception)
-            {
-                listener = new HttpListener();
-                listener.Prefixes.Add($"http://localhost:{port}/");
-                listener.Prefixes.Add($"http://{HostName}:{port}/");
-                loopback = true;
-            }
-        }
-        else if (loopback)
-        {
-            // One prefix for every host name when a URL ACL for the port is
-            // registered (netsh http add urlacl url=http://+:PORT/ user=Everyone,
-            // "AgentWorkbench.exe install --urlacl"): previews then get origins
-            // of their own (p-<id>.<page host>:PORT) as in Go. Without the ACL
-            // the start is refused and Start falls back to localhost.
-            listener.Prefixes.Add($"http://+:{port}/");
-        }
-        else
-        {
-            listener.Prefixes.Add($"http://{listenHost}:{port}/");
+            // Other devices reach it: every address, and remote access decides
+            // who is served (access.go).
+            remote.BindAll = true;
+            loopback = false;
         }
         stopToken = Id.Next();
         KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
@@ -280,45 +262,36 @@ internal sealed class Server : IDisposable
 
     public void Start()
     {
+        // Kestrel binds its own socket: any Host name reaches Handle (a
+        // preview's p-<id>.<page host>:<port> included), with no URL ACL and
+        // no administrator.
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(o =>
+        {
+            if (bindAll) o.ListenAnyIP(port);
+            else o.ListenLocalhost(port);
+        });
+        var built = builder.Build();
+        built.UseWebSockets();
+        built.Run(ctx => Handle(new HttpCtx(ctx)));
         try
         {
-            listener.Start();
+            built.StartAsync().GetAwaiter().GetResult();
         }
-        catch (HttpListenerException ex) when (ex.ErrorCode == 5 && loopback)
+        catch (Exception ex)
         {
-            // agent.localhost needs a URL ACL (admin), which a non-elevated
-            // client does not have; localhost is the one loopback name
-            // HttpListener admits without it. Falling back loses nothing: the
-            // Host check in Handle still refuses any other name, so DNS
-            // rebinding is still blocked, and the page is told the localhost
-            // URL it must use. No log line — this is the expected path, not an
-            // error, and it would repeat on every start.
-            listener.Close();
-            listener = new HttpListener();
-            listener.Prefixes.Add($"http://localhost:{port}/");
-            Url = $"http://localhost:{port}";
-            StartOrExplain();
+            try { built.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch (Exception) { }
+            if (ex is System.IO.IOException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                throw new InvalidOperationException($"端口 {port} 已被其他程序占用（可能是 Go 版 agent-workbench），请用 --port 指定其他端口。", ex);
+            }
+            throw;
         }
-        catch (HttpListenerException ex) when (ex.ErrorCode == 5 && remote.BindAll)
-        {
-            // http://+:PORT/ needs a URL ACL (admin). Without one, bind this
-            // computer only and say how to open it to other devices.
-            Log.Info("wildcard listen needs a URL ACL: netsh http add urlacl url=http://+:" + port + "/ user=Everyone; falling back to this computer only");
-            listener.Close();
-            listener = new HttpListener();
-            listener.Prefixes.Add($"http://localhost:{port}/");
-            Url = $"http://localhost:{port}";
-            remote.BindAll = false;
-            loopback = true;
-            StartOrExplain();
-        }
-        catch (HttpListenerException ex)
-        {
-            throw Explain(ex);
-        }
-        _ = Loop();
-        wildcard = listener.Prefixes.Any(p => p.StartsWith("http://+:", StringComparison.Ordinal));
-        Previews.SubdomainOrigins = wildcard;
+        app = built;
+        // Every host name is accepted: previews get origins of their own.
+        wildcard = true;
+        Previews.SubdomainOrigins = true;
         Previews.SetStore(manager.Store);
         Previews.CurrentUrl = Url;
         WriteServerInfo();
@@ -363,50 +336,10 @@ internal sealed class Server : IDisposable
         }
     }
 
-    private void StartOrExplain()
-    {
-        try
-        {
-            listener.Start();
-        }
-        catch (HttpListenerException ex)
-        {
-            throw Explain(ex);
-        }
-    }
-
-    private InvalidOperationException Explain(HttpListenerException ex) => ex.ErrorCode switch
-    {
-        32 or 183 => new InvalidOperationException($"端口 {port} 已被其他程序占用（可能是 Go 版 agent-workbench），请用 --port 指定其他端口。", ex),
-        5 => new InvalidOperationException($"没有权限监听端口 {port}：需要 URL ACL（netsh http add urlacl）或以管理员运行。", ex),
-        _ => new InvalidOperationException($"无法监听端口 {port}：{ex.Message}", ex),
-    };
-
-    private async Task Loop()
-    {
-        while (listener.IsListening)
-        {
-            HttpListenerContext ctx;
-            try
-            {
-                ctx = await listener.GetContextAsync().ConfigureAwait(false);
-            }
-            catch (HttpListenerException)
-            {
-                return;
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
-            }
-            _ = Task.Run(() => Handle(ctx));
-        }
-    }
-
     // LocalAgentApi serves the command on this computer (local_agent.go):
     // what an agent may do here without the page's sign-in, admitted only by
     // LocalAgent.Authorized. For now the user's own repository of assistants.
-    private async Task LocalAgentApi(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    private async Task LocalAgentApi(HttpReq req, HttpRes res, string rest, string m)
     {
         // local_agent.go's localAgentAPI: the agents' own commands (an agent
         // in a session runs agent-workbench routine add / session new / …).
@@ -592,7 +525,7 @@ internal sealed class Server : IDisposable
     // OriginAllowed: a change may come from the workbench's own origin, the
     // origin the request was made to, or an address listed in Settings
     // (auth.go originAllowed).
-    private bool OriginAllowed(HttpListenerRequest req, string origin)
+    private bool OriginAllowed(HttpReq req, string origin)
     {
         if (string.Equals(origin, Url, StringComparison.OrdinalIgnoreCase)) return true;
         var reqOrigin = $"{(req.IsSecureConnection ? "https" : "http")}://{req.Url?.Authority}";
@@ -617,7 +550,7 @@ internal sealed class Server : IDisposable
     }
 
 
-    private async Task Handle(HttpListenerContext ctx)
+    private async Task Handle(HttpCtx ctx)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -733,7 +666,7 @@ internal sealed class Server : IDisposable
         }
     }
 
-    private static async Task Text(HttpListenerResponse res, int status, string body)
+    private static async Task Text(HttpRes res, int status, string body)
     {
         res.StatusCode = status;
         res.ContentType = "text/plain; charset=utf-8";
@@ -742,7 +675,7 @@ internal sealed class Server : IDisposable
         await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
     }
 
-    private static async Task SendJson(HttpListenerResponse res, int status, JsonNode? body)
+    private static async Task SendJson(HttpRes res, int status, JsonNode? body)
     {
         res.StatusCode = status;
         res.ContentType = "application/json";
@@ -751,7 +684,7 @@ internal sealed class Server : IDisposable
         await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
     }
 
-    private static async Task<JsonObject> Read(HttpListenerRequest req)
+    private static async Task<JsonObject> Read(HttpReq req)
     {
         using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
         var text = await reader.ReadToEndAsync().ConfigureAwait(false);
@@ -761,7 +694,7 @@ internal sealed class Server : IDisposable
     // Api is the whole route table, one prefix per feature, as server.go's
     // switch is: a path belongs to the thing it names, and a GET that changes
     // nothing is served without a body.
-    private async Task Api(HttpListenerContext ctx, HttpListenerRequest req, HttpListenerResponse res, string path)
+    private async Task Api(HttpCtx ctx, HttpReq req, HttpRes res, string path)
     {
         var m = req.HttpMethod;
         var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
@@ -1916,7 +1849,7 @@ internal sealed class Server : IDisposable
         };
     }
 
-    private async Task CreateSession(HttpListenerRequest req, HttpListenerResponse res)
+    private async Task CreateSession(HttpReq req, HttpRes res)
     {
         var body = await Read(req).ConfigureAwait(false);
         var initial = Json.Str(body["initialMessage"]);
@@ -1959,7 +1892,7 @@ internal sealed class Server : IDisposable
         };
     }
 
-    private static async Task UploadImage(HttpListenerRequest req, HttpListenerResponse res)
+    private static async Task UploadImage(HttpReq req, HttpRes res)
     {
         if (req.ContentLength64 > 8 * 1024 * 1024)
         {
@@ -1979,7 +1912,7 @@ internal sealed class Server : IDisposable
         }
     }
 
-    private static async Task Upload(string id, HttpListenerResponse res)
+    private static async Task Upload(string id, HttpRes res)
     {
         var up = Uploaded.Load(id);
         if (up == null)
@@ -1992,7 +1925,7 @@ internal sealed class Server : IDisposable
 
     // Media serves an image a session wrote, from the path the reply names:
     // only what sniffs as a raster image, never SVG or HTML (server.go media).
-    private static async Task Media(HttpListenerRequest req, HttpListenerResponse res, string path)
+    private static async Task Media(HttpReq req, HttpRes res, string path)
     {
         if (path.Length == 0 || !File.Exists(path))
         {
@@ -2016,7 +1949,7 @@ internal sealed class Server : IDisposable
     // RoutinesApi serves /api/routines[/{id}[/runs|/run|/approve|/dismiss|/seen]]
     // (routine.go's routinesAPI). A routine is a scheduled message or command;
     // the scheduler in RoutineScheduler carries it out.
-    private async Task RoutinesApi(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    private async Task RoutinesApi(HttpReq req, HttpRes res, string rest, string m)
     {
         var parts = rest.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var id = parts.Length > 0 ? Uri.UnescapeDataString(parts[0]) : "";
@@ -2169,7 +2102,7 @@ internal sealed class Server : IDisposable
     // SideChatsApi serves /api/side-chats/{id}[/history|/live|/events|/send|
     // /interrupt|/reply|/close] (side.go's sideAPI). A side chat is a session
     // of its own; the list and creation live under the parent's route.
-    private async Task SideChatsApi(HttpListenerRequest req, HttpListenerResponse res, string[] parts, string m)
+    private async Task SideChatsApi(HttpReq req, HttpRes res, string[] parts, string m)
     {
         var id = Uri.UnescapeDataString(parts[1]);
         var action = parts.Length > 2 ? parts[2] : "";
@@ -2274,7 +2207,7 @@ internal sealed class Server : IDisposable
     // SideEvents is the side chat's own stream: its events, and the SideChat
     // status as a named "status" event whenever it changes (side.go's
     // sideStream). The main page's stream leaves side events out.
-    private async Task SideEvents(HttpListenerRequest req, HttpListenerResponse res, string id)
+    private async Task SideEvents(HttpReq req, HttpRes res, string id)
     {
         var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
         var cursor = long.TryParse(q["after"], out var a) && a > 0 ? a : 0;
@@ -2293,7 +2226,7 @@ internal sealed class Server : IDisposable
         var lastPing = DateTime.UtcNow;
         try
         {
-            while (listener.IsListening)
+            while (!stop.IsCancellationRequested)
             {
                 var events = manager.Store.EventsAfter(cursor, 100);
                 foreach (var e in events)
@@ -2328,7 +2261,7 @@ internal sealed class Server : IDisposable
     }
 
 
-    private static async Task WikiView(HttpListenerRequest req, HttpListenerResponse res)
+    private static async Task WikiView(HttpReq req, HttpRes res)
     {
         var root = Wiki.Root(out var problem);
         if (root == null)
@@ -2363,7 +2296,7 @@ internal sealed class Server : IDisposable
 
     // WikiMedia serves one of the wiki's images or videos, by a path relative
     // to the wiki, with the same sandboxing /api/media gives a session's.
-    private static async Task WikiMedia(HttpListenerRequest req, HttpListenerResponse res, string path)
+    private static async Task WikiMedia(HttpReq req, HttpRes res, string path)
     {
         var root = Wiki.Root(out var problem);
         if (root == null)
@@ -2408,7 +2341,7 @@ internal sealed class Server : IDisposable
         await Bytes(res, mime, data).ConfigureAwait(false);
     }
 
-    private static async Task Bytes(HttpListenerResponse res, string mime, byte[] data)
+    private static async Task Bytes(HttpRes res, string mime, byte[] data)
     {
         res.StatusCode = 200;
         res.ContentType = mime;
@@ -2578,7 +2511,7 @@ internal sealed class Server : IDisposable
 
     // AssistantRoute answers the per-assistant calls: {dir} itself (PATCH),
     // and the actions under it. True when it answered.
-    private async Task<bool> AssistantRoute(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
+    private async Task<bool> AssistantRoute(HttpReq req, HttpRes res, string rest, string m)
     {
         var slash = rest.IndexOf('/');
         var dir = slash < 0 ? rest : rest[..slash];
@@ -2757,7 +2690,7 @@ internal sealed class Server : IDisposable
     // TerminalSocket is the shell's live channel: what it writes goes out as
     // text frames, what the page sends goes to its stdin. HttpListener's
     // WebSocket takes over the connection after the handshake.
-    private async Task TerminalSocket(HttpListenerContext ctx, string id)
+    private async Task TerminalSocket(HttpCtx ctx, string id)
     {
         if (!ctx.Request.IsWebSocketRequest || terminals.Find(id) is not { } t)
         {
@@ -3021,7 +2954,7 @@ internal sealed class Server : IDisposable
 
     // UploadFile keeps a file dropped on the composer, as an upload the reply
     // can name (the same store images use).
-    private static async Task UploadFile(HttpListenerRequest req, HttpListenerResponse res)
+    private static async Task UploadFile(HttpReq req, HttpRes res)
     {
         if (req.ContentLength64 > 32 * 1024 * 1024)
         {
@@ -3091,7 +3024,7 @@ internal sealed class Server : IDisposable
     // file from the checkout first (so `npm run dev` is seen without a rebuild)
     // and falls back to the copy embedded in the assembly (so a single-file
     // publish serves the page with nothing beside it).
-    private static async Task Static(HttpListenerResponse res, string path)
+    private static async Task Static(HttpRes res, string path)
     {
         var root = Path.Combine(Paths.RepoRoot, "web", "dist");
         var rel = path.TrimStart('/');
@@ -3171,7 +3104,7 @@ internal sealed class Server : IDisposable
 
     // Events is the stream the page lives on: events after its cursor, a ping
     // when quiet, and the end when the client does (server.go events).
-    private async Task Events(HttpListenerRequest req, HttpListenerResponse res, string session, string after)
+    private async Task Events(HttpReq req, HttpRes res, string session, string after)
     {
         res.StatusCode = 200;
         res.ContentType = "text/event-stream";
@@ -3187,7 +3120,7 @@ internal sealed class Server : IDisposable
         }
         await Send($"id: {cursor}\nevent: hello\ndata: {{\"after\":{cursor},\"build\":\"{About.Version}\"}}\n\n").ConfigureAwait(false);
         var last = DateTime.UtcNow;
-        while (listener.IsListening)
+        while (!stop.IsCancellationRequested)
         {
             using (manager.Wait())
             {
@@ -3249,8 +3182,8 @@ internal sealed class Server : IDisposable
         }
         try
         {
-            listener.Stop();
-            listener.Close();
+            app?.StopAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            app?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         catch (Exception)
         {
