@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS routines(id TEXT PRIMARY KEY,data TEXT NOT NULL,creat
 CREATE TABLE IF NOT EXISTS routine_runs(id TEXT PRIMARY KEY,routine TEXT NOT NULL,started TEXT NOT NULL,data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_changes(id TEXT PRIMARY KEY,started TEXT NOT NULL,data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_messages(id TEXT PRIMARY KEY,created TEXT NOT NULL,sender TEXT,data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS file_previews(id TEXT PRIMARY KEY,session TEXT NOT NULL,root TEXT NOT NULL,entry TEXT NOT NULL,secret TEXT NOT NULL,used TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS preview_tabs(session TEXT PRIMARY KEY,value TEXT NOT NULL,used TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);
 CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine,started);");
         RepairMovedEvents();
@@ -722,5 +724,150 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
             }
         }
         return list;
+    }
+
+    // --- file previews and preview tabs (store_previews.go) ---
+
+    private static string PreviewStamp() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
+
+    // FilePreview is the row for a session's file, made on first use; using it
+    // again keeps it.
+    public (string id, string secret) FilePreview(string session, string root, string entry)
+    {
+        lock (mu)
+        {
+            string id = "", secret = "";
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = "SELECT id,secret FROM file_previews WHERE session=$s AND root=$r AND entry=$e";
+                cmd.Parameters.AddWithValue("$s", session);
+                cmd.Parameters.AddWithValue("$r", root);
+                cmd.Parameters.AddWithValue("$e", entry);
+                using var r = cmd.ExecuteReader();
+                if (r.Read())
+                {
+                    id = r.GetString(0);
+                    secret = r.GetString(1);
+                }
+            }
+            if (id.Length > 0)
+            {
+                using var up = db.CreateCommand();
+                up.CommandText = "UPDATE file_previews SET used=$u WHERE id=$id";
+                up.Parameters.AddWithValue("$u", PreviewStamp());
+                up.Parameters.AddWithValue("$id", id);
+                up.ExecuteNonQuery();
+                return (id, secret);
+            }
+            id = Id.Next()[..24];
+            secret = Id.Next() + Id.Next();
+            using var ins = db.CreateCommand();
+            ins.CommandText = "INSERT INTO file_previews(id,session,root,entry,secret,used) VALUES($id,$s,$r,$e,$secret,$u)";
+            ins.Parameters.AddWithValue("$id", id);
+            ins.Parameters.AddWithValue("$s", session);
+            ins.Parameters.AddWithValue("$r", root);
+            ins.Parameters.AddWithValue("$e", entry);
+            ins.Parameters.AddWithValue("$secret", secret);
+            ins.Parameters.AddWithValue("$u", PreviewStamp());
+            ins.ExecuteNonQuery();
+            return (id, secret);
+        }
+    }
+
+    // FilePreviewByID reads a file preview's row.
+    public (string session, string root, string entry, string secret)? FilePreviewByID(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT session,root,entry,secret FROM file_previews WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return null;
+            return (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3));
+        }
+    }
+
+    public bool ForgetFilePreview(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM file_previews WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+    }
+
+    public void ForgetFilePreviewsOf(string session)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM file_previews WHERE session=$s";
+            cmd.Parameters.AddWithValue("$s", session);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // PreviewTabs reads a session's tabs; reading them counts as using them.
+    public string? PreviewTabsOf(string session)
+    {
+        lock (mu)
+        {
+            string? raw = null;
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = "SELECT value FROM preview_tabs WHERE session=$s";
+                cmd.Parameters.AddWithValue("$s", session);
+                raw = cmd.ExecuteScalar() as string;
+            }
+            if (raw == null) return null;
+            using var up = db.CreateCommand();
+            up.CommandText = "UPDATE preview_tabs SET used=$u WHERE session=$s";
+            up.Parameters.AddWithValue("$u", PreviewStamp());
+            up.Parameters.AddWithValue("$s", session);
+            up.ExecuteNonQuery();
+            return raw;
+        }
+    }
+
+    // SetPreviewTabs stores a session's tabs; none removes the row.
+    public void SetPreviewTabs(string session, string? value)
+    {
+        lock (mu)
+        {
+            if (value == null)
+            {
+                using var del = db.CreateCommand();
+                del.CommandText = "DELETE FROM preview_tabs WHERE session=$s";
+                del.Parameters.AddWithValue("$s", session);
+                del.ExecuteNonQuery();
+                return;
+            }
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "INSERT INTO preview_tabs(session,value,used) VALUES($s,$v,$u) ON CONFLICT(session) DO UPDATE SET value=excluded.value,used=excluded.used";
+            cmd.Parameters.AddWithValue("$s", session);
+            cmd.Parameters.AddWithValue("$v", value);
+            cmd.Parameters.AddWithValue("$u", PreviewStamp());
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // PrunePreviews drops file previews and tabs unused since before.
+    public int PrunePreviews(string before)
+    {
+        lock (mu)
+        {
+            var total = 0;
+            foreach (var q in new[] { "DELETE FROM file_previews WHERE used < $c", "DELETE FROM preview_tabs WHERE used < $c" })
+            {
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = q;
+                cmd.Parameters.AddWithValue("$c", before);
+                total += cmd.ExecuteNonQuery();
+            }
+            return total;
+        }
     }
 }

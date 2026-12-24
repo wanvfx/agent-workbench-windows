@@ -29,7 +29,16 @@ internal static class Json
         _ => "",
     };
 
-    public static double Num(JsonNode? v) => v is JsonValue x && x.GetValueKind() == JsonValueKind.Number ? x.GetValue<double>() : 0;
+    public static double Num(JsonNode? v)
+    {
+        if (v is not JsonValue x || x.GetValueKind() != JsonValueKind.Number) return 0;
+        // A node made in code (not parsed) may hold an int or a long.
+        if (x.TryGetValue<double>(out var d)) return d;
+        if (x.TryGetValue<long>(out var l)) return l;
+        if (x.TryGetValue<int>(out var i)) return i;
+        if (x.TryGetValue<decimal>(out var m)) return (double)m;
+        return 0;
+    }
 
     public static bool Bool(JsonNode? v) => v is JsonValue x && x.GetValueKind() == JsonValueKind.True;
 

@@ -265,6 +265,9 @@ internal sealed class Server : IDisposable
         };
     }
 
+    // textEditMax: the most a text file in the preview panel may hold.
+    private const int TextEditMax = 1 << 20;
+
     private readonly int port;
     private bool loopback;
 
@@ -307,6 +310,8 @@ internal sealed class Server : IDisposable
             throw Explain(ex);
         }
         _ = Loop();
+        Previews.SetStore(manager.Store);
+        Previews.CurrentUrl = Url;
         WriteServerInfo();
         // Agent messages: what was queued or on its way before this start
         // goes again (queues live in memory), and a receiver idle without
@@ -1271,7 +1276,7 @@ internal sealed class Server : IDisposable
                         await Text(res, 400, perr).ConfigureAwait(false);
                         return;
                     }
-                    await SendJson(res, 200, new JsonObject { ["preview"] = preview!.ToJson(), ["grant"] = grant }).ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["preview"] = Previews.Response(preview!), ["grant"] = grant }).ConfigureAwait(false);
                     return;
                 }
             case "previews":
@@ -1279,33 +1284,114 @@ internal sealed class Server : IDisposable
                 // this workbench serves now.
                 await SendJson(res, 200, new JsonArray([.. Previews.All().Select(x => (JsonNode)x.ToJson())])).ConfigureAwait(false);
                 return;
-            case "text":
+            case "text" when m == "GET" || m == "PUT":
                 {
-                    // The text of a file a preview shows, with its stamp
-                    // (internal/workbench/textfile.go): read here, saved over
-                    // the same version from PUT below.
+                    // Text files edited in the preview panel (textfile.go): any
+                    // UTF-8 text file in a session's directory, up to 1 MB, read
+                    // and written as it is. A save names the file as it was read
+                    // (its stamp), so a file changed since (by the agent, say)
+                    // is not overwritten unless the page says so.
                     var tsession = q["session"] ?? "";
                     var tpath = q["path"] ?? "";
-                    var tfile = ResolvePath(tsession, tpath);
-                    if (tfile.Length == 0 || !File.Exists(tfile))
+                    var ts = manager.Get(tsession);
+                    if (ts == null)
                     {
-                        await Text(res, 404, "not found: " + tpath).ConfigureAwait(false);
+                        await Text(res, 404, "session not found").ConfigureAwait(false);
+                        return;
+                    }
+                    var tfull = System.IO.Path.IsPathRooted(tpath)
+                        ? System.IO.Path.GetFullPath(tpath)
+                        : System.IO.Path.GetFullPath(System.IO.Path.Combine(ts.Cwd, tpath));
+                    if (!File.Exists(tfull))
+                    {
+                        await Text(res, 404, "This file is no longer there.").ConfigureAwait(false);
+                        return;
+                    }
+                    var tinfo = new FileInfo(tfull);
+                    if (m == "PUT")
+                    {
+                        var ms = new MemoryStream();
+                        var buf = new byte[65536];
+                        int n;
+                        while ((n = await req.InputStream.ReadAsync(buf.AsMemory(), CancellationToken.None).ConfigureAwait(false)) > 0)
+                        {
+                            ms.Write(buf, 0, n);
+                            if (ms.Length > TextEditMax + 1) break;
+                        }
+                        var data = ms.ToArray();
+                        if (data.Length > TextEditMax)
+                        {
+                            await Text(res, 413, "Too large to save here (over 1 MB).").ConfigureAwait(false);
+                            return;
+                        }
+                        if (!Previews.LooksText(data, true))
+                        {
+                            await Text(res, 415, "Not UTF-8 text.").ConfigureAwait(false);
+                            return;
+                        }
+                        tinfo.Refresh();
+                        if (!tinfo.Exists)
+                        {
+                            await Text(res, 404, "This file is no longer there.").ConfigureAwait(false);
+                            return;
+                        }
+                        var tstamp = tinfo.Length + ":" + tinfo.LastWriteTimeUtc.Ticks;
+                        var given = q["stamp"] ?? "";
+                        if (given.Length > 0 && given != tstamp)
+                        {
+                            await SendJson(res, 409, new JsonObject { ["error"] = "changed", ["stamp"] = tstamp }).ConfigureAwait(false);
+                            return;
+                        }
+                        try
+                        {
+                            // In place: its permissions, owner and links stay.
+                            using (var fs = new FileStream(tfull, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                            {
+                                fs.SetLength(0);
+                                fs.Write(data, 0, data.Length);
+                            }
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            await Text(res, 403, "This file is read-only.").ConfigureAwait(false);
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            await Text(res, 500, "Couldn't save: " + ex.Message).ConfigureAwait(false);
+                            return;
+                        }
+                        tinfo.Refresh();
+                        await SendJson(res, 200, new JsonObject { ["stamp"] = tinfo.Length + ":" + tinfo.LastWriteTimeUtc.Ticks }).ConfigureAwait(false);
                         return;
                     }
                     try
                     {
-                        var info = new FileInfo(tfile);
-                        var bytes = File.ReadAllBytes(tfile);
-                        var stamp = bytes.Length.ToString() + ":" + info.LastWriteTimeUtc.Ticks.ToString();
+                        var bytes = File.ReadAllBytes(tfull);
+                        if (bytes.Length > TextEditMax)
+                        {
+                            await Text(res, 413, "Too large to edit here (over 1 MB).").ConfigureAwait(false);
+                            return;
+                        }
+                        if (!Previews.LooksText(bytes, true))
+                        {
+                            await Text(res, 415, "Not a text file.").ConfigureAwait(false);
+                            return;
+                        }
+                        var stamp = bytes.Length + ":" + tinfo.LastWriteTimeUtc.Ticks;
                         await SendJson(res, 200, new JsonObject
                         {
                             ["text"] = Encoding.UTF8.GetString(bytes),
                             ["stamp"] = stamp,
                         }).ConfigureAwait(false);
                     }
+                    catch (UnauthorizedAccessException)
+                    {
+                        await Text(res, 403, "This file can't be read.").ConfigureAwait(false);
+                    }
                     catch (Exception ex)
                     {
-                        await Text(res, 400, ex.Message).ConfigureAwait(false);
+                        await Text(res, 403, ex.Message).ConfigureAwait(false);
                     }
                     return;
                 }
@@ -1361,6 +1447,21 @@ internal sealed class Server : IDisposable
                 case "telemetry" when m == "GET":
                     await SendJson(res, 200, Telemetry(id)).ConfigureAwait(false);
                     return;
+                case "preview-tabs" when m == "GET":
+                    await SendJson(res, 200, PreviewTabsStore.Of(manager, terminals, id)).ConfigureAwait(false);
+                    return;
+                case "preview-tabs" when m == "PUT":
+                    {
+                        var tb = await Read(req).ConfigureAwait(false);
+                        var (tabs, terr) = PreviewTabsStore.Set(manager, terminals, id, tb);
+                        if (terr != null)
+                        {
+                            await Text(res, 400, terr).ConfigureAwait(false);
+                            return;
+                        }
+                        await SendJson(res, 200, tabs!).ConfigureAwait(false);
+                        return;
+                    }
                 case "options" when m == "PATCH":
                     await SendJson(res, 200, Telemetry(id, Options.From(await Read(req).ConfigureAwait(false)))).ConfigureAwait(false);
                     return;
@@ -1544,18 +1645,18 @@ internal sealed class Server : IDisposable
             if (parts.Length >= 3 && parts[2] == "authorize" && m == "POST")
             {
                 await Read(req).ConfigureAwait(false);
-                var (preview, grant, perr) = Previews.Authorize(pid);
+                var (preview, grant, perr) = Previews.Authorize(pid, manager.Store);
                 if (perr != null)
                 {
                     await Text(res, 404, perr).ConfigureAwait(false);
                     return;
                 }
-                await SendJson(res, 200, new JsonObject { ["preview"] = preview!.ToJson(), ["grant"] = grant }).ConfigureAwait(false);
+                await SendJson(res, 200, new JsonObject { ["preview"] = Previews.Response(preview!), ["grant"] = grant }).ConfigureAwait(false);
                 return;
             }
             if (parts.Length == 2 && m == "DELETE")
             {
-                var derr = Previews.Remove(pid);
+                var derr = Previews.Remove(pid, manager.Store);
                 if (derr != null)
                 {
                     await Text(res, 404, derr).ConfigureAwait(false);
