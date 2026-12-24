@@ -1,3 +1,4 @@
+import { agentLabel, isAgent } from "../lib/agents";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -13,7 +14,6 @@ import {
   Wrench,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { agentName } from "../lib/about";
 import {
   browseCatalog,
   openAssistantSettings,
@@ -160,15 +160,15 @@ export function AssistantHome({
     reports.length +
     waiting.reduce((n, r) => n + (r.waiting?.length ?? 0), 0);
   const now = useNow(!!routines?.some(underWay));
-  const agent = agentName(a.agent);
+  const agent = agentLabel(a.agent);
   return (
     <section
       className="assistant-home"
       aria-label={tr("assistantHome.about", { name: a.name })}
     >
       <header className="assistant-home-head">
-        {/* Its icon, its agent as a badge. */}
-        {(a.agent === "claude" || a.agent === "codex" || a.agent === "agy") && (
+        {/* Its icon, its agent as a badge (docs/architecture.md#files-and-settings). */}
+        {isAgent(a.agent) && (
           <AssistantIcon
             {...iconOf(a)}
             agent={a.agent}

@@ -61,30 +61,6 @@ export type About = {
   };
 };
 
-export const AGENT_NAMES: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity",
-  gemini: "Gemini CLI",
-  opencode: "OpenCode",
-  kimi: "Kimi Code",
-  grok: "Grok Build",
-  codebuddy: "CodeBuddy CLI",
-  copilot: "GitHub Copilot CLI",
-  mcode: "MiniMax Code",
-  omp: "Oh My Pi",
-  pi: "Pi",
-  hermes: "Hermes Agent",
-  dsh: "DeepSeek",
-  openclaw: "OpenClaw",
-  qoder: "Qoder CLI",
-  zcode: "ZCode",
-  workbuddy: "WorkBuddy",
-};
-
-// The display name of a tool; an unknown id shows itself.
-export const agentName = (id: string): string => AGENT_NAMES[id] ?? id;
-
 // How long the workbench has run: "3d 4h", "2h 5m", "4m".
 export function uptime(
   started: string | undefined,

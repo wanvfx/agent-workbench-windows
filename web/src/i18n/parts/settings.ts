@@ -286,6 +286,8 @@ export const settingsPart = {
     "usage.loading": "Loading usage…",
     "usage.unavailableHint":
       "Usage unavailable. Check this CLI in Settings → Agents.",
+    "usage.dshBalanceOnly":
+      "DeepSeek reports a balance only when dsh is signed in with a DeepSeek account.",
     "usage.noWindows":
       "No quota windows reported. This does not establish unlimited usage.",
     "usage.lastUpdate": "Last successful update: {time}",
@@ -567,6 +569,7 @@ export const settingsPart = {
     "usage.updateFailed": "更新失败。正在显示上次成功读取的数据。 ",
     "usage.loading": "正在加载用量…",
     "usage.unavailableHint": "用量不可用。请在 设置 → 代理 中检查此 CLI。",
+    "usage.dshBalanceOnly": "DeepSeek 仅在 dsh 以 DeepSeek 账号登录时报告余额。",
     "usage.noWindows": "没有报告配额窗口。这并不代表用量无限。",
     "usage.lastUpdate": "上次成功更新：{time}",
     "usage.intro": "各已配置 CLI 报告的账户额度。刷新会读取最新用量，不会重置你的额度。",

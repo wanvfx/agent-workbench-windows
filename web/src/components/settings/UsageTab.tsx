@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
-import { AGENT_IDS, type AgentId } from "../../lib/agents";
-import { AGENT_NAMES } from "../../lib/about";
+import { AGENT_IDS, agentName, type AgentId } from "../../lib/agents";
 import {
+  dshBalance,
   quotaWindows,
   quotaExpired,
   resetTime,
@@ -108,21 +108,22 @@ export function AgentUsage({
       refresh.current = () => {};
     };
   }, [active, agent]);
-  const windows = quotaWindows(agent, data?.usage, tr);
-  return (
-    <section
-      className="settings-section"
-      aria-label={tr("usage.aria", { name: AGENT_NAMES[agent] })}
+    const windows = quotaWindows(agent, data?.usage, tr);
+    const balance = agent === "dsh" ? dshBalance(data?.usage) : "";
+    return (
+      <section
+        className="settings-section"
+        aria-label={tr("usage.aria", { name: agentName(agent) })}
     >
       <div className="settings-usage-head">
-        <h3>{AGENT_NAMES[agent]}</h3>
+        <h3>{agentName(agent)}</h3>
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={busy}
           onClick={() => refresh.current(true)}
-          aria-label={tr("usage.refreshAria", { name: AGENT_NAMES[agent] })}
+            aria-label={tr("usage.refreshAria", { name: agentName(agent) })}
         >
           <RefreshCw size={13} className={busy ? "spin" : undefined} />
           {busy ? tr("usage.refreshing") : tr("usage.refresh")}
@@ -137,13 +138,21 @@ export function AgentUsage({
       {windows.map((q, i) => (
         <UsageWindow key={i} window={q} />
       ))}
-      {!windows.length && (
+      {balance && (
+        <div className="settings-quota-window">
+          <strong>Balance</strong>
+          <div>{balance}</div>
+        </div>
+      )}
+      {!windows.length && !balance && (
         <p className="subtle">
           {busy && !data
             ? tr("usage.loading")
             : error && !data
-              ? tr("usage.unavailableHint")
-              : tr("usage.noWindows")}
+                ? tr("usage.unavailableHint")
+                : agent === "dsh"
+                  ? tr("usage.dshBalanceOnly")
+                  : tr("usage.noWindows")}
         </p>
       )}
       <BankedResets

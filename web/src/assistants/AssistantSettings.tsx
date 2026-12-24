@@ -1,10 +1,10 @@
+import { AGENT_IDS, agentLabel, isAgent, type AgentId, agentName } from "../lib/agents";
 import { useEffect, useState } from "react";
 import { FileText, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
-import { agentName } from "../lib/about";
 import { AgentPicker } from "../components/AgentPicker";
 import { api } from "../lib/api";
 import { agentIds, pickable, type AgentsView } from "../lib/agents";
@@ -24,7 +24,7 @@ import { CatalogUpdatePanel } from "./CatalogUpdatePanel";
 import { DEFAULT_ICON } from "../components/AssistantIcon";
 import { useI18n } from "../i18n";
 
-type Agent = string;
+type Agent = AgentId;
 
 // A table as assistant.toml keeps it: only the keys that are set.
 const table = (o?: Options) => {
@@ -50,7 +50,7 @@ export function AssistantSettings({
   onOpenFile,
 }: {
   assistant: Assistant;
-  installed?: { claude?: boolean; codex?: boolean; agy?: boolean };
+  installed?: Partial<Record<Agent, boolean>>;
   onClose: () => void;
   onOpenFile?: (path: string) => void;
 }) {
@@ -103,7 +103,7 @@ export function AssistantSettings({
       agy: table(a.options?.agy),
     };
     for (const [id, t] of Object.entries(a.options ?? {})) {
-      start[id] = table(t);
+      start[id as Agent] = table(t);
     }
     return start;
   });
@@ -150,8 +150,8 @@ export function AssistantSettings({
     // Every tool this dialog showed a table for, not a fixed three: a tool the
     // assistant already names keeps its settings editable.
     const tables = new Set<Agent>([
-      ...Object.keys(options),
-      ...Object.keys(a.options ?? {}),
+      ...(Object.keys(options) as Agent[]),
+      ...(Object.keys(a.options ?? {}) as Agent[]),
     ]);
     for (const v of tables)
       if (!sameTable(options[v], a.options?.[v]))
@@ -273,7 +273,7 @@ export function AssistantSettings({
                 value={agent}
                 options={agentChoices}
                 label={tr("assistantSettings.defaultAgent")}
-                onChange={setAgent}
+                onChange={(id) => setAgent(id as Agent)}
               />
             </div>
           </div>

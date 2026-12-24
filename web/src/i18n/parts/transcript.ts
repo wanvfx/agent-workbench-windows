@@ -121,6 +121,7 @@ export const transcriptPart = {
 
     // summarize.ts
     "transcript.tool.updateTodos": "Update Todos",
+    "transcript.tool.asked": "Asked",
     "transcript.tool.searchIn": "{query} in {path}",
     "transcript.tool.running": "Running…",
     "transcript.tool.declined": "Declined",
@@ -382,6 +383,7 @@ export const transcriptPart = {
 
     // summarize.ts
     "transcript.tool.updateTodos": "更新待办",
+    "transcript.tool.asked": "提问",
     "transcript.tool.searchIn": "在 {path} 中搜索 {query}",
     "transcript.tool.running": "运行中…",
     "transcript.tool.declined": "已拒绝",

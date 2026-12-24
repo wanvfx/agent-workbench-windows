@@ -1,8 +1,9 @@
+import { agentName } from "../../lib/agents";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Check, Copy, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
 import {
-  AGENT_NAMES,
+  ENGINES,
   bytes,
   diagnostics,
   engineText,
@@ -18,8 +19,61 @@ import {
   restartEffect,
   updateUnderWay,
 } from "../../lib/update";
+import { usePreferences } from "../../composer/suggestion";
+import { ContinueToggle } from "../ContinueToggle";
 import { Button } from "../ui/button";
 import { useI18n, type StringKey } from "../../i18n";
+import { UnitPlate } from "../../slassgear-vi";
+import { OTHER_UNITS, SeriesMark } from "../Logo";
+
+// Restrained industrial nameplate card for SG-00 Magi Dock (About tab).
+export function UnitNameplate({
+  version,
+  license = "MIT",
+}: {
+  version: string;
+  license?: string;
+}) {
+  return (
+    <div className="about-nameplate">
+      <div className="about-nameplate-main">
+        <UnitPlate lang="en" />
+        <div className="about-nameplate-info">
+          <div className="about-nameplate-title">
+            <strong>SG-00 Magi Dock</strong>
+            <span className="about-nameplate-ver">{version}</span>
+          </div>
+          <p className="subtle">
+            Local-first command dock for Claude Code, Codex, Antigravity and
+            DeepSeek Harness. Drives your official CLIs directly and keeps
+            logins and session records on this machine.
+          </p>
+          <p className="about-nameplate-meta">{license} · Offline-First</p>
+        </div>
+      </div>
+      <div className="about-nameplate-foot">
+        <span>
+          SlassGear Toolkit · Made by winkidney ·{" "}
+          <a href="https://slassgear.com" target="_blank" rel="noreferrer">
+            slassgear.com <ArrowUpRight size={11} aria-hidden />
+          </a>
+        </span>
+        <span className="about-nameplate-series">
+          {OTHER_UNITS.map((u) => (
+            <a
+              key={u.id}
+              href={`https://slassgear.com/#sg-${u.id}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <SeriesMark id={u.id} /> SG-{u.id} {u.name}
+            </a>
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 const HOME_SOURCES: Record<string, StringKey> = {
   setting: "about.homeSourceSetting",
@@ -58,7 +112,7 @@ export function CopyValue({ id, value }: { id: string; value: string }) {
 // Exported for tests.
 export function AgentRow({ agent }: { agent: AboutAgent }) {
   const { t: tr } = useI18n();
-  const name = AGENT_NAMES[agent.name] ?? agent.name;
+  const name = agentName(agent.name);
   const homeSource = HOME_SOURCES[agent.homeSource ?? ""];
   return (
     <div className="about-agent">
@@ -123,6 +177,7 @@ export function AboutTab({ active }: { active: boolean }) {
   // sessions to confirm a restart over.
   const [installing, setInstalling] = useState("");
   const [confirm, setConfirm] = useState<Busy[] | null>(null);
+  const { prefs } = usePreferences();
   const lastState = about?.update?.last?.state;
   // While an update runs, About is read again until the workbench it
   // restarts says how it went; requests fail meanwhile.
@@ -345,7 +400,9 @@ export function AboutTab({ active }: { active: boolean }) {
                 <li>{tr("about.more", { count: confirm.length - 5 })}</li>
               )}
             </ul>
-            <p className="subtle">{restartEffect(w.engines, tr)}</p>
+            <p className="subtle">
+              {restartEffect(!!prefs?.continueAfterUpdate)}
+            </p>
             <div className="confirm-actions">
               <Button
                 type="button"
@@ -381,6 +438,7 @@ export function AboutTab({ active }: { active: boolean }) {
             </p>
           )
         )}
+        <ContinueToggle />
       </section>
       <section className="settings-section">
         <h3>{tr("settings.tab.agents")}</h3>
@@ -398,10 +456,10 @@ export function AboutTab({ active }: { active: boolean }) {
           <dt>{tr("about.sessions")}</dt>
           <dd>
             Claude {sessions.claude ?? 0} · Codex {sessions.codex ?? 0} ·
-            Antigravity {sessions.agy ?? 0}
-            {sessions.subagents
-              ? ` · ${tr("about.subagents", { count: sessions.subagents })}`
-              : ""}
+              Antigravity {sessions.agy ?? 0} · DSH {sessions.dsh ?? 0}
+              {sessions.subagents
+                ? ` · ${tr("about.subagents", { count: sessions.subagents })}`
+                : ""}
           </dd>
         </dl>
         <p className="subtle">{tr("about.dataNote")}</p>

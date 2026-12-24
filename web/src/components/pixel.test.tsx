@@ -23,17 +23,7 @@ import {
   MOSS_CODEX_16,
   MOSS_CODEX_32,
 } from "./MossIcon";
-import {
-  ARCH,
-  BENCH,
-  GLYPHS,
-  LogoConnecting,
-  LogoLockup,
-  LogoMark,
-  CLAWD,
-  TILE,
-  wordmark,
-} from "./Logo";
+import { LogoConnecting, LogoLockup, LogoMark } from "./Logo";
 
 const square = (grid: string[], n: number) =>
   grid.length === n && grid.every((row) => row.length === n);
@@ -61,20 +51,8 @@ describe("pixel art", () => {
     expect(square(CLAUDE_ICON, 16) && square(CODEX_ICON, 16)).toBe(true);
     // Claude's figure faces you: left and right match.
     expect(leftRight(CLAUDE_ICON)).toBe(true);
-    expect(leftRight(CLAWD)).toBe(true);
     // The tile's outline is symmetric; its prompt is cut out of it.
     expect(mirrored(CODEX_ICON.map((r) => r.replace(/o/g, "X")))).toBe(true);
-    expect(leftRight(ARCH)).toBe(true);
-    // Three seats on the bench: 5 + 1 + 5 + 1 + 4 = 16.
-    expect(CLAWD.every((r) => r.length === 5)).toBe(true);
-    expect(TILE.every((r) => r.length === 5)).toBe(true);
-    expect(ARCH.every((r) => r.length === 4)).toBe(true);
-    expect(BENCH.every((r) => r.length === 16)).toBe(true);
-    for (const [ch, g] of Object.entries(GLYPHS)) {
-      expect(g.length, ch).toBe(7);
-      expect(new Set(g.map((r) => r.length)).size, ch).toBe(1);
-    }
-    expect(wordmark("work").map((l) => l.x)).toEqual([0, 6, 11, 16]);
   });
 
   it("draws the sidebar's icons to one spec", () => {
@@ -204,18 +182,29 @@ describe("pixel art", () => {
 
   it("names the logo", () => {
     const lockup = renderToStaticMarkup(<LogoLockup />);
-    expect(lockup).toContain('aria-label="Agent Workbench"');
-    // Mark, gap and "workbench." at two CSS pixels each.
-    expect(lockup).toContain('width="134"');
-    expect(lockup).toContain('height="18"');
-    expect(renderToStaticMarkup(<LogoMark scale={3} />)).toContain(
-      'width="48"',
-    );
-    // Connecting: every agent takes its seat in turn; decorative, as the
-    // status line beside it says what is happening.
+    expect(lockup).toContain('role="img" aria-label="Magi Dock"');
+    expect(lockup).toContain('width="36"');
+    expect(lockup).toContain("SG-00");
+    expect(renderToStaticMarkup(<LogoMark />)).toContain('width="96"');
+    // The text beside the drawing says what is happening.
     const connecting = renderToStaticMarkup(<LogoConnecting />);
-    expect(connecting).toContain('width="64"');
     expect(connecting).toContain('aria-hidden="true"');
-    for (const n of [1, 2, 3]) expect(connecting).toContain(`px-arrive-${n}`);
+    expect(connecting).not.toContain("is-error");
+    expect(renderToStaticMarkup(<LogoConnecting error />)).toContain(
+      "is-error",
+    );
+  });
+
+  it("gives every drawing its own ids", () => {
+    const html = renderToStaticMarkup(
+      <>
+        <LogoLockup />
+        <LogoMark />
+        <LogoConnecting />
+      </>,
+    );
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(3);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

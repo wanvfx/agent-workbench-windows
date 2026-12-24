@@ -1,8 +1,8 @@
 // Routines: messages and commands the workbench runs on a schedule
 // (internal/workbench/routine.go). Types and the pure parts of
 // the form.
-import type { Options } from "../AgentControls";
 import type { AgentId } from "../lib/agents";
+import type { Options } from "../AgentControls";
 import { routinesPart } from "../i18n/parts/routines";
 
 // A translator: useI18n()'s t, or the English fallback below.
@@ -31,7 +31,12 @@ export type When =
 export type RoutineTarget =
   | { kind: "session"; session: string }
   | { kind: "assistant"; assistant: string; background?: boolean }
-  | { kind: "new"; agent: AgentId; cwd: string; options?: Options };
+  | {
+      kind: "new";
+      agent: AgentId;
+      cwd: string;
+      options?: Options;
+    };
 
 export type RoutineCommand = {
   run: string;

@@ -1,47 +1,19 @@
 import { useMemo, useState } from "react";
+import { AGENT_IDS, agentLabel } from "../lib/agents";
 import { Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
+import { Choice } from "../components/Choice";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { AgentPicker } from "../components/AgentPicker";
-import { pickable, type AgentsView } from "../lib/agents";
+import { pickable, type AgentId, type AgentsView } from "../lib/agents";
 import { ProjectPicker } from "../newsession/ProjectPicker";
 import type { RecentProject } from "../newsession/recent";
 import { api } from "../lib/api";
 import { useI18n } from "../i18n";
 import { DAYS, routineOf, type Draft, type Routine } from "./when";
 import { setUpAssistants, type Assistant } from "../lib/assistants";
-
-// One small segmented choice, styled like the new-session agent switch.
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="agent-switch" role="radiogroup" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === v}
-          key={v}
-          className={value === v ? "on" : ""}
-          onClick={() => onChange(v)}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // Make or change a routine: what it does, where it goes, and when.
 export function RoutineDialog({
@@ -78,7 +50,9 @@ export function RoutineDialog({
   // engines keep the old behaviour.
   const agentChoices = useMemo<string[]>(() => {
     if (!agents) return ["claude", "codex", "agy"];
-    const ids = Object.keys(agents).filter((id) => pickable(agents[id]));
+    const ids = (Object.keys(agents) as AgentId[]).filter((id) =>
+      pickable(agents[id]),
+    );
     return ids.includes(d.agent) ? ids : [...ids, d.agent];
   }, [agents, d.agent]);
   const save = async () => {
@@ -281,7 +255,7 @@ export function RoutineDialog({
                       // opens leftwards: opening right would push the dialog
                       // wider and put a scrollbar along the bottom.
                       className="agent-picker-end"
-                      onChange={(agent) => set({ agent })}
+                      onChange={(agent) => set({ agent: agent as AgentId })}
                     />
                   </div>
                 </div>

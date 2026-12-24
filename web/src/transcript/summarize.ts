@@ -91,6 +91,16 @@ function codexAction(
   return undefined;
 }
 
+// agy's log holds an argument that is a list as its JSON.
+function parsed(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return undefined;
+  }
+}
+
 export function toolTitle(
   t: Tool,
   cwd?: string,
@@ -102,8 +112,22 @@ export function toolTitle(
   let name = t.name;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) name = `${mcp[1]} · ${mcp[2]}`;
-  if (/^todowrite$/i.test(name))
-    return { name: tr("transcript.tool.updateTodos"), arg: "" };
+    if (/^todowrite$/i.test(name))
+      return { name: tr("transcript.tool.updateTodos"), arg: "" };
+    if (name === "ExitPlanMode") {
+      const plan = text(record(t.input).plan);
+      const head = (plan.match(/\S.*/)?.[0] ?? "").replace(/^#+\s*/, "");
+      return { name: tr("transcript.plan"), arg: oneLine(head) };
+    }
+    // Antigravity's questions.
+    if (name === "ask_question") {
+      const asked = list(parsed(record(t.input).questions))
+        .map((q) => text(record(q).question))
+        .filter(Boolean);
+      const more = asked.length > 1 ? ` (+${asked.length - 1})` : "";
+      if (asked.length)
+        return { name: tr("transcript.tool.asked"), arg: oneLine(asked[0]) + more };
+    }
   let arg = salient(t.input);
   if (t.nativeType === "commandExecution" || /^(bash|shell)$/i.test(name))
     arg = unwrapShell(arg);

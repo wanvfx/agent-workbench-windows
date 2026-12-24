@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Copy, FolderOpen } from "lucide-react";
 import { api } from "../../lib/api";
 import {
+  LOGIN_METHODS,
+  automaticHome,
   AGENT_IDS,
   agentIds,
   agentsChanged,
   keepAgentsView,
-  LOGIN_METHODS,
-  automaticHome,
+  agentName,
   loginActive,
   loginText,
   sameSetup,
@@ -20,7 +21,6 @@ import {
   type AgentsView,
   type LoginState,
 } from "../../lib/agents";
-import { AGENT_NAMES } from "../../lib/about";
 import { copyField } from "../../lib/copy";
 import { DirBrowser } from "../../newsession/DirBrowser";
 import { Button } from "../ui/button";
@@ -33,13 +33,13 @@ type Custom = Record<AgentId, { path: boolean; home: boolean }>;
 
 const customOf = (s: AgentsSetup): Custom =>
   Object.fromEntries(
-    Object.keys(s).map((id) => [id, { path: !!s[id]?.path, home: !!s[id]?.home }]),
+    (Object.keys(s) as AgentId[]).map((id) => [id, { path: !!s[id]?.path, home: !!s[id]?.home }]),
   ) as Custom;
 
 // What a draft saves: a field left on Automatic saves nothing.
 function effective(draft: AgentsSetup, custom: Custom): AgentsSetup {
   return Object.fromEntries(
-    Object.keys(draft).map((id) => [
+    (Object.keys(draft) as AgentId[]).map((id) => [
       id,
       {
         path: custom[id].path ? (draft[id]?.path ?? "").trim() : "",
@@ -237,7 +237,7 @@ function AgentBlock({
   onVisible: (visible: boolean) => void;
 }) {
   const { t: tr } = useI18n();
-  const name = view.name || AGENT_NAMES[id] || id;
+  const name = agentName(id);
   const [browsing, setBrowsing] = useState(false);
   // What is shown is the draft's check while editing, else the saved view.
   const shown = check ?? view;
@@ -441,13 +441,20 @@ function AgentBlock({
           </>
         )}
       </fieldset>
-      <SignInRow
-        id={id}
-        view={view}
-        shown={shown}
-        dirty={dirty}
-        onSignedIn={onSignedIn}
-      />
+      {id === "dsh" ? (
+        <p className="subtle">
+          Sign in to DeepSeek, or add an API key, in dsh itself: run{" "}
+          <code>dsh</code> in a terminal.
+        </p>
+      ) : (
+        <SignInRow
+          id={id}
+          view={view}
+          shown={shown}
+          dirty={dirty}
+          onSignedIn={onSignedIn}
+        />
+      )}
     </section>
   );
 }

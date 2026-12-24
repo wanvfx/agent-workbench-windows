@@ -14,8 +14,6 @@ import {
   type Widths,
 } from "./layout/widths";
 import { Composer, prefillDraft, type Attached } from "./composer/Composer";
-import { showsDetails } from "./components/DetailToggles";
-import { usePreferences } from "./composer/suggestion";
 import { WikiView } from "./wiki/WikiView";
 import { sessionToken, type Target } from "./composer/targets";
 
@@ -63,6 +61,8 @@ import {
 } from "./lib/connection";
 import { Appearance } from "./components/Appearance";
 import { NotifyToggle } from "./components/NotifyToggle";
+import { usePreferences } from "./composer/suggestion";
+import { detailOf } from "./components/DetailToggles";
 import { SuggestToggle } from "./components/SuggestToggle";
 import { notifyChange, notifyRun, useAttention } from "./attention";
 import { newDraft, type Draft, type RoutineRun } from "./routines/when";
@@ -115,7 +115,6 @@ import {
   withStatus,
   type SessionsDelta,
 } from "./lib/sessionsDelta";
-import { agentName } from "./lib/about";
 import {
   AGENTS_CHANGED_EVENT,
   cachedAgentsView,
@@ -150,7 +149,13 @@ import { MediaViewer } from "./media/MediaViewer";
 import { withSending } from "./transcript/reducer";
 import { splitFiles } from "./transcript/files";
 import { ApprovalCard, type Decision } from "./approval/ApprovalCard";
-import { StatusLine, activity, turnClock } from "./composer/StatusLine";
+import {
+  StatusLine,
+  activity,
+  startingVerb,
+  turnClock,
+} from "./composer/StatusLine";
+import { agentName } from "./lib/agents";
 import { GoalBar } from "./composer/GoalBar";
 import { goalChanged, useGoal } from "./composer/goal";
 import { BackgroundTray } from "./composer/BackgroundTray";
@@ -454,8 +459,6 @@ export default function App() {
     }
   };
   const sidebarPrefs = usePrefs(paired, catchError);
-  // Whether each kind of conversation folds the work behind its replies.
-  const { prefs: preferences } = usePreferences();
   const receivePrefs = useRef(sidebarPrefs.receive);
   // Opens a session from a routine's notification (set below).
   const openSession = useRef<(id: string) => void>(() => {});
@@ -1151,6 +1154,8 @@ export default function App() {
   const topicOf = current
     ? assistantOf(assistantList.assistants, current.cwd)
     : undefined;
+  const { prefs: preferences } = usePreferences();
+  const details = detailOf(preferences, !!topicOf);
   const ongoing =
     topicOf?.sessions === "continuous" && topicOf.current === current?.id
       ? topicOf
@@ -1416,7 +1421,7 @@ export default function App() {
   const answerRef = useRef<(text: string) => Promise<void>>(async () => {});
   answerRef.current = (text) => sendMessage(text, running ? "steer" : "send");
   // Workbench "/" commands from the composer, and the plan choices.
-  const runCommand = async (name: string, args: string) => {
+  const runCommand = async (name: string, args: string, replaces?: string) => {
     if (!current) return;
     setError("");
     try {
@@ -1427,6 +1432,7 @@ export default function App() {
       }>(`sessions/${encodeURIComponent(current.id)}/command`, "POST", {
         name,
         args,
+        replaces,
       });
       // Settings commands show in the pills right away.
       if (res.options)
@@ -1447,6 +1453,8 @@ export default function App() {
       // /fork opens the new session.
       if (res.session) selectSession(res.session);
     } catch (e) {
+      // Refused over a goal the page did not know of: asked next time.
+      if (name === "goal") goalChanged(current.id);
       catchError(e);
       throw e;
     }
@@ -1525,8 +1533,8 @@ export default function App() {
         const id =
           current?.agent === "claude" && agentId
             ? `${current.id}:agent-${agentId}`
-            : current?.agent === "codex" && threadId
-              ? `codex:${threadId}`
+            : threadId && current
+              ? `${current.agent}:${threadId}`
               : "";
         return id && childKey.split("\n").includes(id) ? id : undefined;
       },
@@ -1689,7 +1697,7 @@ export default function App() {
       <main className="pair-screen">
         <div className="pair-card connecting-card">
           <div className="brand-mark" aria-hidden="true">
-            {connectionError ? <LogoMark scale={4} /> : <LogoConnecting />}
+            <LogoConnecting error={Boolean(connectionError)} />
           </div>
           <p role={connectionError ? "alert" : "status"}>
             {connectionError || tr("app.connecting")}
@@ -1707,7 +1715,7 @@ export default function App() {
       <main className="pair-screen">
         <div className="pair-card">
           <div className="brand-mark">
-            <LogoMark scale={3} />
+            <LogoMark />
           </div>
           <p className="eyebrow">{tr("app.pair.eyebrow")}</p>
           <h1>
@@ -2260,7 +2268,7 @@ export default function App() {
                       approvals.size ? undefined : current.attention
                     }
    verbose={verbose}
-   details={showsDetails(preferences, !!topicOf)}
+   details={details}
    running={running}
    waiting={!!current.attention}
    hasMore={transcript.hasMore}
@@ -2791,6 +2799,7 @@ export default function App() {
               parent={current.id}
               open={!!sideOpen[current.id]}
               focus={sideFocus[current.id]}
+              details={details}
               onHide={() => setSide(current.id, false)}
               onLive={(status) => {
                 const id = current.id;

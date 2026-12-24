@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsTabs } from "./SettingsDialog";
-import { AgentRow } from "./AboutTab";
+import { AgentRow, UnitNameplate } from "./AboutTab";
 import {
   connection,
   diagnostics,
@@ -197,5 +197,18 @@ describe("settings tabs", () => {
     expect(claude).toContain("2.1.322 (Claude Code)");
     expect(claude).toContain("Prompt suggestions");
     expect(claude).toContain("Hook events: needs a newer Claude Code");
+  });
+
+  it("renders the SG-00 Magi Dock unit nameplate card", () => {
+    const html = renderToStaticMarkup(
+      <UnitNameplate version="v0.8.0" license="MIT" />,
+    );
+    expect(html).toContain("SG-00 Magi Dock");
+    expect(html).toContain('data-testid="about-unit-plate"');
+    expect(html).toContain("MIT · Offline-First");
+    expect(html).toContain("SlassGear Toolkit · Made by winkidney");
+    expect(html).toContain("slassgear.com");
+    expect(html).toContain("SG-01 Rift Frame");
+    expect(html).toContain("SG-06 Beat Cel");
   });
 });

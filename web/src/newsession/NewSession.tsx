@@ -38,6 +38,9 @@ import {
   cachedAgentsView,
   keepAgentsView,
   pickable,
+  AGENT_IDS,
+  agentLabel,
+  agentName,
   type AgentsView,
   type AgentId,
 } from "../lib/agents";
@@ -56,7 +59,7 @@ import {
 } from "../composer/snippets";
 import { useI18n } from "../i18n";
 
-type Agent = string;
+type Agent = AgentId;
 const STORE = "workbench-new";
 
 function remembered(): { agent?: Agent; cwd?: string } {
@@ -126,7 +129,7 @@ export function NewSession({
           keepAgentsView(v);
           if (live) setAgents(v);
         })
-        .catch(() => live && setAgents({}));
+        .catch(() => live && setAgents(null));
     void refresh();
     window.addEventListener(AGENTS_CHANGED_EVENT, refresh);
     return () => {
@@ -335,7 +338,6 @@ export function NewSession({
       setBusy(false);
     }
   };
-  const agentName = toolName(agent);
   return (
     <div className="new-session">
       <div className="new-hero">
@@ -348,7 +350,7 @@ export function NewSession({
                   : tr("newSession.fresh")
                 : tr("newSession.newRequest")}
               {" · "}
-              {agentName}
+              {agentName(agent)}
             </p>
           </>
         ) : (
@@ -360,7 +362,7 @@ export function NewSession({
                   ? cwd.split("/").filter(Boolean).pop()
                   : tr("newSession.chooseProject"))}
               {" · "}
-              {agentName}
+              {agentName(agent)}
             </p>
           </>
         )}
@@ -409,7 +411,7 @@ export function NewSession({
           rows={2}
           autoFocus
           aria-label={tr("newSession.firstMessage")}
-          placeholder={tr("newSession.placeholder", { agent: agentName })}
+          placeholder={tr("newSession.placeholder", { agent: agentName(agent) })}
           value={text}
           disabled={busy}
           onChange={(e) => {
@@ -468,13 +470,13 @@ export function NewSession({
                 installedAgents.map((a) => [a, unavailable(a)]),
               )}
               onChange={(a) => {
-                setAgent(a);
+                setAgent(a as AgentId);
                 setOptions({});
                 if (assistant) {
                   // Its settings for that agent load again.
                   setStarted(null);
                   setSavedDefault(false);
-                } else remember({ agent: a });
+                } else remember({ agent: a as AgentId });
               }}
             />
           </div>
@@ -571,7 +573,7 @@ export function NewSession({
         )}
         <span className="new-hint">
           {busy
-            ? tr("newSession.starting", { agent: agentName })
+            ? tr("newSession.starting", { agent: agentName(agent) })
             : tr("newSession.hint")}
         </span>
       </div>

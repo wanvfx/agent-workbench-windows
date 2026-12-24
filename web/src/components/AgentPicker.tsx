@@ -1,7 +1,7 @@
+import { agentName } from "../lib/agents";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
-import { agentName } from "../lib/about";
 
 // AgentPicker is the tool chooser used everywhere a tool is picked: the new
 // session composer, an assistant's settings and the setup dialog. It is the

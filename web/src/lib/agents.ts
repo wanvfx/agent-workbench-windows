@@ -4,12 +4,31 @@
 // An agent is any CLI the registry knows about (multi-tool plan §5.1), not a
 // fixed set: the id is a string and the list comes from /api/agents/setup.
 
-export type AgentId = string;
-// The three engines this client drives; other tools are discovered at runtime.
-export const CORE_AGENTS: AgentId[] = ["claude", "codex", "agy"];
-export const AGENT_IDS: AgentId[] = CORE_AGENTS;
+export type AgentId = "claude" | "codex" | "agy" | "dsh";
 
-type Tr = (key: string, vars?: Record<string, string | number>) => string;
+export type Tr = (
+  key: string,
+  vars?: Record<string, string | number>,
+) => string;
+
+// Every agent, in the order lists show them: a short name for buttons and
+// rows, and the product's own.
+const AGENTS: Record<AgentId, { label: string; name: string }> = {
+  claude: { label: "Claude", name: "Claude Code" },
+  codex: { label: "Codex", name: "Codex" },
+  agy: { label: "Antigravity", name: "Antigravity" },
+  dsh: { label: "DSH", name: "DeepSeek Harness" },
+};
+export const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
+
+export const isAgent = (v: string | undefined): v is AgentId =>
+  !!v && Object.hasOwn(AGENTS, v);
+
+export const agentLabel = (agent: string): string =>
+  isAgent(agent) ? AGENTS[agent].label : agent;
+
+export const agentName = (agent: string): string =>
+  isAgent(agent) ? AGENTS[agent].name : agent;
 
 export type SignIn = {
   checked: boolean;
@@ -83,7 +102,8 @@ export type AgentsSetup = Record<AgentId, AgentSetup>;
 
 // The ids the view reports, in registry order; used where a component iterates
 // every tool instead of the fixed CORE_AGENTS.
-export const agentIds = (view: AgentsView): AgentId[] => Object.keys(view);
+export const agentIds = (view: AgentsView): AgentId[] =>
+  Object.keys(view) as AgentId[];
 
 // Whether a tool belongs in the new-session picker: a conversation can start
 // with it now, and Settings has not hidden it. A tool that is installed but
@@ -95,10 +115,16 @@ export const pickable = (v: AgentView | undefined): boolean =>
 // The tools whose sessions this client can remove: it deletes the CLI's own
 // record (Claude's .jsonl, DSH's session folder, agy's clean command, Codex's
 // thread) and then its own row. Used by the sidebar's Delete (archive.go).
-export const deletable: AgentId[] = ["claude", "codex", "agy", "codebuddy", "dsh"];
+export const deletable: string[] = [
+  "claude",
+  "codex",
+  "agy",
+  "codebuddy",
+  "dsh",
+];
 
 // The tools whose CLI has its own archive (Codex's `codex archive <id>`).
-export const archivable: AgentId[] = ["codex"];
+export const archivable: string[] = ["codex"];
 
 // What the sidebar offers for a tool, from the last agents/setup answer (a
 // tool it has no answer for keeps the old default, Claude's Hide only).
@@ -106,7 +132,7 @@ export function sessionOps(
   view: AgentsView | null,
   agent: string,
 ): { canArchive: boolean; canDelete: boolean } {
-  const v = view?.[agent];
+  const v = (view as Record<string, AgentView> | null)?.[agent];
   return {
     canArchive: v?.archivable ?? archivable.includes(agent),
     canDelete: v?.deletable ?? deletable.includes(agent),
@@ -146,11 +172,13 @@ export function setupOf(view: AgentsView): AgentsSetup {
 const trim = (s?: string) => (s ?? "").trim();
 
 export function sameSetup(a: AgentsSetup, b: AgentsSetup): boolean {
-  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  const A = a as Record<string, AgentSetup>;
+  const B = b as Record<string, AgentSetup>;
+  const ids = new Set([...Object.keys(A), ...Object.keys(B)]);
   return [...ids].every(
     (id) =>
-      trim(a[id]?.path) === trim(b[id]?.path) &&
-      trim(a[id]?.home) === trim(b[id]?.home),
+      trim(A[id]?.path) === trim(B[id]?.path) &&
+      trim(A[id]?.home) === trim(B[id]?.home),
   );
 }
 

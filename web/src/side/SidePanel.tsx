@@ -11,12 +11,14 @@ import {
 import { api, checkAccess } from "../lib/api";
 import { newlineKey } from "../lib/newline";
 import { randomUUID } from "../lib/uuid";
+import type { Detail } from "../transcript/details";
 import type { Agent, WorkbenchEvent } from "../transcript/model";
 import {
   applyEvents,
   emptyState,
   prepend,
   fromHistory,
+  settled,
   withSending,
   type State,
 } from "../transcript/reducer";
@@ -67,12 +69,15 @@ export function SidePanel({
   parent,
   open,
   focus,
+  details,
   onHide,
   onLive,
 }: {
   parent: string;
   open: boolean;
   focus?: string;
+  // Whether the session shows the work behind its replies.
+  details: Detail;
   onHide: () => void;
   // The live side chat's status, or null when there is none.
   onLive: (status: string | null) => void;
@@ -213,6 +218,7 @@ export function SidePanel({
           id={selected}
           ask={ask}
           setAsk={setAsk}
+          details={details}
           onStatus={(x) =>
             setList((xs) => xs.map((v) => (v.id === x.id ? x : v)))
           }
@@ -240,6 +246,7 @@ function SideView({
   id: string;
   ask: boolean;
   setAsk: (v: boolean) => void;
+  details: Detail;
   onStatus: (v: SideChat) => void;
 }) {
   const { t } = useI18n();
@@ -247,6 +254,7 @@ function SideView({
   const [state, setState] = useState<State>(emptyState);
   const [pending, setPending] = useState<WorkbenchEvent[]>([]);
   const [before, setBefore] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   // A message sent from here, shown until the server's copy arrives.
@@ -318,6 +326,8 @@ function SideView({
           const v = JSON.parse((e as MessageEvent).data) as SideChat;
           setSide(v);
           onStatus(v);
+          // The answer's end is no event of its own here.
+          if (v.status === "idle" || terminal(v.status)) setState(settled);
           if (terminal(v.status)) {
             source?.close();
             setPending([]);
@@ -409,8 +419,10 @@ function SideView({
         state={shown}
         verbose={false}
         hasMore={before > 0}
-        loadingEarlier={false}
+        loadingEarlier={loading}
         onLoadEarlier={() => {
+          if (loading) return;
+          setLoading(true);
           api<Page>(`${path(id)}/history?before=${before}`)
             .then((p) => {
               setState((s) =>
@@ -418,7 +430,8 @@ function SideView({
               );
               setBefore(p.before);
             })
-            .catch(report);
+            .catch(report)
+            .finally(() => setLoading(false));
         }}
       />
       {side &&

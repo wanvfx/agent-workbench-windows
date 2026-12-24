@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react";
+import { AGENT_IDS, agentLabel, type AgentId, agentName } from "../lib/agents";
 import { Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { api } from "../lib/api";
-import { agentName } from "../lib/about";
 import { AgentPicker } from "../components/AgentPicker";
 import { agentIds, pickable, type AgentsView } from "../lib/agents";
 import {
@@ -16,7 +16,7 @@ import {
 } from "../lib/assistants";
 import { useI18n } from "../i18n";
 
-type Agent = string;
+type Agent = AgentId;
 
 // Assistants used before they are set up: what setting up makes,
 // the personal assistant's name and agent, and the folder for those who
@@ -136,7 +136,7 @@ export function SetUpDialog({
                 value={agent}
                 options={agentChoices}
                 label={tr("assistants.setup.defaultAgent")}
-                onChange={setAgent}
+                onChange={(id) => setAgent(id as Agent)}
               />
             </div>
           </div>

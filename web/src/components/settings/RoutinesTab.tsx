@@ -1,7 +1,7 @@
+import { agentLabel, agentName } from "../../lib/agents";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
-import { agentName } from "../../lib/about";
 import {
   draftOf,
   heartbeatSummary,

@@ -2949,6 +2949,75 @@ textarea {
   margin: 0;
   font-size: 13px;
 }
+.about-nameplate {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.about-nameplate-main {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+.about-nameplate-info {
+  min-width: 0;
+}
+.about-nameplate-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+}
+.about-nameplate-title strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.about-nameplate-ver {
+  font: 11.5px var(--mono);
+  color: var(--muted-foreground);
+}
+.about-nameplate-info .subtle {
+  font-size: 12.5px;
+  line-height: 1.65;
+  margin: 0 0 8px;
+}
+.about-nameplate-meta {
+  margin: 0;
+  font: 11px/1.4 var(--mono);
+  letter-spacing: 0.5px;
+  color: var(--muted-foreground);
+}
+.about-nameplate-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  font: 11px/1.5 var(--mono);
+  color: var(--muted-foreground);
+}
+.about-nameplate-foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.about-nameplate-foot a:hover {
+  color: var(--foreground);
+}
+.about-nameplate-series {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
 .about-list dt {
   color: var(--muted-foreground);
 }
@@ -3045,7 +3114,12 @@ textarea {
   margin-top: 12px;
   font-size: 12.5px;
 }
-/* Install and restart: the sessions a restart touches, and
+/* In line with the text around it, its hover beyond. */
+.continue-toggle {
+  width: calc(100% + 16px);
+  margin: 8px -8px 0;
+}
+/* Install and restart (docs/architecture.md#this-computer): the sessions a restart touches, and
    how the last update went. */
 .about-update-confirm {
   margin-top: 10px;
@@ -5066,9 +5140,22 @@ textarea {
   .new-hint {
     display: none;
   }
-  /* A phone is too narrow for the agent switch and the settings on one
-     line: the settings take a line of their own, and the agents not chosen
-     show only their icon (the name stays in aria-label and title). */
+}
+
+/* The agents not chosen show only their icon (the name stays in aria-label
+   and title), which leaves room for the settings beside them. */
+.new-composer .agent-switch button:not(.on) {
+  padding: 0 7px;
+}
+.new-composer .agent-switch button:not(.on) .agent-switch-name {
+  display: none;
+}
+/* Too narrow for both, as beside open panels: the settings take a line of
+   their own. */
+.new-composer {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
   .new-composer .composer-bottom {
     flex-wrap: wrap;
     row-gap: 6px;
@@ -5076,12 +5163,6 @@ textarea {
   .new-composer .agent-selectors {
     order: 3;
     flex-basis: 100%;
-  }
-  .new-composer .agent-switch button:not(.on) {
-    padding: 0 7px;
-  }
-  .new-composer .agent-switch button:not(.on) .agent-switch-name {
-    display: none;
   }
 }
 
@@ -5099,41 +5180,13 @@ textarea {
   --agent-claude: oklch(0.66 0.15 40);
   --agent-codex: oklch(0.4 0.025 255);
   --agent-agy: oklch(0.58 0.19 268);
-  --agent-gemini: oklch(0.62 0.16 250);
-  --agent-opencode: oklch(0.58 0.12 190);
-  --agent-kimi: oklch(0.62 0.14 300);
-  --agent-grok: oklch(0.55 0.04 0);
-  --agent-codebuddy: oklch(0.62 0.16 150);
-  --agent-copilot: oklch(0.58 0.12 220);
-  --agent-mcode: oklch(0.62 0.15 330);
-  --agent-omp: oklch(0.6 0.12 120);
-  --agent-pi: oklch(0.62 0.12 60);
-  --agent-hermes: oklch(0.65 0.16 70);
-  --agent-dsh: oklch(0.55 0.14 240);
-  --agent-openclaw: oklch(0.58 0.14 30);
-  --agent-qoder: oklch(0.58 0.14 280);
-  --agent-zcode: oklch(0.6 0.12 210);
-  --agent-workbuddy: oklch(0.6 0.12 160);
+  --agent-dsh: oklch(0.6 0.17 247);
 }
 .dark {
   --agent-claude: oklch(0.74 0.14 45);
   --agent-codex: oklch(0.8 0.02 255);
   --agent-agy: oklch(0.74 0.17 268);
-  --agent-gemini: oklch(0.72 0.15 250);
-  --agent-opencode: oklch(0.7 0.12 190);
-  --agent-kimi: oklch(0.72 0.14 300);
-  --agent-grok: oklch(0.7 0.04 0);
-  --agent-codebuddy: oklch(0.72 0.15 150);
-  --agent-copilot: oklch(0.7 0.12 220);
-  --agent-mcode: oklch(0.72 0.14 330);
-  --agent-omp: oklch(0.7 0.12 120);
-  --agent-pi: oklch(0.72 0.12 60);
-  --agent-hermes: oklch(0.75 0.15 70);
-  --agent-dsh: oklch(0.68 0.14 240);
-  --agent-openclaw: oklch(0.7 0.14 30);
-  --agent-qoder: oklch(0.7 0.14 280);
-  --agent-zcode: oklch(0.7 0.12 210);
-  --agent-workbuddy: oklch(0.7 0.12 160);
+  --agent-dsh: oklch(0.77 0.13 240);
 }
 .agent-icon {
   display: block;
@@ -5206,15 +5259,6 @@ textarea {
     opacity: 0.3;
   }
 }
-@keyframes px-blink {
-  0% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
-}
 /* Text types out across the screen, then clears. */
 .px-type {
   transform-box: fill-box;
@@ -5240,70 +5284,6 @@ textarea {
     opacity: 0;
   }
 }
-/* The logo's agents hop, and the cursor blinks, under the pointer. */
-.logo .px-hop {
-  transform-box: fill-box;
-}
-.logo .px-cursor {
-  opacity: 0;
-}
-.brand:hover .logo .px-hop,
-.pair-card:hover .logo .px-hop {
-  animation: px-hop 0.8s steps(1, end) infinite;
-}
-.brand:hover .logo .px-hop-2,
-.pair-card:hover .logo .px-hop-2 {
-  animation-delay: -0.53s;
-}
-.brand:hover .logo .px-hop-3,
-.pair-card:hover .logo .px-hop-3 {
-  animation-delay: -0.27s;
-}
-.brand:hover .logo .px-cursor,
-.pair-card:hover .logo .px-cursor {
-  animation: px-blink 1s steps(1, end) infinite;
-}
-@keyframes px-hop {
-  0% {
-    transform: translateY(0);
-  }
-  50%,
-  100% {
-    transform: translateY(-1px);
-  }
-}
-/* Connecting: the agents drop onto the bench in turn, sit, and each hops
-   once before the next round. */
-.logo .px-arrive {
-  animation: px-arrive 2.4s steps(1, end) infinite;
-}
-.logo .px-arrive-2 {
-  animation-delay: 0.3s;
-}
-.logo .px-arrive-3 {
-  animation-delay: 0.6s;
-}
-@keyframes px-arrive {
-  0% {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  10% {
-    opacity: 1;
-    transform: translateY(-1px);
-  }
-  20%,
-  70% {
-    transform: translateY(0);
-  }
-  75% {
-    transform: translateY(-1px);
-  }
-  80%,
-  100% {
-    transform: translateY(0);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   /* Held on a frame that still says what it means. */
   .px-chase,
@@ -5313,10 +5293,7 @@ textarea {
   }
   .px-type,
   .px-scan,
-  .px-swing,
-  .logo .px-hop,
-  .logo .px-arrive,
-  .logo .px-cursor {
+  .px-swing {
     animation: none !important;
   }
 }
@@ -5405,6 +5382,17 @@ textarea {
 }
 .notify-toggle:disabled {
   opacity: 0.6;
+}
+.detail-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.detail-level .notify-text {
+  flex: 1 1 200px;
 }
 .notify-text {
   display: flex;
@@ -7471,6 +7459,9 @@ span.heartbeat.compact {
 }
 .assistant-icon-dot .assistant-badge.agy {
   background: var(--agent-agy);
+}
+.assistant-icon-dot .assistant-badge.dsh {
+  background: var(--agent-dsh);
 }
 .assistant-icon-mark .assistant-badge {
   display: inline-flex;

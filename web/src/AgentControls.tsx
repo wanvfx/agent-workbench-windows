@@ -50,6 +50,7 @@ type Model = {
   value?: string;
   displayName: string;
   supportedReasoningEfforts?: { reasoningEffort: string }[];
+  defaultReasoningEffort?: string;
   supportedEffortLevels?: string[];
   serviceTiers?: {
     id?: string;
@@ -274,22 +275,22 @@ export function useAgentControls({
         .then(setData)
         .catch(() => {});
   }, [session.id, session.status]);
-  const save = async (next: Options) => {
+  const save = async (change: Options) => {
     setSaving(true);
     setError("");
     try {
       const v = await request<Usage>(
         `sessions/${session.id}/options`,
         "PATCH",
-        next,
+        change,
       );
       setData(v);
       setOptions(v.options);
       // A changed model is also written into the CLI's own config, so the
       // tool keeps it as its default (multi-tool plan §5.2).
-      if (next.model && next.model !== options.model) {
+      if (change.model && change.model !== options.model) {
         void request(`agents/${session.agent}/model`, "POST", {
-          model: next.model,
+          model: change.model,
         }).catch(() => {});
       }
     } catch (e) {
@@ -319,9 +320,12 @@ export function useAgentControls({
     // Choosing Default hands the setting back to the CLI. Live values already
     // include applied overrides, so an overridden setting falls back to the
     // configured default instead.
-    const fallback = override
-      ? resolveOption(key, meta.defaults)
-      : resolveOption(key, live, meta.defaults);
+    const fallback =
+      (override
+        ? resolveOption(key, meta.defaults)
+        : resolveOption(key, live, meta.defaults)) ||
+      (key === "effort" && chosenModel?.defaultReasoningEffort) ||
+      "";
     const name = (v: string) =>
       key === "model"
         ? modelName(meta.models, v, tr)
@@ -338,7 +342,6 @@ export function useAgentControls({
         disabled={saving || session.readOnly || session.archived}
         onChange={(value) =>
           void save({
-            ...options,
             ...(key === "model" ? { effort: "", speed: "" } : {}),
             [key]: value,
           })
@@ -410,6 +413,13 @@ function OptionPill({
         </select>
       </label>
     );
+  // A saved value can be absent from a temporarily partial catalog (DSH
+  // session/new sometimes omits a busy provider). Keep the selected value in
+  // its own dropdown rather than rendering a blank/native mismatch.
+  const choices =
+    override && !items.some((i) => i.value === override)
+      ? [...items, { value: override, label: shown }]
+      : items;
   return (
     <label
       className={"agent-option " + (override ? "is-set" : "is-default")}
@@ -441,7 +451,7 @@ function OptionPill({
             ? tr("app.option.defaultValue", { value: fallback })
             : tr("app.option.default")}
         </option>
-        {items.map((i) => (
+        {choices.map((i) => (
           <option key={i.value} value={i.value} disabled={i.disabled}>
             {i.label}
           </option>
@@ -842,7 +852,10 @@ export function NewSessionOptions({
         .map(([labelKey, key, items]) => {
           const label = tr(labelKey);
           const override = value[key] ?? "";
-          const fallback = resolveOption(key, fallbacks, meta.defaults);
+          const fallback =
+            resolveOption(key, fallbacks, meta.defaults) ||
+            (key === "effort" && model?.defaultReasoningEffort) ||
+            "";
           const name = (v: string) =>
             key === "model"
               ? modelName(meta.models, v, tr)

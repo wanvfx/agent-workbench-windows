@@ -43,8 +43,15 @@ import { Button } from "../components/ui/button";
 import { ManualCopyDialog } from "../components/ManualCopyDialog";
 import { copyText } from "../lib/copy";
 import { AgentIcon, StatusIcon, statusLabel } from "../components/AgentIcon";
-import { agentName } from "../lib/about";
-import { sessionOps, pickable, type AgentsView } from "../lib/agents";
+import {
+  AGENT_IDS,
+  agentLabel,
+  agentName,
+  sessionOps,
+  pickable,
+  type AgentsView,
+  type AgentId,
+} from "../lib/agents";
 import { AssistantIcon, iconOf } from "../components/AssistantIcon";
 import { LogoLockup } from "../components/Logo";
 import { useI18n } from "../i18n";
@@ -1058,7 +1065,7 @@ function AssistantRow({
   drag: AssistantDrag;
   // It is the assistant open now: highlighted.
   open: boolean;
-  installed?: { claude?: boolean; codex?: boolean; agy?: boolean };
+  installed?: Partial<Record<AgentId, boolean>>;
   // Its routine runs waiting for approval: shown first, like a session
   // that needs the user.
   runs?: number;
@@ -1288,12 +1295,12 @@ function AssistantRow({
               </div>
               {(actions.agents
                 ? (() => {
-                    const ids = Object.keys(actions.agents!).filter((id) =>
-                      pickable(actions.agents![id]),
+                    const ids = (Object.keys(actions.agents!) as AgentId[]).filter(
+                      (id) => pickable(actions.agents![id]),
                     );
-                    return ids.includes(a.agent) ? ids : [...ids, a.agent];
+                    return ids.includes(a.agent as AgentId) ? ids : [...ids, a.agent as AgentId];
                   })()
-                : ["claude", "codex", "agy"]
+                : (["claude", "codex", "agy"] as AgentId[])
               ).map((v) => (
                 <button
                   key={v}
@@ -1313,7 +1320,10 @@ function AssistantRow({
                   ) : (
                     <AgentIcon agent={v} size={14} />
                   )}
-                  <span>{agentName(v)}</span>
+                  <span>
+                    {agentLabel(v)}
+                    {installed?.[v] === false && " (not installed)"}
+                  </span>
                 </button>
               ))}
             </>
@@ -1476,7 +1486,7 @@ export function Sidebar({
   assistantRoot: string;
   // Whether the wiki screen is showing, and how to open it (App.tsx owns the
   // state; the sidebar only offers the entry).
-  wikiOpen: boolean;
+  wikiOpen?: boolean;
   onOpenWiki: () => void;
   // Known whether they are set up; until then nothing is offered.
   assistantsReady: boolean;

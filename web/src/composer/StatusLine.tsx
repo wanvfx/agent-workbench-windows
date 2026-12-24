@@ -1,3 +1,4 @@
+import { agentLabel } from "../lib/agents";
 import { useEffect, useState } from "react";
 import { formatDuration } from "../transcript/Timeline";
 import { toolTitle } from "../transcript/summarize";

@@ -48,6 +48,15 @@ import { AskCard } from "./AskCard";
 import { PlanPrompt } from "./PlanPrompt";
 import { pendingPlan } from "./plans";
 import { attentionSource, rowOf } from "./locate";
+import {
+  itemOf,
+  progress,
+  marksOf,
+  withoutDetails,
+  type Detail,
+  type Item,
+  type Work,
+} from "./details";
 import { ATTENTION_SHORT } from "../attention";
 import { agyPendingPlan } from "./agy";
 import type { Agent } from "./model";
@@ -57,13 +66,6 @@ import {
   parseAnswers,
   type AskState,
 } from "./questions";
-import {
-  itemOf,
-  progress,
-  withoutDetails,
-  type Item,
-  type Work,
-} from "./details";
 
 const ESTIMATE: Record<string, number> = {
   user: 64,
@@ -801,18 +803,22 @@ export function WorkRow({
       ? tr("work.oneStep")
       : tr("work.steps", { n: work.steps })
     : "";
+  const thought = work.members.some((b) => b.kind === "thinking");
   const head = work.live
     ? [waiting ? tr("work.waiting") : tr("work.working"), time, steps]
     : work.interrupted
       ? [tr("work.interrupted"), time, steps]
       : [
           time
-            ? tr("work.workedFor", { time })
-            : work.steps
-              ? tr("work.worked")
-              : work.members.some((b) => b.kind === "thinking")
-                ? tr("work.thought")
-                : tr("work.details"),
+              ? // A stretch between two texts can be thinking alone.
+                work.since !== undefined && thought && !work.steps
+                ? tr("work.thoughtFor", { time })
+                : tr("work.workedFor", { time })
+              : work.steps
+                ? tr("work.worked")
+                : thought
+                  ? tr("work.thought")
+                  : tr("work.details"),
           steps,
         ];
   const { said, step } = work.live
@@ -854,7 +860,7 @@ export function Timeline({
   agent,
   attention,
   verbose,
-  details = true,
+  details = "everything",
   running = false,
   waiting,
   startedAt,
@@ -868,8 +874,8 @@ export function Timeline({
   // pending in the cards under the timeline is left out by the caller.
   attention?: string;
   verbose: boolean;
-  // Off: the work behind each reply is folded (details.ts).
-  details?: boolean;
+  // How much shows; the rest is folded (details.ts).
+  details?: Detail;
   // The session's turn goes on, waits for the user, and since when.
   running?: boolean;
   waiting?: boolean;
@@ -884,7 +890,7 @@ export function Timeline({
   // by session).
   const diagrams = useRef<DiagramCache | null>(null);
   diagrams.current ??= new DiagramCache();
-  const { rows, kids } = useMemo(() => layout(state), [state]);
+  const { rows: blocks, kids } = useMemo(() => layout(state), [state]);
   const asks = useMemo(
     () => askStates(state.keys.map((k) => state.blocks.get(k)!)),
     [state],
@@ -896,20 +902,6 @@ export function Timeline({
       ? agyPendingPlan(blocks, attention === "plan")
       : pendingPlan(blocks);
   }, [state, agent, attention]);
-  // Which folded run is open. Nothing is open at first: the replies are what
-  // a person reads, and each run opens on its own row.
-  const [openWork, setOpenWork] = useState<Record<string, boolean>>({});
-  const isOpen = useCallback((w: Work) => !!openWork[w.key], [openWork]);
-  const toggleWork = useCallback((w: Work, on: boolean) => {
-    setOpenWork((s) => ({ ...s, [w.key]: on }));
-  }, []);
-  const items = useMemo<Item[]>(
-    () =>
-      details
-        ? rows.map((b) => ({ key: b.key, kind: b.kind, block: b }))
-        : withoutDetails(rows, { running, asks, planKey, isOpen }),
-    [details, rows, running, asks, planKey, isOpen],
-  );
   // Where in the timeline the thing waited for is, when it is in sight.
   const source = useMemo(
     () =>
@@ -932,6 +924,38 @@ export function Timeline({
       }),
     [],
   );
+  const stick = useRef(true);
+  // Folded work the user opened, by the blocks it had then: it stays open as
+  // it grows at either end.
+  const [openWork, setOpenWork] = useState<Set<string>>(() => new Set());
+  const isOpen = useCallback(
+    (w: Work) => verbose || marksOf(w).some((k) => openWork.has(k)),
+    [verbose, openWork],
+  );
+  const rows = useMemo<Item[]>(
+    () =>
+      details === "everything"
+        ? blocks.map((b) => ({ key: b.key, kind: b.kind, block: b }))
+        : withoutDetails(blocks, {
+            level: details,
+            running,
+            asks,
+            planKey,
+            isOpen,
+          }),
+    [details, blocks, running, asks, planKey, isOpen],
+  );
+  const toggleWork = useCallback((w: Work, on: boolean) => {
+    // Opened to be read from its start; work still going on is followed.
+    if (on && !w.live) stick.current = false;
+    setOpenWork((s) => {
+      const next = new Set(s);
+      const marks = marksOf(w);
+      for (const k of marks) next.delete(k);
+      if (on) for (const k of marks) next.add(k);
+      return next;
+    });
+  }, []);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => ref.current,
@@ -939,7 +963,6 @@ export function Timeline({
     overscan: 8,
     getItemKey: (i) => rows[i].key,
   });
-  const stick = useRef(true);
   const [behind, setBehind] = useState(false);
   const [nearTop, setNearTop] = useState(true);
   const earlier = useRef({ hasMore, loadingEarlier, onLoadEarlier });
@@ -950,6 +973,7 @@ export function Timeline({
 
   // How many earlier pages to load looking for a question asked before them.
   const MAX_HUNT = 20;
+  const MAX_FILL = 5;
 
   // The row of what the session waits for, and where it is from the view.
   const sourceRow = source ? rowOf(source, state.blocks, rows) : -1;
@@ -1060,6 +1084,18 @@ export function Timeline({
       el.scrollTop += virtual.getOffsetForIndex(index, "start")?.[0] ?? 0;
   }, [first]);
 
+  // Folded, a page of history may be a few lines: load until the view is
+  // full (there is nothing to scroll up for more otherwise).
+  const filled = useRef(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (details === "everything" || !el || !hasMore || loadingEarlier) return;
+    if (!el.clientHeight || total >= el.clientHeight) return;
+    if (filled.current >= MAX_FILL) return;
+    filled.current++;
+    onLoadEarlier();
+  }, [details, total, first, hasMore, loadingEarlier]);
+
   // Follow new output only while the reader is at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -1098,7 +1134,7 @@ export function Timeline({
           )}
           <div className="timeline-inner" style={{ height: total }}>
             {virtual.getVirtualItems().map((v) => {
-              const item = items[v.index];
+              const item = rows[v.index];
               const b = item.block;
               return (
                 <div
@@ -1108,7 +1144,7 @@ export function Timeline({
                   ref={virtual.measureElement}
                   className={
                     "vrow after-" +
-                    (items[v.index - 1]?.kind ?? "none") +
+                    (rows[v.index - 1]?.kind ?? "none") +
                     (item.key === located ? " located" : "")
                   }
                   style={{ transform: `translateY(${v.start}px)` }}
@@ -1118,7 +1154,10 @@ export function Timeline({
                       work={item.work}
                       open={isOpen(item.work)}
                       waiting={waiting}
-                      startedAt={startedAt}
+                      startedAt={
+                        item.work.since ??
+                        (item.work.later ? undefined : startedAt)
+                      }
                       onToggle={toggleWork}
                     />
                   )}

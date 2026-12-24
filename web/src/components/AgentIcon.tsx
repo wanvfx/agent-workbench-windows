@@ -1,4 +1,6 @@
+import { ATTENTION_LABEL } from "../attention";
 import { useI18n } from "../i18n";
+import { agentLabel, isAgent, type AgentId } from "../lib/agents";
 import {
   ALERT,
   DOT,
@@ -73,10 +75,36 @@ export const AGY_ICON = [
   "................",
   "................",
 ];
+export const DSH_ICON = [
+  "................",
+  "..DDDDDDDDDD....",
+  "..DDDDDDDDDDD...",
+  "..DD......DDDD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD........DD..",
+  "..DD......DDDD..",
+  "..DDDDDDDDDDD...",
+  "..DDDDDDDDDD....",
+  "................",
+  "................",
+];
+
+const GRIDS: Record<AgentId, string[]> = {
+  claude: CLAUDE_ICON,
+  codex: CODEX_ICON,
+  agy: AGY_ICON,
+  dsh: DSH_ICON,
+};
 const AGENT_COLORS = {
   C: "var(--agent-claude)",
   X: "var(--agent-codex)",
   A: "var(--agent-agy)",
+  D: "var(--agent-dsh)",
 };
 
 // One mark per tool, in the same 16×16 pixel style as Claude, Codex and
@@ -262,24 +290,6 @@ const HERMES_ICON = [
   "................",
   "................",
 ];
-const DSH_ICON = [
-  "................",
-  "..DDDDDDDDDD....",
-  "..DDDDDDDDDDD...",
-  "..DD......DDDD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD........DD..",
-  "..DD......DDDD..",
-  "..DDDDDDDDDDD...",
-  "..DDDDDDDDDD....",
-  "................",
-  "................",
-];
 const OPENCLAW_ICON = [
   "................",
   "..CC..CCCC..CC..",
@@ -388,19 +398,16 @@ export function AgentIcon({
   // Next to a visible agent name the icon adds nothing for screen readers.
   decorative?: boolean;
 }) {
-  const spec = ICONS[agent] ?? ICONS.claude;
-  // The first ink character of the grid is its colour key.
-  const ink = spec.grid.find((r) => /[^. ]/.test(r))?.match(/[^. ]/)![0] ?? "C";
-  const palette = { [ink]: spec.color };
+  const kind = isAgent(agent) ? agent : "claude";
   return (
     <PixelSvg
       w={16}
       h={16}
       scale={size / 16}
-      label={decorative ? undefined : (title ?? spec.name)}
-      className={"agent-icon " + (ICONS[agent] ? agent : "claude")}
+      label={decorative ? undefined : (title ?? agentLabel(kind))}
+      className={"agent-icon " + kind}
     >
-      <Pixels grid={spec.grid} palette={palette} />
+      <Pixels grid={GRIDS[kind]} palette={AGENT_COLORS} />
     </PixelSvg>
   );
 }
