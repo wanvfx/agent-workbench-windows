@@ -307,6 +307,33 @@ internal sealed class Server : IDisposable
             throw Explain(ex);
         }
         _ = Loop();
+        WriteServerInfo();
+    }
+
+    // WriteServerInfo writes server.json into the data directory: how the
+    // agent-workbench command finds the running workbench (pid, listen
+    // address, version, stop token). Removed on exit.
+    private void WriteServerInfo()
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.DataDir);
+            var info = new JsonObject
+            {
+                ["pid"] = Environment.ProcessId,
+                ["listen"] = listen,
+                ["version"] = About.Version,
+                ["mode"] = "direct",
+                ["token"] = stopToken ?? "",
+            };
+            var tmp = Paths.ServerJson + ".tmp";
+            File.WriteAllText(tmp, info.ToJsonString());
+            File.Move(tmp, Paths.ServerJson, true);
+        }
+        catch (Exception)
+        {
+            // The command then says the workbench is not running.
+        }
     }
 
     private void StartOrExplain()
@@ -354,18 +381,141 @@ internal sealed class Server : IDisposable
     // LocalAgent.Authorized. For now the user's own repository of assistants.
     private async Task LocalAgentApi(HttpListenerRequest req, HttpListenerResponse res, string rest, string m)
     {
+        // local_agent.go's localAgentAPI: the agents' own commands (an agent
+        // in a session runs agent-workbench routine add / session new / …).
+        var parts = rest.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var q = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "");
+        async Task Bad(string? error)
+        {
+            await Text(res, 400, error ?? "bad request").ConfigureAwait(false);
+        }
+        if (rest == "routines" && m == "GET")
+        {
+            await SendJson(res, 200, new JsonArray([.. routines.List().Select(r => (JsonNode)r.ToJson())])).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "routines" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var (made, error) = AgentRoutes.NewRoutine(routines, manager, assistants, body);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, made!.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 2 && parts[0] == "routines" && m == "DELETE")
+        {
+            var error = AgentRoutes.RemoveRoutine(routines, parts[1]);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "assistants" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var agent = Json.Str(body["agent"]);
+            var sessions = Json.Str(body["sessions"]);
+            if (sessions.Length == 0) sessions = "per-task";
+            var (made, error) = assistants.New(Json.Str(body["name"]), Json.Str(body["dir"]), agent, sessions);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, new JsonObject { ["assistant"] = made!.DeepClone() }).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "assistants/memory" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var dir = "main";
+            var session = "";
+            var caller = AgentRoutes.CallerSession(manager, Json.Str(body["caller"]));
+            if (caller != null)
+            {
+                var a = AgentRoutes.AssistantOf(assistants, caller.Cwd);
+                if (a != null && Json.Str(a["memory"]) == "wiki")
+                {
+                    dir = Json.Str(a["dir"]);
+                    session = caller.ID;
+                }
+            }
+            var (started, error) = await System.Threading.Tasks.Task.Run(() =>
+                AssistantIngest.IngestNow(manager, catalog, assistants, dir, session)).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, new JsonObject { ["started"] = started }).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "sessions" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var (session, error) = await System.Threading.Tasks.Task.Run(() => AgentRoutes.NewSession(manager, assistants, body)).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, session!.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "assistants/catalog" && m == "GET")
+        {
+            var url = q["url"] ?? "";
+            if (url.Length == 0) url = Json.Str(Catalogs.Sources(manager.Store)[0]["url"]);
+            var (entries, error) = await System.Threading.Tasks.Task.Run(() => Catalogs.List(manager, url)).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, new JsonObject
+            {
+                ["catalog"] = url,
+                ["assistants"] = new JsonArray([.. entries.Select(x => (JsonNode)x)]),
+            }).ConfigureAwait(false);
+            return;
+        }
         if (rest == "assistants/clone" && m == "POST")
         {
             var body = await Read(req).ConfigureAwait(false);
             var url = Json.Str(body["url"]);
             var (result, error) = await System.Threading.Tasks.Task.Run(() =>
                 Repository.Use(manager, assistants, url)).ConfigureAwait(false);
-            if (error != null)
-            {
-                await Text(res, 400, error).ConfigureAwait(false);
-                return;
-            }
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
             await SendJson(res, 200, result!).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "assistants/install" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var url = Json.Str(body["catalog"]);
+            if (url.Length == 0) url = Json.Str(Catalogs.Sources(manager.Store)[0]["url"]);
+            var (made, error) = await System.Threading.Tasks.Task.Run(() =>
+                Catalogs.Install(manager, assistants, url, Json.Str(body["path"]), Json.Str(body["dir"]), Json.Str(body["agent"]))).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, made!).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 3 && parts[0] == "assistants" && parts[2] == "update" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var apply = Json.Bool(body["apply"]);
+            try
+            {
+                var plan = await System.Threading.Tasks.Task.Run(() =>
+                    CatalogUpdate.Run(parts[1], apply, body["choices"] as JsonObject, Json.Str(body["commit"]))).ConfigureAwait(false);
+                await SendJson(res, 200, plan).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                await Bad(ex.Message).ConfigureAwait(false);
+            }
+            return;
+        }
+        if (rest == "assistants/reload" && m == "POST")
+        {
+            await SendJson(res, 200, new JsonObject { ["assistants"] = assistants.All().Count }).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "targets" && m == "GET")
+        {
+            var list = new JsonArray();
+            foreach (var a in assistants.All())
+            {
+                list.Add(new JsonObject { ["kind"] = "assistant", ["id"] = Json.Str(a["dir"]), ["name"] = Json.Str(a["name"]) });
+            }
+            foreach (var s in manager.Saved())
+            {
+                list.Add(new JsonObject { ["kind"] = "session", ["id"] = s.ID, ["name"] = s.Title });
+            }
+            await SendJson(res, 200, list).ConfigureAwait(false);
             return;
         }
         await Text(res, 404, "not found").ConfigureAwait(false);
@@ -2903,6 +3053,19 @@ internal sealed class Server : IDisposable
         catch (Exception)
         {
             // Already closed.
+        }
+        try
+        {
+            // Only this process's own file: a second instance's server.json
+            // must not be removed by the first one exiting.
+            if (File.Exists(Paths.ServerJson) && Json.Parse(File.ReadAllText(Paths.ServerJson))?["pid"]?.GetValue<int>() == Environment.ProcessId)
+            {
+                File.Delete(Paths.ServerJson);
+            }
+        }
+        catch (Exception)
+        {
+            // Already gone.
         }
     }
 }

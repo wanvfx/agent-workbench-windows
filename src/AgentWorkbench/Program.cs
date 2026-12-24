@@ -43,6 +43,13 @@ Flags:
         // arguments (a double-click) there is nothing to skip.
         var rest = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
 
+        // The agents' own commands (local_agent.go): an agent in a session
+        // runs `agent-workbench routine add …`, `assistant send …`, etc.
+        if (action is "routine" or "assistant" or "session" or "targets" or "memory")
+        {
+            return AgentCli.Run(args);
+        }
+
         string? dataDir = null;
         var listen = "127.0.0.1:17890";
         for (var i = 0; i < rest.Length; i++)

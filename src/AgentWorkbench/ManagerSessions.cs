@@ -197,7 +197,7 @@ internal sealed partial class Manager
                 {
                     started = DirectProcess.Start(
                         run.Binary, run.Args(r.Session, r.Options), r.Session.Cwd, run.Env,
-                        ToolModes.RunEnv(r.Session.Agent, r.Options),
+                        AgentRoutes.WithEnv(ToolModes.RunEnv(r.Session.Agent, r.Options), r.Session.ID),
                         msg => OnMessage(r, msg),
                         err => OnExit(r, err, started));
                     r.Proc = started;

@@ -116,7 +116,7 @@ internal sealed partial class Manager
             var keys = CcSwitch.EnvKeys("dsh");
             started = DirectProcess.Start(
                 run.Binary, DshCli.Args(r.Session, text, r.Options.Permissions, r.Options.Mode), r.Session.Cwd, run.Env,
-                keys.Count > 0 ? keys : null,
+                AgentRoutes.WithEnv(keys.Count > 0 ? keys : null, r.Session.ID),
                 msg => OnMessage(r, msg),
                 err => OnExit(r, err, started));
             r.Proc = started;
