@@ -557,6 +557,21 @@ internal sealed class RoutineScheduler : IDisposable
                 RunInBackground(v, run, text, target);
                 return;
             }
+            if (target.Kind == "assistant")
+            {
+                // An assistant's message: its ongoing topic (queued behind the
+                // turn, so a routine never breaks into a conversation) or a new
+                // session (assistant.go's AssistantMessage).
+                var (s, _, err) = AssistantTopics.AssistantMessage(m, m.Store, new Assistants(m.Store), target.Assistant, text, "routine:" + run.ID);
+                if (s == null)
+                {
+                    EndRun(run, "failed", err ?? "the assistant did not take the message", true);
+                    return;
+                }
+                run.Session = s.ID;
+                EndRun(run, "sent", "", false);
+                return;
+            }
             string sessionId;
             if (target.Kind == "session")
             {

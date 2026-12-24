@@ -88,6 +88,16 @@ internal sealed class Assistants
             ["iconVersion"] = 0,
             ["options"] = new JsonObject(),
         };
+        // The assistant's folder: where its sessions work (assistant.go's
+        // NewAssistant creates it).
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(Agents.Home("assistants"), dir));
+        }
+        catch (Exception)
+        {
+            // Without the folder the assistant's messages say so.
+        }
         Save(dir, fresh);
         return (fresh, null);
     }

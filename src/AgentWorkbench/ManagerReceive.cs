@@ -636,6 +636,9 @@ internal sealed partial class Manager
             // A side chat keeps its link to the parent under the session id,
             // and the id just changed: the link moves with it.
             SideChats.Moved(Store, before, r.Session.ID);
+            // A continuous assistant's topic that named the session by its
+            // token follows it to the native id.
+            AssistantTopics.TopicMoved(Store, before, r.Session.ID);
             // The settings were filed under the token the session had before
             // the engine named it; they move with it, and the token's own
             // entry goes: every new session starts under the same empty

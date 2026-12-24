@@ -272,9 +272,18 @@ internal static class AgentCli
         {
             req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         }
-        using var res = client.Send(req);
-        var text = res.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-        return ((int)res.StatusCode, text);
+        try
+        {
+            using var res = client.Send(req);
+            var text = res.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            return ((int)res.StatusCode, text);
+        }
+        catch (HttpRequestException) when (Environment.GetEnvironmentVariable(AgentMailbox.EnvMailbox) is { Length: > 0 } box)
+        {
+            // A sandbox without network (Codex's) still has the mailbox: the
+            // request is left there as a file (local_mailbox.go).
+            return AgentMailbox.Call(box, method, path, token, body?.ToJsonString(), TimeSpan.FromSeconds(120));
+        }
     }
 
     private static string Pretty(string json)

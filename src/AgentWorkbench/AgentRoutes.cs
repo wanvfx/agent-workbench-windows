@@ -230,6 +230,7 @@ internal static class AgentRoutes
         {
             ["AGENT_WORKBENCH_DATA_DIR"] = Paths.DataDir,
             ["AGENT_WORKBENCH_SESSION"] = sessionId,
+            ["AGENT_WORKBENCH_MAILBOX"] = AgentMailbox.MailboxDir(Paths.DataDir),
         };
         try
         {

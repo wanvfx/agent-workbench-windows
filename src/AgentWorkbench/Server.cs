@@ -318,6 +318,9 @@ internal sealed class Server : IDisposable
             catch (Exception) { /* the next message is a new one */ }
         });
         _ = System.Threading.Tasks.Task.Run(() => AgentMessages.RunFallbackLoop(manager, assistants, stop.Token));
+        // The agents' mailbox: requests left as files by a sandbox that cannot
+        // reach loopback, answered by the same local API (local_mailbox.go).
+        _ = System.Threading.Tasks.Task.Run(() => AgentMailbox.Serve(Paths.DataDir, $"http://localhost:{port}/", stop.Token));
     }
 
     // WriteServerInfo writes server.json into the data directory: how the
@@ -2496,8 +2499,18 @@ internal sealed class Server : IDisposable
                 await Text(res, 404, "no uploaded icon").ConfigureAwait(false);
                 return true;
             case "topic" when m == "POST":
-                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-                return true;
+                {
+                    // A new topic for a continuous assistant now (assistant.go's
+                    // NewTopic).
+                    var terr = AssistantTopics.NewTopicFor(manager, manager.Store, assistants, dir);
+                    if (terr != null)
+                    {
+                        await Text(res, 400, terr).ConfigureAwait(false);
+                        return true;
+                    }
+                    await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                    return true;
+                }
             case "setup" when m == "POST":
                 {
                     // Setting this assistant up: it gets a record and a folder,
@@ -2531,7 +2544,9 @@ internal sealed class Server : IDisposable
                     return true;
                 }
             case "open" when m == "POST":
-                await SendJson(res, 200, new JsonObject { ["session"] = null }).ConfigureAwait(false);
+                // Which session to show for an assistant: its ongoing topic, or
+                // none (assistant.go's OpenAssistant).
+                await SendJson(res, 200, AssistantTopics.Open(manager, manager.Store, assistants, dir)).ConfigureAwait(false);
                 return true;
             case "memory" when m == "GET":
                 await SendJson(res, 200, new JsonObject { ["entries"] = new JsonArray() }).ConfigureAwait(false);
@@ -2566,13 +2581,22 @@ internal sealed class Server : IDisposable
                         await Text(res, 400, "no agent is set for this assistant").ConfigureAwait(false);
                         return true;
                     }
-                    var cwd = AssistantRoot();
-                    var s = manager.Create(agent, cwd, Json.Str(a["name"]), text, null);
-                    if (text.Trim().Length > 0)
+                    // A message to an assistant: its ongoing topic for a
+                    // continuous assistant, or a new session (assistant.go's
+                    // AssistantMessage).
+                    if (text.Trim().Length == 0)
                     {
-                        _ = manager.Send(s.ID, text, null, false, false);
+                        await Text(res, 400, "the message is empty").ConfigureAwait(false);
+                        return true;
                     }
-                    await SendJson(res, 200, s.ToJson()).ConfigureAwait(false);
+                    var (made, _, merr) = await System.Threading.Tasks.Task.Run(() =>
+                        AssistantTopics.AssistantMessage(manager, manager.Store, assistants, dir, text)).ConfigureAwait(false);
+                    if (merr != null)
+                    {
+                        await Text(res, 400, merr).ConfigureAwait(false);
+                        return true;
+                    }
+                    await SendJson(res, 200, made!.ToJson()).ConfigureAwait(false);
                     return true;
                 }
             case "welcome" when m == "POST":

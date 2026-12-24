@@ -294,21 +294,19 @@ internal static partial class AgentMessages
         {
             if (target.dir.Length > 0)
             {
+                // An assistant: its ongoing topic for a continuous assistant,
+                // or a new session (assistant.go's AssistantMessage).
                 var a = assistants.All().FirstOrDefault(x => Json.Str(x["dir"]) == target.dir);
                 if (a == null) return ("", 0, "no such assistant: " + target.dir);
-                var agent = Json.Str(a["agent"]);
-                if (agent.Length == 0) return ("", 0, "the assistant names no agent");
-                var dir = Path.Combine(Agents.Home("assistants"), target.dir);
-                if (!Directory.Exists(dir)) return ("", 0, "the assistant's folder is missing: " + dir);
-                var title = "Message: " + (v.Text.Length > 40 ? v.Text[..40] : v.Text);
-                var s = m.Create(agent, dir, title, "", null);
+                if (!Json.Bool(a["enabled"])) return ("", 0, Json.Str(a["name"]) + " is turned off");
+                var (s, _, merr) = AssistantTopics.AssistantMessage(m, m.Store, assistants, target.dir, text, "msg:" + v.ID);
+                if (s == null) return ("", 0, merr ?? "the message could not be delivered");
                 sid = s.ID;
                 v.ToSession = sid;
                 v.Status = "working";
                 Save(m.Store, v);
-                var res = await m.Send(sid, text, null, false, false, tag: "msg:" + v.ID).ConfigureAwait(false);
                 Handling[sid] = (v.ID, false, DateTime.UtcNow);
-                return (StateOf(res), 0, null);
+                return ("sent", 0, null);
             }
             sid = target.session;
             if (m.Get(sid) == null) return ("", 0, "the session does not exist: " + sid);
