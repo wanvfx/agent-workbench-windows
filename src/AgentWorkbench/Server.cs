@@ -630,6 +630,20 @@ internal sealed class Server : IDisposable
                 await LocalAgentApi(req, res, path["/api/local/".Length..], req.HttpMethod).ConfigureAwait(false);
                 return;
             }
+            if (path.StartsWith("/__files/", StringComparison.Ordinal))
+            {
+                // A file preview's page on the workbench's own address, signed
+                // in by the grant in the path (files.go's serveFiles).
+                await Previews.ServeFiles(ctx, path["/__files/".Length..], Url).ConfigureAwait(false);
+                return;
+            }
+            if (path.StartsWith("/__preview/", StringComparison.Ordinal))
+            {
+                // A preview the page opened (preview.go): a file served from
+                // its folder, or a service proxied, signed in by its grant.
+                await Previews.Serve(ctx, path["/__preview/".Length..], Url).ConfigureAwait(false);
+                return;
+            }
             if (path.StartsWith("/api/", StringComparison.Ordinal))
             {
                 res.Headers["Cache-Control"] = "no-store";
@@ -1245,47 +1259,25 @@ internal sealed class Server : IDisposable
                 return;
             case "previews" when m == "POST":
                 {
-                    // Opening a file preview. This client runs no preview
-                    // server (there is no per-preview origin to authorize),
-                    // so it answers with what the page needs to show the file
-                    // as text: the same shape the Go workbench returns, with
-                    // text true so the panel reads it through /api/text.
+                    // Opening a preview (preview.go's CreatePreview): a file
+                    // served from its folder, or a service (attached, or one
+                    // the workbench starts with a command and a port).
                     var pbody = await Read(req).ConfigureAwait(false);
-                    var pkind = Json.Str(pbody["kind"]);
-                    var psession = Json.Str(pbody["session"]);
-                    var ppath = Json.Str(pbody["path"]);
-                    if (pkind == "file" && ppath.Length > 0)
+                    var (preview, grant, perr) = await System.Threading.Tasks.Task.Run(() =>
+                        Previews.Create(manager, Json.Str(pbody["session"]), Json.Str(pbody["kind"]), Json.Str(pbody["path"]),
+                            Json.Str(pbody["target"]), Json.Str(pbody["command"]), (int)Json.Num(pbody["port"]), Url, Paths.DataDir)).ConfigureAwait(false);
+                    if (perr != null)
                     {
-                        var target = ResolvePath(psession, ppath);
-                        if (target.Length == 0 || !File.Exists(target))
-                        {
-                            await Text(res, 404, "not found: " + ppath).ConfigureAwait(false);
-                            return;
-                        }
-                        await SendJson(res, 200, new JsonObject
-                        {
-                            ["preview"] = new JsonObject
-                            {
-                                ["id"] = "file:" + ppath,
-                                ["session"] = psession,
-                                ["url"] = Url,
-                                ["entry"] = "/" + ppath.Replace('\\', '/').TrimStart('/'),
-                                ["path"] = ppath,
-                                ["owned"] = false,
-                                ["text"] = true,
-                            },
-                            ["grant"] = "",
-                        }).ConfigureAwait(false);
+                        await Text(res, 400, perr).ConfigureAwait(false);
                         return;
                     }
-                    // Service previews are not this client's to run.
-                    await Text(res, 404, "no such preview").ConfigureAwait(false);
+                    await SendJson(res, 200, new JsonObject { ["preview"] = preview!.ToJson(), ["grant"] = grant }).ConfigureAwait(false);
                     return;
                 }
             case "previews":
-                // What sessions produced, for the Outputs panel: this client
-                // does not track previews, so the empty list.
-                await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+                // What sessions produced, for the Outputs panel: the previews
+                // this workbench serves now.
+                await SendJson(res, 200, new JsonArray([.. Previews.All().Select(x => (JsonNode)x.ToJson())])).ConfigureAwait(false);
                 return;
             case "text":
                 {
@@ -1548,12 +1540,28 @@ internal sealed class Server : IDisposable
         }
         if (parts.Length >= 2 && parts[0] == "previews")
         {
-            // A preview is a small server the page can open; this client does
-            // not run one, so nothing is there to authorize.
+            var pid = Uri.UnescapeDataString(parts[1]);
             if (parts.Length >= 3 && parts[2] == "authorize" && m == "POST")
             {
                 await Read(req).ConfigureAwait(false);
-                await Text(res, 404, "no such preview").ConfigureAwait(false);
+                var (preview, grant, perr) = Previews.Authorize(pid);
+                if (perr != null)
+                {
+                    await Text(res, 404, perr).ConfigureAwait(false);
+                    return;
+                }
+                await SendJson(res, 200, new JsonObject { ["preview"] = preview!.ToJson(), ["grant"] = grant }).ConfigureAwait(false);
+                return;
+            }
+            if (parts.Length == 2 && m == "DELETE")
+            {
+                var derr = Previews.Remove(pid);
+                if (derr != null)
+                {
+                    await Text(res, 404, derr).ConfigureAwait(false);
+                    return;
+                }
+                await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 return;
             }
         }
