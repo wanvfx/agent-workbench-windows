@@ -194,6 +194,13 @@ internal sealed class RoutineRun
     // running | waiting | sent | queued | done | failed | skipped
     public string Status { get; set; } = "";
     public string Session { get; set; } = "";
+    // The assistant whose lane this run holds ("" for a plain session).
+    public string Assistant { get; set; } = "";
+    // When the lane let it through (held until then).
+    public string Sent { get; set; } = "";
+    // Runs of the same routine merged into this one.
+    public int Merged { get; set; }
+    public string MergedInto { get; set; } = "";
     public int? Exit { get; set; }
     public string Output { get; set; } = "";
     public string Error { get; set; } = "";
@@ -215,6 +222,10 @@ internal sealed class RoutineRun
         };
         if (Finished.Length > 0) o["finished"] = Finished;
         if (Session.Length > 0) o["session"] = Session;
+        if (Assistant.Length > 0) o["assistant"] = Assistant;
+        if (Sent.Length > 0) o["sent"] = Sent;
+        if (Merged > 0) o["merged"] = Merged;
+        if (MergedInto.Length > 0) o["mergedInto"] = MergedInto;
         if (Exit.HasValue) o["exit"] = Exit.Value;
         if (Output.Length > 0) o["output"] = Output;
         if (Error.Length > 0) o["error"] = Error;
@@ -235,6 +246,10 @@ internal sealed class RoutineRun
         Finished = Json.Str(o["finished"]),
         Status = Json.Str(o["status"]),
         Session = Json.Str(o["session"]),
+        Assistant = Json.Str(o["assistant"]),
+        Sent = Json.Str(o["sent"]),
+        Merged = (int)Json.Num(o["merged"]),
+        MergedInto = Json.Str(o["mergedInto"]),
         Exit = o["exit"] is JsonValue ev && ev.TryGetValue<int>(out var ei) ? ei : null,
         Output = Json.Str(o["output"]),
         Error = Json.Str(o["error"]),

@@ -515,6 +515,30 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
         return list;
     }
 
+    // LaneRuns lists a lane's runs in the given statuses, oldest first. A
+    // lane is an assistant's routine work: the run records hold its folder
+    // in the assistant field (lane.go's laneRuns).
+    public List<RoutineRun> LaneRuns(string assistant, params string[] statuses)
+    {
+        var list = new List<RoutineRun>();
+        var wanted = new HashSet<string>(statuses, StringComparer.Ordinal);
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs ORDER BY started, rowid";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    var run = RoutineRun.FromJson(o);
+                    if (run.Assistant == assistant && wanted.Contains(run.Status)) list.Add(run);
+                }
+            }
+        }
+        return list;
+    }
+
     // --- assistant changes (ingest / background runs, assistant_background.go) ---
 
     public void SaveChange(JsonObject change)

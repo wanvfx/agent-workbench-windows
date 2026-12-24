@@ -299,13 +299,24 @@ internal static class AssistantIngest
         var prompt = Background.Preamble + Prompt(rel);
         var (model, effort) = Background.OptionsOf(a, agent);
         var sessionId = s.ID;
-        _ = Task.Run(() => Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
+        var lane = m.HoldLane(dir);
+        _ = Task.Run(() =>
         {
-            if (Json.Str(change["status"]) != "done") return;
-            var prev = 0;
-            if (m.Store.Get(Key(sessionId)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2) prev = (int)Json.Num(dj2["turns"]);
-            if (turns.Count > prev) m.Store.Set(Key(sessionId), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
-        }));
+            try
+            {
+                Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
+                {
+                    if (Json.Str(change["status"]) != "done") return;
+                    var prev = 0;
+                    if (m.Store.Get(Key(sessionId)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2) prev = (int)Json.Num(dj2["turns"]);
+                    if (turns.Count > prev) m.Store.Set(Key(sessionId), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
+                });
+            }
+            finally
+            {
+                lane.Dispose();
+            }
+        });
         return (true, null);
     }
 
@@ -347,13 +358,24 @@ internal static class AssistantIngest
         var to = (int)Json.Num(old["to"]);
         var sourceSession = Json.Str(old["session"]);
         var (model, effort) = Background.OptionsOf(a, agent);
-        _ = Task.Run(() => Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
+        var lane = m.HoldLane(dir);
+        _ = Task.Run(() =>
         {
-            if (Json.Str(change["status"]) != "done" || sourceSession.Length == 0) return;
-            var prev = 0;
-            if (m.Store.Get(Key(sourceSession)) is { Length: > 0 } rawDone && Json.Parse(rawDone) is { } dj) prev = (int)Json.Num(dj["turns"]);
-            if (to > prev) m.Store.Set(Key(sourceSession), new JsonObject { ["turns"] = to }.ToJsonString());
-        }));
+            try
+            {
+                Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
+                {
+                    if (Json.Str(change["status"]) != "done" || sourceSession.Length == 0) return;
+                    var prev = 0;
+                    if (m.Store.Get(Key(sourceSession)) is { Length: > 0 } rawDone && Json.Parse(rawDone) is { } dj) prev = (int)Json.Num(dj["turns"]);
+                    if (to > prev) m.Store.Set(Key(sourceSession), new JsonObject { ["turns"] = to }.ToJsonString());
+                });
+            }
+            finally
+            {
+                lane.Dispose();
+            }
+        });
         return (change, null);
     }
 }

@@ -62,6 +62,9 @@ internal sealed class RoutineScheduler : IDisposable
             run.Finished = Stamp(now);
             Store.SaveRun(run);
         }
+        // Held runs go out again once their assistant's lane is free: the
+        // scheduler delivers them (lane.go's tickLanes).
+        m.LaneDeliver = Deliver;
         timer = new Timer(_ => Tick(), null, 0, Timeout.Infinite);
     }
 
@@ -438,6 +441,13 @@ internal sealed class RoutineScheduler : IDisposable
                 EndRun(run, "done", "", false);
                 return;
             }
+            // One piece of routine work at a time per assistant (lane.go): a
+            // run the lane already let through has Sent.
+            if (target.Kind == "assistant" && run.Sent.Length == 0)
+            {
+                run.Assistant = target.Assistant;
+                if (!m.TakeLane(run)) return; // recorded as held
+            }
             if (target.Kind == "assistant" && target.Background)
             {
                 RunInBackground(v, run, message, target);
@@ -546,6 +556,31 @@ internal sealed class RoutineScheduler : IDisposable
         }));
     }
 
+    // Deliver sends a run the lane let through, as CarryOut would have
+    // (lane.go's deliver). The run's Sent is set, so SendRun does not take
+    // the lane again.
+    private async System.Threading.Tasks.Task Deliver(RoutineRun run)
+    {
+        var v = Store.GetRoutine(run.Routine);
+        if (v == null)
+        {
+            EndRun(run, "failed", "the routine was removed", true);
+            return;
+        }
+        if (v.Target == null)
+        {
+            EndRun(run, "failed", "the routine no longer sends a message", true);
+            return;
+        }
+        var message = v.Message;
+        if (v.Command != null && run.Output.Trim().Length > 0)
+        {
+            message = HandOff(v.Message, run.Output);
+        }
+        SendRun(v, run, message);
+        await System.Threading.Tasks.Task.CompletedTask;
+    }
+
     private void EndRun(RoutineRun run, string status, string error, bool notify)
     {
         run.Status = status;
@@ -553,6 +588,11 @@ internal sealed class RoutineScheduler : IDisposable
         run.Notify = notify;
         run.Finished = Stamp(DateTime.Now);
         RecordRun(run);
+        // A run that ended (not one just sent) frees its assistant's lane.
+        if (run.Assistant.Length > 0 && status is "done" or "failed" or "skipped")
+        {
+            m.LaneFreed(run.Assistant);
+        }
     }
 
     private void RecordRun(RoutineRun run)
