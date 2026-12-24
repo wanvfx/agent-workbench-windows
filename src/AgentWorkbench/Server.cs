@@ -88,8 +88,12 @@ internal sealed class Server : IDisposable
         }
         else if (loopback)
         {
-            listener.Prefixes.Add($"http://localhost:{port}/");
-            listener.Prefixes.Add($"http://{HostName}:{port}/");
+            // One prefix for every host name when a URL ACL for the port is
+            // registered (netsh http add urlacl url=http://+:PORT/ user=Everyone,
+            // "AgentWorkbench.exe install --urlacl"): previews then get origins
+            // of their own (p-<id>.<page host>:PORT) as in Go. Without the ACL
+            // the start is refused and Start falls back to localhost.
+            listener.Prefixes.Add($"http://+:{port}/");
         }
         else
         {
@@ -270,6 +274,9 @@ internal sealed class Server : IDisposable
 
     private readonly int port;
     private bool loopback;
+    // The listener took the wildcard prefix: every host name reaches Handle,
+    // so a preview can have an origin of its own (p-<id>.<page host>:port).
+    private bool wildcard;
 
     public void Start()
     {
@@ -310,6 +317,8 @@ internal sealed class Server : IDisposable
             throw Explain(ex);
         }
         _ = Loop();
+        wildcard = listener.Prefixes.Any(p => p.StartsWith("http://+:", StringComparison.Ordinal));
+        Previews.SubdomainOrigins = wildcard;
         Previews.SetStore(manager.Store);
         Previews.CurrentUrl = Url;
         WriteServerInfo();
@@ -616,6 +625,16 @@ internal sealed class Server : IDisposable
         {
             res.Headers["X-Content-Type-Options"] = "nosniff";
             res.Headers["Referrer-Policy"] = "no-referrer";
+            // A preview's own origin (preview.go): p-<id>.<page host>:<port>.
+            // Only when the listener took the wildcard prefix (a URL ACL was
+            // registered); otherwise a preview is served under /__preview/<id>/
+            // on the workbench's own origin.
+            if (wildcard && Previews.TryPreviewHost(req.Headers["Host"] ?? "", out var previewId, out var previewPageHost))
+            {
+                var previewPath = req.Url?.AbsolutePath ?? "/";
+                await Previews.Serve(ctx, previewId + "/" + previewPath.TrimStart('/'), "http://" + previewPageHost).ConfigureAwait(false);
+                return;
+            }
             // Who may be served at all (auth.go access.go): this computer, or
             // another device while access from other devices is on.
             if (!remote.Allowed(req, HostName))

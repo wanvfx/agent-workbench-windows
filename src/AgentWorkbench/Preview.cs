@@ -99,7 +99,7 @@ internal static class Previews
             {
                 ID = fid,
                 Session = sessionId,
-                URL = url + "/__preview/" + fid,
+                URL = UrlFor(fid),
                 Entry = entry,
                 Path = path,
                 Root = serveRoot,
@@ -111,7 +111,7 @@ internal static class Previews
         if (kind == "service")
         {
             var p = new Preview { ID = Token(12), Session = sessionId, Secret = Token(16) };
-            p.URL = url + "/__preview/" + p.ID;
+            p.URL = UrlFor(p.ID);
             var logs = "";
             if (command.Trim().Length > 0)
             {
@@ -314,10 +314,44 @@ internal static class Previews
     public static void SetStore(Store store) => StoreRow2 = store;
 
     private static Preview FilePreviewOf((string session, string root, string entry, string secret) row, string id) =>
-        new() { ID = id, Session = row.session, Root = row.root, Entry = row.entry, Secret = row.secret, URL = CurrentUrl + "/__preview/" + id };
+        new() { ID = id, Session = row.session, Root = row.root, Entry = row.entry, Secret = row.secret, URL = UrlFor(id) };
 
     // CurrentUrl is the workbench's own address, for a preview found by id.
     public static string CurrentUrl { get; set; } = "";
+
+    // SubdomainOrigins: the listener took the wildcard prefix (a URL ACL for
+    // the port is registered), so a preview gets an origin of its own:
+    // p-<id>.<page host>:<port>, as in Go. Otherwise it is served under
+    // /__preview/<id>/ on the workbench's origin.
+    public static bool SubdomainOrigins { get; set; }
+
+    // UrlFor is a preview's address: its own origin when the listener takes
+    // every host name, else the workbench's origin under /__preview/<id>/.
+    public static string UrlFor(string id)
+    {
+        if (SubdomainOrigins && Uri.TryCreate(CurrentUrl, UriKind.Absolute, out var u))
+        {
+            return $"{u.Scheme}://p-{id}.{u.Host}:{u.Port}";
+        }
+        return CurrentUrl + "/__preview/" + id;
+    }
+
+    // TryPreviewHost: whether a Host header names a preview's own origin:
+    // p-<id>.<page host>:<port>. pageHost is the host the page is served from
+    // (what frame-ancestors allows).
+    public static bool TryPreviewHost(string hostHeader, out string id, out string pageHost)
+    {
+        id = "";
+        pageHost = "";
+        var host = hostHeader.Trim();
+        if (!host.StartsWith("p-", StringComparison.OrdinalIgnoreCase)) return false;
+        var dot = host.IndexOf('.');
+        if (dot < 3) return false;
+        id = host[2..dot].ToLowerInvariant();
+        if (!id.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        pageHost = host[(dot + 1)..];
+        return pageHost.Length > 0;
+    }
 
     public static List<Preview> All()
     {
@@ -428,9 +462,12 @@ internal static class Previews
                 await Text(res, 401, "expired preview grant").ConfigureAwait(false);
                 return;
             }
-            res.Headers["Set-Cookie"] = "preview_access=" + p.Secret + "; Path=/__preview/" + id + "; HttpOnly; SameSite=Strict";
+            // On its own origin a preview's paths are its own (/a.html); on
+            // the workbench's origin they live under /__preview/<id>/.
+            var ownOrigin = p.URL.StartsWith("http://p-", StringComparison.Ordinal);
+            res.Headers["Set-Cookie"] = "preview_access=" + p.Secret + "; Path=" + (ownOrigin ? "/" : "/__preview/" + id) + "; HttpOnly; SameSite=Strict";
             res.StatusCode = 303;
-            res.Headers["Location"] = p.URL + p.Entry;
+            res.Headers["Location"] = ownOrigin ? p.Entry : p.URL + p.Entry;
             res.Close();
             return;
         }

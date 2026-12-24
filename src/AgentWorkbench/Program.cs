@@ -23,6 +23,7 @@ Commands:
   doctor      check the agents and the platform
   version     print the version
   install     start the client at login, and now
+  install --urlacl   also register the URL ACL so previews get their own origins (asks for administrator once)
   uninstall   remove the login start (--purge also deletes data)
 
 Flags:
@@ -42,6 +43,7 @@ Flags:
         // The first argument is the command only when it is not a flag; with no
         // arguments (a double-click) there is nothing to skip.
         var rest = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
+        var urlAcl = args.Contains("--urlacl");
 
         // The agents' own commands (local_agent.go): an agent in a session
         // runs `agent-workbench routine add …`, `assistant send …`, etc.
@@ -64,6 +66,8 @@ Flags:
                     break;
                 case "--port" when i + 1 < rest.Length:
                     listen = "127.0.0.1:" + rest[++i];
+                    break;
+                case "--urlacl":
                     break;
                 case "help" or "-h" or "--help":
                     Console.WriteLine(Usage);
@@ -91,9 +95,9 @@ Flags:
                 Console.WriteLine("AgentWorkbench " + About.Version + " (windows/" + (Environment.Is64BitProcess ? "amd64" : "arm64") + ")");
                 return 0;
             case "install":
-                return Install(false);
+                return Install(false, urlAcl, listen);
             case "uninstall":
-                return Install(true);
+                return Install(true, urlAcl, listen);
             default:
                 Console.Error.WriteLine($"unknown command {action}\n{Usage}");
                 return 2;
@@ -198,8 +202,18 @@ Flags:
 
     // Install registers the client at login and starts it now; uninstall
     // removes the registration, and --purge the data too (main.go install).
-    private static int Install(bool remove)
+    private static int Install(bool remove, bool urlAcl, string listen)
     {
+        if (urlAcl)
+        {
+            // Previews get origins of their own (p-<id>.<page host>:port) only
+            // when the listener can take the wildcard prefix, which http.sys
+            // allows once a URL ACL for the port is registered. One elevation.
+            var port = listen.Contains(':') ? listen[(listen.LastIndexOf(':') + 1)..] : listen;
+            if (!int.TryParse(port, out var n)) n = 17890;
+            var code = UrlAcl(remove, n);
+            if (code != 0) return code;
+        }
         if (remove)
         {
             Autostart.Remove();
@@ -208,7 +222,47 @@ Flags:
         }
         Autostart.Install();
         Console.WriteLine($"starts at login; open {Autostart.Command}");
+        if (!urlAcl)
+        {
+            Console.WriteLine("run `AgentWorkbench.exe install --urlacl` once as administrator to give previews their own origins (p-<id>.localhost:PORT)");
+        }
         return 0;
+    }
+
+    // UrlAcl registers (or removes) the URL ACL for the wildcard prefix,
+    // asking for administrator rights once.
+    private static int UrlAcl(bool remove, int port)
+    {
+        var url = $"http://+:{port}/";
+        var acl = remove ? $"http delete urlacl url={url}" : $"http add urlacl url={url} user=Everyone";
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("netsh", acl)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+            };
+            using var p = System.Diagnostics.Process.Start(psi);
+            if (p == null)
+            {
+                Console.Error.WriteLine("could not start netsh");
+                return 1;
+            }
+            p.WaitForExit();
+            if (p.ExitCode != 0)
+            {
+                Console.Error.WriteLine($"netsh exited with {p.ExitCode}");
+                return p.ExitCode;
+            }
+            Console.WriteLine(remove ? $"removed the URL ACL for {url}" : $"registered {url}; restart the client to use preview origins");
+            return 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine("administrator rights are needed to change the URL ACL (cancelled)");
+            return 1;
+        }
     }
 }
 

@@ -160,6 +160,37 @@ public sealed class PreviewTests : IDisposable
         Assert.Equal(-1, (int)Json.Num(empty["active"]));
     }
 
+
+    [Fact]
+    public void A_preview_origin_is_a_subdomain_of_the_page_host_when_the_listener_takes_every_host()
+    {
+        try
+        {
+            Previews.CurrentUrl = "http://agent.localhost:17890";
+            Previews.SubdomainOrigins = true;
+            Assert.Equal("http://p-abc123.agent.localhost:17890", Previews.UrlFor("abc123"));
+            Previews.SubdomainOrigins = false;
+            Assert.Equal("http://agent.localhost:17890/__preview/abc123", Previews.UrlFor("abc123"));
+        }
+        finally
+        {
+            Previews.SubdomainOrigins = false;
+            Previews.CurrentUrl = "http://localhost:17890";
+        }
+    }
+
+    [Fact]
+    public void A_preview_host_names_the_preview_and_the_page_host()
+    {
+        Assert.True(Previews.TryPreviewHost("p-abc123.localhost:17890", out var id, out var page));
+        Assert.Equal("abc123", id);
+        Assert.Equal("localhost:17890", page);
+        Assert.True(Previews.TryPreviewHost("p-abc123.agent.localhost:17890", out id, out page));
+        Assert.Equal("agent.localhost:17890", page);
+        Assert.False(Previews.TryPreviewHost("localhost:17890", out _, out _));
+        Assert.False(Previews.TryPreviewHost("p-xyz.localhost:17890", out _, out _));
+        Assert.False(Previews.TryPreviewHost("p-.localhost:17890", out _, out _));
+    }
     public void Dispose()
     {
         terminals.Dispose();
