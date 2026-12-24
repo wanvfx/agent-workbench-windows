@@ -47,7 +47,7 @@ C# 侧对应文件：`Approvals.cs`、`Background.cs`、`Manager*.cs`、`Native.
 
 | 里程碑 | 内容 | 验证 | 粗估 |
 |---|---|---|---|
-| **M0 准备** | `DshCli` 版本检查（0.3.0-rc.4+）；overlay/patch 生成；`bridge.mjs` 内嵌为资源并写到 `<dataDir>/dsh/`；启动参数 `--profile web --patch <patch.yml>` | `dsh --version` 解析；patch 文件内容与上游一致 | 0.5 天 |
+| **M0 准备** ✅ 已完成 | `DshCli` 版本检查（0.3.0-rc.4+）；overlay/patch 生成；`bridge.mjs` 内嵌（`DshBridge.cs`，上游原文）并写到 `<dataDir>/dsh/`；启动参数 `--profile web --patch <patch.yml>` | `DshPatchTests`：版本解析 8 例、patch/bridge 写入与内容、file URL、WebArgs | 0.5 天 |
 | **M1 连接层** | `DshConn`：帧协议（call/open/cancel/ready）、JSON-RPC（initialize/session/new/session/prompt/session/cancel）、`dsh/turn`/`dsh/state`/`dsh/notice`/`dsh/questions`/`dsh/plan`/`dsh/resolved`；替换 `ManagerReceive` 里 dsh 的 Claude 形状分支 | 假 bridge 脚本单测（对照 `dsh_test.go`） | 1–2 天 |
 | **M2 事件投影** | `DshEvents`：dsh 事件 `{type,seq,time,data}` → ACP `session/update` + notice，与前端 `applyAgy` 的期望一致（`dsh.test.ts` 是契约） | 用上游 `testdata/dsh/session.engine.jsonl`、`session.record.jsonl`、`subagent.record.jsonl` 对比输出 | 1–2 天 |
 | **M3 历史与记录** | `DshNative` 重写：读 `$DSH_HOME/sessions/--<folder>--/<session>/session.v<N>.jsonl.zstd`（C# 已有 zstd 解压）、历史分页、删除、子代理 | 历史事件形状与 M2 一致；删除安全（路径校验） | 1–2 天 |

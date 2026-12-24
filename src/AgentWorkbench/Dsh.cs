@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 
 namespace AgentWorkbench;
@@ -273,6 +275,113 @@ internal static class DshCli
         args.Add("-");
         return [.. args];
     }
+
+    // ---- M0 of the DSH ACP port (upstream dsh.go): the web-profile engine ----
+    // DSH is run as one `dsh --profile web --patch <patch.yml>` process per
+    // session, with the bridge plugin (DshBridge) carrying dsh's web interface
+    // over stdin and stdout. dshVersions names the release line that speaks it.
+
+    public const string Versions = "0.3 (0.3.0-rc.4 or later)";
+
+    private static readonly Regex VersionShape =
+        new(@"^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?\s*$", RegexOptions.Compiled);
+
+    // Version reads a `dsh --version`: whether it is one, and one supported.
+    public static (bool Known, bool Supported) Version(string version)
+    {
+        var m = VersionShape.Match((version ?? "").Trim());
+        if (!m.Success)
+        {
+            return (false, false);
+        }
+        if (m.Groups[1].Value != "0" || m.Groups[2].Value != "3")
+        {
+            return (true, false);
+        }
+        if (m.Groups[3].Value == "0" && m.Groups[4].Success)
+        {
+            var rc = m.Groups[4].Value;
+            return (true, rc.Length > 1 || string.CompareOrdinal(rc, "4") >= 0);
+        }
+        return (true, true);
+    }
+
+    // FileUrl is a path as a module address: on Windows Node takes no other
+    // (dsh.go fileURL): C:\x\y -> file:///C:/x/y, escaped as a URL path.
+    public static string FileUrl(string path)
+    {
+        var p = path.Replace('\\', '/');
+        if (!p.StartsWith('/'))
+        {
+            p = "/" + p;
+        }
+        var sb = new StringBuilder("file://");
+        foreach (var b in Encoding.UTF8.GetBytes(p))
+        {
+            var c = (char)b;
+            if (c == '/' || c == ':' || c == '-' || c == '_' || c == '.' || c == '~'
+                || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                sb.Append('%').Append(b.ToString("X2"));
+            }
+        }
+        return sb.ToString();
+    }
+
+    // Overlay changes the web profile for one process: the bridge in, the web
+    // server out. The settings editor is out too, or picking a model for a
+    // session would make it the user's default; and what dsh caches across
+    // sessions goes to this client's own folder, as dsh does not lock it
+    // against its other processes. Sessions, sign-in and plugins stay the user's.
+    public static string Overlay(string bridge, string storages)
+    {
+        static string Quote(string s) => "'" + s.Replace("'", "''") + "'";
+        return "- insert:\n"
+            + "    - id: magi-dock-bridge\n"
+            + "      name: " + Quote(FileUrl(bridge)) + "\n"
+            + "- { id: webserver, disabled: true }\n"
+            + "- { id: web-runtime, disabled: true }\n"
+            + "- { id: client-hmr, disabled: true }\n"
+            + "- { id: config-editor, disabled: true }\n"
+            + "- id: storage-json\n"
+            + "  config:\n"
+            + "    root: " + Quote(storages.Replace('\\', '/')) + "\n";
+    }
+
+    // Patch writes the overlay and the bridge plugin where dsh reads them
+    // (dsh.go dshPatch) and returns the overlay's path: <dataDir>/dsh/patch.yml.
+    public static string Patch(string dataDir)
+    {
+        var dir = Path.Combine(dataDir, "dsh");
+        var storages = Path.Combine(dir, "storages");
+        Directory.CreateDirectory(storages);
+        var bridge = Path.Combine(dir, "bridge.mjs");
+        var patch = Path.Combine(dir, "patch.yml");
+        WriteIfChanged(bridge, DshBridge.Source);
+        WriteIfChanged(patch, Overlay(bridge, storages));
+        return patch;
+    }
+
+    // WriteIfChanged replaces a file in one step, so a dsh starting meanwhile
+    // reads it whole (dsh.go writeIfChanged).
+    private static void WriteIfChanged(string path, string text)
+    {
+        if (File.Exists(path) && File.ReadAllText(path, Encoding.UTF8) == text)
+        {
+            return;
+        }
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(tmp, text, new UTF8Encoding(false));
+        File.Move(tmp, path, true);
+    }
+
+    // WebArgs is how the engine is started for a session: the web profile
+    // patched with the bridge overlay (dsh.go dshArgs).
+    public static string[] WebArgs(string patch) => ["--profile", "web", "--patch", patch];
 }
 
 // DshProtocol answers the IAgentClient questions for DeepSeek Harness. Its
