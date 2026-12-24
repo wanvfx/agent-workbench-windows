@@ -32,7 +32,9 @@ export const startingVerb = (
     ? t("composer.status.startingCodex")
     : agent === "agy"
       ? t("composer.status.startingAgy")
-      : t("composer.status.startingClaude");
+      : !agent || agent === "claude"
+        ? t("composer.status.startingClaude")
+        : t("composer.status.startingAgent", { agent: agentLabel(agent) });
 // What the agent is doing right now, derived from the newest live block.
 export function activity(
   state: State,

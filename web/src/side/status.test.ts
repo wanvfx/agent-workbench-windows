@@ -15,8 +15,8 @@ describe("side chat status", () => {
 
   it("says what a running question waits on", () => {
     expect(sideVerb("codex", "waking")).toBe("Waking Codex");
-    expect(sideVerb("claude", "waking")).toBe("Waking Claude Code");
-    expect(sideVerb("claude", "answering")).toBe("Waiting for Claude Code's answer");
+    expect(sideVerb("claude", "waking")).toBe("Waking Claude");
+    expect(sideVerb("claude", "answering")).toBe("Waiting for Claude's answer");
     expect(sideVerb("codex", "answering")).toBe("Codex is working");
   });
 

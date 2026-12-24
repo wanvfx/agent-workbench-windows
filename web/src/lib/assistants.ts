@@ -559,3 +559,8 @@ export function groupRoutines<
     items: groups.get(dir)!,
   }));
 }
+
+// Whether the personal assistant is set up: the wiki is its work, so it
+// needs it.
+export const mossIn = (list: Pick<Assistant, "dir">[]) =>
+  list.some((a) => a.dir === "main");

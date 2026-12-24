@@ -59,6 +59,7 @@ import type { FooterConnection } from "../lib/connection";
 import {
   assistantsChanged,
   MAIN_NAME,
+  mossIn,
   moved,
   newRoutine,
   openAssistantSettings,
@@ -1500,6 +1501,7 @@ export function Sidebar({
   onReconnect: () => void;
 }) {
   const { t: tr } = useI18n();
+  const hasMoss = mossIn(assistants);
   const [query, setQuery] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -1677,27 +1679,41 @@ export function Sidebar({
       <nav className="sidebar-scroll" aria-label={tr("sidebar.sessions")}>
         {/* The knowledge wiki comes first: it is where what matters is kept,
             and reading it is the first thing a person does (sidebar.go). */}
-        <Section
-          id="knowledge"
-          title={tr("sidebar.section.knowledge")}
-          forceOpen={false}
-        >
-          <div className="session-row assistant-row" style={{ paddingLeft: 6 }}>
-            <span className="tree-spacer" />
-            <button
-              type="button"
+        {assistantsReady && !model.searching && (
+          <Section
+            id="knowledge"
+            title={tr("sidebar.section.knowledge")}
+            forceOpen={false}
+          >
+            <div
               className={
-                "session-main" + (wikiOpen ? " active" : "")
+                "session-row assistant-row" + (wikiOpen ? " selected" : "")
               }
-              aria-current={wikiOpen ? "page" : undefined}
-              title={tr("sidebar.wikiTitle")}
-              onClick={onOpenWiki}
+              style={{ paddingLeft: 6 }}
             >
-              <BookOpen size={15} aria-hidden />
-              <span className="session-name">{tr("sidebar.wiki")}</span>
-            </button>
-          </div>
-        </Section>
+              <span className="tree-spacer" />
+              <button
+                type="button"
+                className="session-main"
+                title={
+                  hasMoss
+                    ? tr("sidebar.wikiTitle")
+                    : tr("sidebar.wikiSetUpTitle", { name: MAIN_NAME })
+                }
+                aria-current={wikiOpen ? "page" : undefined}
+                onClick={hasMoss ? onOpenWiki : setUpAssistants}
+              >
+                <BookOpen size={15} aria-hidden />
+                <span className="session-name">{tr("sidebar.wiki")}</span>
+                {!hasMoss && (
+                  <span className="session-time">
+                    {tr("sidebar.setUpName", { name: MAIN_NAME })}
+                  </span>
+                )}
+              </button>
+            </div>
+          </Section>
+        )}
         {/* Not set up: the personal assistant is offered, and set up on
             first use (assistants/SetUpDialog.tsx). */}
         {assistantsReady && !assistantRoot && !model.searching && (

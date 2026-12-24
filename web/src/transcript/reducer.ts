@@ -303,7 +303,7 @@ export function applyEvent(d: Draft, e: WorkbenchEvent, ctx: Context) {
       const key = !item
         ? (d.find((b) => !!b.streaming && b.kind === channel)?.key ??
           "delta:" + e.seq)
-        : ctx.agent === "claude" || ctx.agent === "dsh" || ctx.agent === "codebuddy"
+        : ctx.agent === "claude" || ctx.agent === "codebuddy"
           ? "s:" + item
           : item;
       const old = d.get(key);
@@ -363,10 +363,9 @@ export function applyEvent(d: Draft, e: WorkbenchEvent, ctx: Context) {
         text(record(record(data.params).item).cwd) ||
         undefined;
       d.time = e.time || undefined;
-      // DeepSeek Harness (dsh) records are projected into Claude's shapes by
-      // the backend, and CodeBuddy speaks the same stream-json protocol, so
-      // they take the Claude reader too.
-      if (ctx.agent === "claude" || ctx.agent === "dsh" || ctx.agent === "codebuddy")
+      // CodeBuddy speaks the same stream-json protocol as Claude, so it takes
+      // the Claude reader too; DeepSeek Harness (dsh) speaks the ACP shapes.
+      if (ctx.agent === "claude" || ctx.agent === "codebuddy")
         applyClaude(d, data, ctx);
       else if (ctx.agent === "codex") applyCodex(d, data, ctx);
       else applyAgy(d, data, ctx);
