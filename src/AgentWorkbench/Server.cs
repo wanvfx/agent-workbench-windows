@@ -112,6 +112,7 @@ internal sealed class Server : IDisposable
         // Background runs a stop of the workbench cut short are failed now
         // (assistant_background.go's endOpenChanges).
         Background.EndOpen(manager.Store);
+        Background.OnChange = c => manager.Notify("assistant", c);
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try { await System.Threading.Tasks.Task.Delay(TimeSpan.FromMinutes(1), stop.Token).ConfigureAwait(false); }

@@ -61,12 +61,19 @@ internal sealed class RoutineTarget
     public string Agent { get; set; } = "";
     public string Cwd { get; set; } = "";
     public JsonObject? Options { get; set; }
+    // An assistant's run in the background: nobody is there to answer, so it
+    // is a background run (assistant_background.go's backgroundRoutine).
+    public bool Background { get; set; }
 
     public JsonObject ToJson()
     {
         var o = new JsonObject { ["kind"] = Kind };
         if (Kind == "session") o["session"] = Session;
-        if (Kind == "assistant") o["assistant"] = Assistant;
+        if (Kind == "assistant")
+        {
+            o["assistant"] = Assistant;
+            if (Background) o["background"] = true;
+        }
         if (Kind == "new")
         {
             o["agent"] = Agent;
@@ -85,6 +92,7 @@ internal sealed class RoutineTarget
         t.Agent = Json.Str(o["agent"]);
         t.Cwd = Json.Str(o["cwd"]);
         t.Options = o["options"] as JsonObject;
+        t.Background = Json.Bool(o["background"]);
         return t;
     }
 }

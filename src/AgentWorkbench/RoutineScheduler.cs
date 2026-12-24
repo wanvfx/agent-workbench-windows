@@ -438,6 +438,11 @@ internal sealed class RoutineScheduler : IDisposable
                 EndRun(run, "done", "", false);
                 return;
             }
+            if (target.Kind == "assistant" && target.Background)
+            {
+                RunInBackground(v, run, message, target);
+                return;
+            }
             string sessionId;
             if (target.Kind == "session")
             {
@@ -489,6 +494,56 @@ internal sealed class RoutineScheduler : IDisposable
         {
             EndRun(run, "failed", ex.Message, true);
         }
+    }
+
+    // RunInBackground hands a routine's message to its assistant as a
+    // background run (assistant_background.go's backgroundRoutine): the
+    // change is committed, and the run says what it did.
+    private void RunInBackground(Routine v, RoutineRun run, string message, RoutineTarget target)
+    {
+        var raw = m.Store.Get("assistant." + target.Assistant);
+        if (raw == null || Json.Parse(raw) is not { } a)
+        {
+            EndRun(run, "failed", "no such assistant: " + target.Assistant, true);
+            return;
+        }
+        var agent = Json.Str(a["agent"]);
+        if (agent.Length == 0)
+        {
+            EndRun(run, "failed", "the routine names no agent to start", true);
+            return;
+        }
+        var root = Agents.Home("assistants");
+        var assistantDir = Path.Combine(root, target.Assistant);
+        if (!Directory.Exists(assistantDir))
+        {
+            EndRun(run, "failed", "the assistant's folder is missing: " + assistantDir, true);
+            return;
+        }
+        var change = new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString("N")[..16],
+            ["assistant"] = target.Assistant,
+            ["kind"] = "routine",
+            ["title"] = v.Name,
+            ["run"] = run.ID,
+            ["started"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            ["status"] = "running",
+        };
+        var (model, effort) = Background.OptionsOf(a, agent);
+        _ = Task.Run(() => Background.Run(m.Store, root, change, agent, assistantDir, Background.Preamble + message,
+            new Options { Model = model, Effort = effort }, () =>
+        {
+            run.Output = Json.Str(change["summary"]);
+            if (Json.Str(change["status"]) != "done")
+            {
+                EndRun(run, "failed", Json.Str(change["error"]), true);
+                return;
+            }
+            var files = change["files"] as JsonArray;
+            // A run that changed nothing has nothing to tell.
+            EndRun(run, "done", "", files is { Count: > 0 });
+        }));
     }
 
     private void EndRun(RoutineRun run, string status, string error, bool notify)

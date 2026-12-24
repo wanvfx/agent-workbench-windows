@@ -285,73 +285,27 @@ internal static class AssistantIngest
             ["started"] = now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"),
             ["status"] = "running",
         };
-        m.Store.SaveChange(change);
+        Background.Save(m.Store, change);
         var agent = Json.Str(a["agent"]);
         if (agent.Length == 0)
         {
             change["status"] = "failed";
             change["error"] = "no agent is set for this assistant";
             change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-            m.Store.SaveChange(change);
+            Background.Save(m.Store, change);
             return (false, "no agent is set for this assistant");
         }
         Directory.CreateDirectory(assistantDir);
-        var run = m.Create(agent, assistantDir, "Ingest: " + Clip(s.Title.Trim(), 60), "", null);
-        change["run"] = run.ID;
-        m.Store.SaveChange(change);
         var prompt = Background.Preamble + Prompt(rel);
-        _ = Task.Run(async () =>
+        var (model, effort) = Background.OptionsOf(a, agent);
+        var sessionId = s.ID;
+        _ = Task.Run(() => Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
         {
-            try
-            {
-                await m.Send(run.ID, prompt, null, false, false).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                change["status"] = "failed";
-                change["error"] = ex.Message;
-                change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                m.Store.SaveChange(change);
-                return;
-            }
-            // The ingest ends when the agent's session stops working.
-            var deadline = DateTime.UtcNow.AddMinutes(15);
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(3000).ConfigureAwait(false);
-                var cur = m.Get(run.ID);
-                var st = cur?.Status ?? "";
-                if (st is "running" or "starting" or "waiting") continue;
-                if (st == "error")
-                {
-                    change["status"] = "failed";
-                    change["error"] = "the ingest session ended with an error";
-                }
-                else
-                {
-                    Background.Finish(m.Store, change);
-                    if (Json.Str(change["status"]) == "done")
-                    {
-                        if (m.Store.Get(Key(s.ID)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2)
-                        {
-                            var prev = (int)Json.Num(dj2["turns"]);
-                            if (turns.Count > prev) m.Store.Set(Key(s.ID), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
-                        }
-                        else
-                        {
-                            m.Store.Set(Key(s.ID), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
-                        }
-                    }
-                }
-                change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                m.Store.SaveChange(change);
-                return;
-            }
-            change["status"] = "failed";
-            change["error"] = "the ingest did not finish in time";
-            change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-            m.Store.SaveChange(change);
-        });
+            if (Json.Str(change["status"]) != "done") return;
+            var prev = 0;
+            if (m.Store.Get(Key(sessionId)) is { Length: > 0 } rawDone2 && Json.Parse(rawDone2) is { } dj2) prev = (int)Json.Num(dj2["turns"]);
+            if (turns.Count > prev) m.Store.Set(Key(sessionId), new JsonObject { ["turns"] = turns.Count }.ToJsonString());
+        }));
         return (true, null);
     }
 
@@ -387,56 +341,19 @@ internal static class AssistantIngest
             ["started"] = now.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             ["status"] = "running",
         };
-        m.Store.SaveChange(change);
-        var run = m.Create(agent, assistantDir, "Ingest: " + Clip(Json.Str(old["title"]), 60), "", null);
-        change["run"] = run.ID;
-        m.Store.SaveChange(change);
+        Background.Save(m.Store, change);
+        var root = Agents.Home("assistants");
         var prompt = Background.Preamble + Prompt(Json.Str(old["source"]));
         var to = (int)Json.Num(old["to"]);
         var sourceSession = Json.Str(old["session"]);
-        _ = Task.Run(async () =>
+        var (model, effort) = Background.OptionsOf(a, agent);
+        _ = Task.Run(() => Background.Run(m.Store, root, change, agent, assistantDir, prompt, new Options { Model = model, Effort = effort }, () =>
         {
-            try
-            {
-                await m.Send(run.ID, prompt, null, false, false).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                change["status"] = "failed";
-                change["error"] = ex.Message;
-                change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                m.Store.SaveChange(change);
-                return;
-            }
-            var deadline = DateTime.UtcNow.AddMinutes(15);
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(3000).ConfigureAwait(false);
-                var st = m.Get(run.ID)?.Status ?? "";
-                if (st is "running" or "starting" or "waiting") continue;
-                if (st == "error")
-                {
-                    change["status"] = "failed";
-                    change["error"] = "the ingest session ended with an error";
-                }
-                else
-                {
-                    Background.Finish(m.Store, change);
-                    if (Json.Str(change["status"]) == "done" && sourceSession.Length > 0)
-                    {
-                        var prev = 0;
-                        if (m.Store.Get(Key(sourceSession)) is { Length: > 0 } rawDone && Json.Parse(rawDone) is { } dj) prev = (int)Json.Num(dj["turns"]);
-                        if (to > prev) m.Store.Set(Key(sourceSession), new JsonObject { ["turns"] = to }.ToJsonString());
-                    }
-                }
-                m.Store.SaveChange(change);
-                return;
-            }
-            change["status"] = "failed";
-            change["error"] = "the ingest did not finish in time";
-            change["finished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-            m.Store.SaveChange(change);
-        });
+            if (Json.Str(change["status"]) != "done" || sourceSession.Length == 0) return;
+            var prev = 0;
+            if (m.Store.Get(Key(sourceSession)) is { Length: > 0 } rawDone && Json.Parse(rawDone) is { } dj) prev = (int)Json.Num(dj["turns"]);
+            if (to > prev) m.Store.Set(Key(sourceSession), new JsonObject { ["turns"] = to }.ToJsonString());
+        }));
         return (change, null);
     }
 }

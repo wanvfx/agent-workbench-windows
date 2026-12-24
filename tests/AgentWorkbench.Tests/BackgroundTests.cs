@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -147,6 +148,39 @@ public sealed class BackgroundTests : IDisposable
         Background.EndOpen(store);
         Assert.Equal("failed", (string)store.GetChange("c1")!["status"]!);
         Assert.Contains("stopped", (string)store.GetChange("c1")!["error"]!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Known_writes_are_the_only_files_committed_or_undone()
+    {
+        // The run wrote its own state file and an outside file it should not
+        // touch. With known writes, the outside one is put back and the state
+        // file is committed; an unrelated edit made meanwhile stays.
+        File.WriteAllText(Path.Combine(repo, "mail", "state", "loops.md"), "loops v2\n");
+        File.WriteAllText(Path.Combine(repo, "mail", "AGENTS.md"), "edited by the run\n");
+        var change = NewChange();
+        store.SaveChange(change);
+        var claimed = new[] { Path.Combine(repo, "mail", "state", "loops.md"), Path.Combine(repo, "mail", "AGENTS.md") };
+        var saved = new Dictionary<string, byte[]?> { ["mail/AGENTS.md"] = System.Text.Encoding.UTF8.GetBytes("rules v1\n") };
+        Background.Finish(store, change, repo, claimed, saved);
+        Assert.Equal("failed", (string)change["status"]!);
+        Assert.Contains("mail/AGENTS.md", ((JsonArray)change["blocked"]!).Select(f => (string)f!), StringComparer.Ordinal);
+        Assert.Equal("rules v1", File.ReadAllText(Path.Combine(repo, "mail", "AGENTS.md")).Trim());
+        // The state file is committed.
+        Assert.NotEmpty((string)change["commit"]!);
+        Assert.Contains("mail/state/loops.md", ((JsonArray)change["files"]!).Select(f => (string)f!), StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotOutside_records_what_the_run_may_not_change()
+    {
+        File.WriteAllText(Path.Combine(repo, "mail", "AGENTS.md"), "edited before the run\n");
+        var change = NewChange();
+        var snap = Background.SnapshotOutside(repo, change);
+        Assert.True(snap.ContainsKey("mail/AGENTS.md"));
+        Assert.Equal("edited before the run\n", System.Text.Encoding.UTF8.GetString(snap["mail/AGENTS.md"]!));
+        // A file the run may change is not in the snapshot.
+        Assert.False(snap.ContainsKey("mail/state/loops.md"));
     }
 
     public void Dispose()
