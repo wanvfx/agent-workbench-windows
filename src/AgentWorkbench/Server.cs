@@ -518,6 +518,53 @@ internal sealed class Server : IDisposable
             await SendJson(res, 200, list).ConfigureAwait(false);
             return;
         }
+        if (rest == "messages" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var (result, error) = await System.Threading.Tasks.Task.Run(() =>
+                AgentMessages.Ask(manager, assistants, Json.Str(body["caller"]), Json.Str(body["to"]), Json.Str(body["text"]), Json.Bool(body["new"]))).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, result!).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 2 && parts[0] == "messages" && m == "GET")
+        {
+            var message = AgentMessages.Now(manager.Store, parts[1]);
+            if (message == null) { await Text(res, 404, "no such message").ConfigureAwait(false); return; }
+            await SendJson(res, 200, message).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 3 && parts[0] == "messages" && parts[2] == "reply" && m == "POST")
+        {
+            var body = await Read(req).ConfigureAwait(false);
+            var (message, error) = AgentMessages.Reply(manager, assistants, Json.Str(body["caller"]), parts[1], Json.Str(body["text"]));
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            await SendJson(res, 200, message!).ConfigureAwait(false);
+            return;
+        }
+        if (parts.Length == 3 && parts[0] == "assistants" && parts[2] == "send" && m == "POST")
+        {
+            // A message to an assistant from a session (agent send): the same
+            // as messages POST, answering the session it went to.
+            var body = await Read(req).ConfigureAwait(false);
+            var (result, error) = await System.Threading.Tasks.Task.Run(() =>
+                AgentMessages.Ask(manager, assistants, Json.Str(body["caller"]), parts[1], Json.Str(body["text"]))).ConfigureAwait(false);
+            if (error != null) { await Bad(error).ConfigureAwait(false); return; }
+            var toSession = Json.Str(result!["message"]?["toSession"]);
+            await SendJson(res, 200, new JsonObject { ["id"] = toSession }).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "approvals/log" && m == "GET")
+        {
+            // This client keeps no approval log: nothing to list.
+            await SendJson(res, 200, new JsonArray()).ConfigureAwait(false);
+            return;
+        }
+        if (rest == "approvals/suggest" && m == "GET")
+        {
+            await SendJson(res, 200, new JsonObject { ["rules"] = new JsonArray(), ["toml"] = "" }).ConfigureAwait(false);
+            return;
+        }
         await Text(res, 404, "not found").ConfigureAwait(false);
     }
 

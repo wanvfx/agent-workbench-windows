@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session 
 CREATE TABLE IF NOT EXISTS routines(id TEXT PRIMARY KEY,data TEXT NOT NULL,created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS routine_runs(id TEXT PRIMARY KEY,routine TEXT NOT NULL,started TEXT NOT NULL,data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_changes(id TEXT PRIMARY KEY,started TEXT NOT NULL,data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_messages(id TEXT PRIMARY KEY,created TEXT NOT NULL,sender TEXT,data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_session ON events(session,seq);
 CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine,started);");
         RepairMovedEvents();
@@ -637,5 +638,71 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
             cmd.Parameters.AddWithValue("$id", id);
             return cmd.ExecuteScalar() is string s ? Json.Parse(s) : null;
         }
+    }
+
+    // --- agent messages (agent_messages.go) ---
+
+    public void SaveMessage(JsonObject message)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"INSERT INTO agent_messages(id,created,sender,data) VALUES($id,$created,$sender,$data)
+ON CONFLICT(id) DO UPDATE SET data=excluded.data";
+            cmd.Parameters.AddWithValue("$id", Json.Str(message["id"]));
+            cmd.Parameters.AddWithValue("$created", Json.Str(message["created"]));
+            cmd.Parameters.AddWithValue("$sender", Json.Str(message["from"]));
+            cmd.Parameters.AddWithValue("$data", Json.Dump(message));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public AgentMessage? GetMessage(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM agent_messages WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteScalar() is string s && Json.Parse(s) is { } o ? AgentMessage.FromJson(o) : null;
+        }
+    }
+
+    public List<AgentMessage> MessagesByRoot(string root)
+    {
+        var list = new List<AgentMessage>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM agent_messages ORDER BY created";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    var m = AgentMessage.FromJson(o);
+                    if (m.Root == root) list.Add(m);
+                }
+            }
+        }
+        return list;
+    }
+
+    public List<AgentMessage> MessagesFrom(string sender, string since)
+    {
+        var list = new List<AgentMessage>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM agent_messages WHERE sender=$s AND created>$c ORDER BY created";
+            cmd.Parameters.AddWithValue("$s", sender);
+            cmd.Parameters.AddWithValue("$c", since);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o) list.Add(AgentMessage.FromJson(o));
+            }
+        }
+        return list;
     }
 }

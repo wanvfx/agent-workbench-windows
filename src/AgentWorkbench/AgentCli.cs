@@ -58,6 +58,26 @@ internal static class AgentCli
                 Console.Error.WriteLine(text);
                 return 1;
             }
+            // ask --wait: wait here for the first reply (a caller with no
+            // session, such as a terminal).
+            if (cmd == "ask" && flags.TryGetValue("wait", out var waitSpec) && waitSpec.Length > 0)
+            {
+                var id = (JsonNode.Parse(text) as JsonObject)?["message"]?["id"]?.ToString() ?? "";
+                var span = ParseWait(waitSpec);
+                var until = DateTime.UtcNow.Add(span);
+                while (id.Length > 0 && DateTime.UtcNow < until)
+                {
+                    var (st, msgText) = Call(dataDir, "GET", "messages/" + Uri.EscapeDataString(id), null);
+                    if (st == 200 && JsonNode.Parse(msgText) is JsonObject msg && Json.Str(msg["status"]) == "answered")
+                    {
+                        Console.WriteLine(Pretty(msgText));
+                        return 0;
+                    }
+                    System.Threading.Thread.Sleep(500);
+                }
+                Console.Error.WriteLine("no reply within " + waitSpec);
+                return 1;
+            }
             if (text.Length > 0) Console.WriteLine(Pretty(text));
             return 0;
         }
@@ -144,6 +164,34 @@ internal static class AgentCli
                 }
             case "targets":
                 return ("GET", "targets", null);
+            case "sessions":
+                return ("GET", "targets" + (F("all") == "true" || F("all") == "1" ? "?all=1" : ""), null);
+            case "ask":
+                {
+                    // ask TARGET TEXT [--new] [--wait 10m]
+                    if (pos.Count < 2) throw new InvalidOperationException("usage: ask TARGET TEXT [--new] [--wait 10m]");
+                    var b = new JsonObject
+                    {
+                        ["caller"] = caller,
+                        ["to"] = pos[0],
+                        ["text"] = string.Join(" ", pos.Skip(1)),
+                        ["new"] = F("new") == "true" || F("new") == "1",
+                    };
+                    var wait = F("wait");
+                    if (wait.Length == 0) return ("POST", "messages", b);
+                    // --wait: ask, then wait here for the first reply (a caller
+                    // with no session, such as a terminal).
+                    return ("POST", "messages", b);
+                }
+            case "reply":
+                {
+                    if (pos.Count < 2) throw new InvalidOperationException("usage: reply MESSAGE-ID \"answer\"");
+                    return ("POST", "messages/" + Uri.EscapeDataString(pos[0]) + "/reply", new JsonObject
+                    {
+                        ["caller"] = caller,
+                        ["text"] = string.Join(" ", pos.Skip(1)),
+                    });
+                }
             case "memory":
                 return ("POST", "assistants/memory", new JsonObject { ["caller"] = caller });
             case "assistant":
@@ -164,6 +212,15 @@ internal static class AgentCli
                             }
                         case "memory":
                             return ("POST", "assistants/memory", new JsonObject { ["caller"] = caller });
+                        case "send":
+                            {
+                                if (pos.Count < 3) throw new InvalidOperationException("usage: assistant send ASSISTANT TEXT");
+                                return ("POST", "assistants/" + Uri.EscapeDataString(pos[1]) + "/send", new JsonObject
+                                {
+                                    ["caller"] = caller,
+                                    ["text"] = string.Join(" ", pos.Skip(2)),
+                                });
+                            }
                         case "clone":
                             return ("POST", "assistants/clone", new JsonObject { ["url"] = pos.Count > 1 ? pos[1] : F("url"), ["caller"] = caller });
                         case "install":
@@ -230,5 +287,18 @@ internal static class AgentCli
         {
             return json;
         }
+    }
+
+    // ParseWait reads a wait like "10m" or "30s" (at most 30m).
+    private static TimeSpan ParseWait(string spec)
+    {
+        spec = spec.Trim().ToLowerInvariant();
+        var n = 0;
+        var unit = spec.Length > 0 ? spec[^1] : 'm';
+        if (!int.TryParse(spec[..^1], out n)) n = 0;
+        var span = unit switch { 's' => TimeSpan.FromSeconds(n), 'h' => TimeSpan.FromHours(n), _ => TimeSpan.FromMinutes(n) };
+        if (span <= TimeSpan.Zero) span = TimeSpan.FromMinutes(10);
+        if (span > TimeSpan.FromMinutes(30)) span = TimeSpan.FromMinutes(30);
+        return span;
     }
 }

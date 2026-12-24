@@ -45,7 +45,7 @@ Flags:
 
         // The agents' own commands (local_agent.go): an agent in a session
         // runs `agent-workbench routine add …`, `assistant send …`, etc.
-        if (action is "routine" or "assistant" or "session" or "targets" or "memory")
+        if (action is "routine" or "assistant" or "session" or "targets" or "memory" or "ask" or "reply" or "sessions")
         {
             return AgentCli.Run(args);
         }
