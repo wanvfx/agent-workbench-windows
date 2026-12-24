@@ -114,6 +114,55 @@ public sealed class LaneTests : IDisposable
         Assert.True(m.TakeLane(calendar));
     }
 
+    [Fact]
+    public void A_held_run_can_be_started_now_and_delivered()
+    {
+        var first = NewRun("mail", "2026-12-24T08:00:00Z");
+        Assert.True(m.TakeLane(first));
+        var a = NewRun("mail", "2026-12-24T08:01:00Z", "r2");
+        Assert.False(m.TakeLane(a));
+        Assert.Equal("held", a.Status);
+        var delivered = new List<RoutineRun>();
+        m.LaneDeliver = run => { delivered.Add(run); return Task.CompletedTask; };
+        var (run, error) = m.StartHeld("r2", a.ID);
+        Assert.Null(error);
+        Assert.Equal("sent", run!.Status);
+        Assert.Single(delivered);
+        Assert.Equal(a.ID, delivered[0].ID);
+    }
+
+    [Fact]
+    public void A_held_run_can_be_dismissed()
+    {
+        var first = NewRun("mail", "2026-12-24T08:00:00Z");
+        Assert.True(m.TakeLane(first));
+        var a = NewRun("mail", "2026-12-24T08:01:00Z", "r2");
+        Assert.False(m.TakeLane(a));
+        var (run, error) = m.DismissHeld("r2", a.ID);
+        Assert.Null(error);
+        Assert.Equal("skipped", run!.Status);
+        Assert.Contains("dismissed", run.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Starting_or_dismissing_a_non_held_run_is_refused()
+    {
+        var a = NewRun("mail", "2026-12-24T08:00:00Z");
+        Assert.True(m.TakeLane(a)); // now sent
+        Assert.NotNull(m.StartHeld("r1", a.ID).error);
+        Assert.NotNull(m.DismissHeld("r1", a.ID).error);
+    }
+
+    [Fact]
+    public void A_routine_message_names_the_routine_and_a_report_note_follows()
+    {
+        var text = RoutineScheduler.RoutineText("Morning check", "hello");
+        Assert.Equal("[Routine: Morning check]\n\nhello", text);
+        // A ] in the name is neutralised so it cannot close the tag.
+        Assert.Equal("[Routine: a)b]\n\nx", RoutineScheduler.RoutineText("a]b", "x"));
+        Assert.Contains("[Nothing for you]", RoutineScheduler.ReportNote, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         m.Dispose();

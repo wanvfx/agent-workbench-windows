@@ -494,6 +494,18 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
         return list;
     }
 
+    // GetRun reads one run by id.
+    public RoutineRun? GetRun(string id)
+    {
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteScalar() is string s && Json.Parse(s) is { } o ? RoutineRun.FromJson(o) : null;
+        }
+    }
+
     // OpenRuns lists runs left in a non-final state by a previous process.
     public List<RoutineRun> OpenRuns()
     {
@@ -533,6 +545,28 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
                 {
                     var run = RoutineRun.FromJson(o);
                     if (run.Assistant == assistant && wanted.Contains(run.Status)) list.Add(run);
+                }
+            }
+        }
+        return list;
+    }
+
+    // RunsWithStatus lists every run in the given statuses, oldest first.
+    public List<RoutineRun> RunsWithStatus(params string[] statuses)
+    {
+        var list = new List<RoutineRun>();
+        var wanted = new HashSet<string>(statuses, StringComparer.Ordinal);
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs ORDER BY started, rowid";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    var run = RoutineRun.FromJson(o);
+                    if (wanted.Contains(run.Status)) list.Add(run);
                 }
             }
         }

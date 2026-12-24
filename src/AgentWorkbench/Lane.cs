@@ -105,6 +105,39 @@ internal sealed partial class Manager
         if (deliver != null) _ = deliver(first);
     }
 
+    // StartHeld sends a held run now, without waiting for its assistant's
+    // lane: the user chose to let it run beside what holds it.
+    public (RoutineRun? run, string? error) StartHeld(string routine, string id)
+    {
+        var run = Store.GetRun(id);
+        if (run == null || run.Routine != routine) return (null, "run not found");
+        if (run.Status != "held") return (run, "this run is not waiting for its turn");
+        lock (laneMu)
+        {
+            run.Status = "sent";
+            run.Sent = NowStamp();
+            Store.SaveRun(run);
+        }
+        var deliver = LaneDeliver;
+        if (deliver != null) _ = deliver(run);
+        return (run, null);
+    }
+
+    // DismissHeld ends a held run without sending it.
+    public (RoutineRun? run, string? error) DismissHeld(string routine, string id)
+    {
+        var run = Store.GetRun(id);
+        if (run == null || run.Routine != routine) return (null, "run not found");
+        if (run.Status != "held") return (run, "this run is not waiting for its turn");
+        run.Status = "skipped";
+        run.Error = "dismissed: nothing was sent";
+        run.Finished = NowStamp();
+        run.Notify = false;
+        Store.SaveRun(run);
+        LaneFreed(run.Assistant);
+        return (run, null);
+    }
+
     // HoldLane waits until the assistant's lane is free and holds it for a
     // memory update until the returned function is called. Ingests are not
     // runs: one waiting here is lost if the workbench restarts.

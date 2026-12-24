@@ -65,6 +65,11 @@ internal sealed class RoutineScheduler : IDisposable
         // Held runs go out again once their assistant's lane is free: the
         // scheduler delivers them (lane.go's tickLanes).
         m.LaneDeliver = Deliver;
+        // Held runs that outlived a restart go out now, lane by lane.
+        foreach (var assistant in HeldAssistants())
+        {
+            m.DispatchLane(assistant);
+        }
         timer = new Timer(_ => Tick(), null, 0, Timeout.Infinite);
     }
 
@@ -122,6 +127,7 @@ internal sealed class RoutineScheduler : IDisposable
                 Schedule(v, now);
             }
             if (ready.Count > 0) wait = TimeSpan.Zero;
+            TickLanes(now);
             if (wait < TimeSpan.FromSeconds(1)) wait = TimeSpan.FromSeconds(1);
             lock (mu)
             {
@@ -148,6 +154,35 @@ internal sealed class RoutineScheduler : IDisposable
             var next = RoutineClock.Next(v.When, now, anchor);
             if (next != null) due[v.ID] = next.Value;
         }
+    }
+
+    // TickLanes ends a sent run whose session no longer knows it (deleted, or
+    // its engine exited without the run's end), and lets the lane's next held
+    // run go (lane.go's tickLanes). It runs on the scheduler's minute, so a
+    // lane is never stuck behind a run that will not end.
+    private void TickLanes(DateTime now)
+    {
+        foreach (var run in Store.RunsWithStatus("sent"))
+        {
+            if (run.Assistant.Length == 0 || run.Session.Length == 0 || run.Sent.Length == 0) continue;
+            if (!DateTimeOffset.TryParse(run.Sent, out var sent)) continue;
+            if (now - sent.UtcDateTime < TimeSpan.FromMinutes(2)) continue;
+            var s = m.Get(run.Session);
+            var terminal = s == null || s.Status is "sleeping" or "stopped" or "error" or "idle";
+            if (!terminal) continue;
+            EndRun(run, "done", "", false);
+        }
+    }
+
+    // HeldAssistants lists the assistants with runs waiting for their lane.
+    private List<string> HeldAssistants()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var run in Store.RunsWithStatus("held"))
+        {
+            if (run.Assistant.Length > 0) set.Add(run.Assistant);
+        }
+        return [.. set];
     }
 
     // --- reading ---------------------------------------------------------
@@ -303,6 +338,12 @@ internal sealed class RoutineScheduler : IDisposable
         return StartRun(v, DateTime.Now);
     }
 
+    // StartHeld sends a held run now, beside what holds the lane.
+    public (RoutineRun? run, string? error) StartHeld(string routine, string id) => m.StartHeld(routine, id);
+
+    // DismissHeld ends a held run without sending it.
+    public (RoutineRun? run, string? error) DismissHeld(string routine, string id) => m.DismissHeld(routine, id);
+
     // --- carrying out ----------------------------------------------------
 
     private RoutineRun StartRun(Routine v, DateTime dueAt)
@@ -431,6 +472,16 @@ internal sealed class RoutineScheduler : IDisposable
         return head + "\n\n" + body;
     }
 
+    // RoutineText is the message as the agent and the transcript see it: its
+    // first line names the routine, so a reader knows nobody typed it now.
+    internal static string RoutineText(string name, string message) =>
+        "[Routine: " + name.Replace("]", ")") + "]\n\n" + message;
+
+    private const string QuietMark = "[Nothing for you]";
+
+    internal const string ReportNote =
+        "\n\n(Workbench: your last reply is shown to the user as this routine's report. If nothing in it needs them to look or act, end it with the line " + QuietMark + " and they are not told.)";
+
     private void SendRun(Routine v, RoutineRun run, string message)
     {
         try
@@ -441,6 +492,8 @@ internal sealed class RoutineScheduler : IDisposable
                 EndRun(run, "done", "", false);
                 return;
             }
+            var text = RoutineText(v.Name, message);
+            if (!target.Background) text += ReportNote;
             // One piece of routine work at a time per assistant (lane.go): a
             // run the lane already let through has Sent.
             if (target.Kind == "assistant" && run.Sent.Length == 0)
@@ -450,7 +503,7 @@ internal sealed class RoutineScheduler : IDisposable
             }
             if (target.Kind == "assistant" && target.Background)
             {
-                RunInBackground(v, run, message, target);
+                RunInBackground(v, run, text, target);
                 return;
             }
             string sessionId;
@@ -488,7 +541,7 @@ internal sealed class RoutineScheduler : IDisposable
                     return;
                 }
                 var options = target.Options != null ? Options.From(target.Options) : null;
-                var s = m.Create(agent, cwd, v.Name, message, options);
+                var s = m.Create(agent, cwd, v.Name, text, options);
                 sessionId = s.ID;
             }
             else
@@ -497,7 +550,7 @@ internal sealed class RoutineScheduler : IDisposable
                 return;
             }
             run.Session = sessionId;
-            _ = m.Send(sessionId, message, null, false, false);
+            _ = m.Send(sessionId, text, null, false, false);
             EndRun(run, "sent", "", false);
         }
         catch (Exception ex)

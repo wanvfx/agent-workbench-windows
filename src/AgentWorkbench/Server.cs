@@ -1776,18 +1776,43 @@ internal sealed class Server : IDisposable
             await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
             return;
         }
-        // Approve/dismiss/start of a waiting or held run: this client runs a
-        // routine's command and sends its output straight on, so there is no
-        // waiting run to answer. The page may still call them.
-        if (parts.Length == 2 && (action == "approve" || action == "dismiss") && m == "POST")
+        // Approve/dismiss/start of a held run (lane.go): StartHeld sends a
+        // held run now beside what holds the lane, dismiss ends it without
+        // sending. A waiting run does not exist here (this client sends a
+        // command's output straight on), so approve/dismiss of a run that is
+        // not held is answered the way the page expects.
+        if (parts.Length == 4 && action == "runs" && m == "POST")
         {
-            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-            return;
-        }
-        if (parts.Length == 4 && action == "runs" && (runId == "approve" || runId == "dismiss" || runId == "start") && m == "POST")
-        {
-            await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
-            return;
+            var sub = parts[3];
+            if (sub == "start")
+            {
+                var (heldRun, herr) = routines.StartHeld(id, runId);
+                if (herr != null)
+                {
+                    await Text(res, 400, herr).ConfigureAwait(false);
+                    return;
+                }
+                await SendJson(res, 200, heldRun!.ToJson()).ConfigureAwait(false);
+                return;
+            }
+            if (sub == "dismiss")
+            {
+                var (heldRun, derr) = routines.DismissHeld(id, runId);
+                if (derr != null)
+                {
+                    await Text(res, 400, derr).ConfigureAwait(false);
+                    return;
+                }
+                await SendJson(res, 200, heldRun!.ToJson()).ConfigureAwait(false);
+                return;
+            }
+            if (sub == "approve")
+            {
+                // No run waits for approval here; a held one is answered as
+                // not waiting.
+                await Text(res, 400, "this run no longer waits for approval").ConfigureAwait(false);
+                return;
+            }
         }
         await Text(res, 404, "not found").ConfigureAwait(false);
     }
