@@ -1773,14 +1773,38 @@ internal sealed class Server : IDisposable
         }
         if (parts.Length == 2 && action == "seen" && m == "POST")
         {
+            routines.SeeReports(id);
             await SendJson(res, 200, new JsonObject { ["ok"] = true }).ConfigureAwait(false);
             return;
         }
-        // Approve/dismiss/start of a held run (lane.go): StartHeld sends a
-        // held run now beside what holds the lane, dismiss ends it without
-        // sending. A waiting run does not exist here (this client sends a
-        // command's output straight on), so approve/dismiss of a run that is
-        // not held is answered the way the page expects.
+        if (parts.Length == 2 && action == "preview" && m == "GET")
+        {
+            var file = System.Web.HttpUtility.ParseQueryString(req.Url?.Query ?? "")["file"] ?? "";
+            var (text, perr) = routines.Preview(id, file);
+            if (perr != null)
+            {
+                await Text(res, 400, perr).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, new JsonObject { ["text"] = text ?? "" }).ConfigureAwait(false);
+            return;
+        }
+        // Every waiting run of the routine at once (routine.go's
+        // ApproveWaiting): approved, they become one hand-off; dismissed,
+        // nothing is sent.
+        if (parts.Length == 2 && (action == "approve" || action == "dismiss") && m == "POST")
+        {
+            var (decided, derr) = routines.ApproveWaiting(id, action == "approve");
+            if (derr != null)
+            {
+                await Text(res, 400, derr).ConfigureAwait(false);
+                return;
+            }
+            await SendJson(res, 200, decided!.ToJson()).ConfigureAwait(false);
+            return;
+        }
+        // One run: approve hands its output to the routine's message; dismiss
+        // ends it without sending (a held run is dismissed too).
         if (parts.Length == 4 && action == "runs" && m == "POST")
         {
             var sub = parts[3];
@@ -1795,22 +1819,15 @@ internal sealed class Server : IDisposable
                 await SendJson(res, 200, heldRun!.ToJson()).ConfigureAwait(false);
                 return;
             }
-            if (sub == "dismiss")
+            if (sub == "approve" || sub == "dismiss")
             {
-                var (heldRun, derr) = routines.DismissHeld(id, runId);
-                if (derr != null)
+                var (decided, aerr) = routines.ApproveRun(id, runId, sub == "approve");
+                if (aerr != null)
                 {
-                    await Text(res, 400, derr).ConfigureAwait(false);
+                    await Text(res, 400, aerr).ConfigureAwait(false);
                     return;
                 }
-                await SendJson(res, 200, heldRun!.ToJson()).ConfigureAwait(false);
-                return;
-            }
-            if (sub == "approve")
-            {
-                // No run waits for approval here; a held one is answered as
-                // not waiting.
-                await Text(res, 400, "this run no longer waits for approval").ConfigureAwait(false);
+                await SendJson(res, 200, decided!.ToJson()).ConfigureAwait(false);
                 return;
             }
         }

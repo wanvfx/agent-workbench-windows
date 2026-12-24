@@ -42,6 +42,10 @@ internal sealed partial class Manager
         return (null, false);
     }
 
+    // LaneHolderPublic says what holds an assistant's lane now (for the page:
+    // a held run names the routine and session it waits behind).
+    public (RoutineRun? run, bool busy) LaneHolderPublic(string assistant, string except) => LaneHolder(assistant, except);
+
     // TakeLane lets run (whose Assistant is set) through when its assistant's
     // lane is free and no older run waits for it, recording it as sent;
     // otherwise it records the run as held and reports false.

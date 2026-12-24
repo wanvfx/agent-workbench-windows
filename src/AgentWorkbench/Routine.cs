@@ -136,12 +136,24 @@ internal sealed class Routine
     public string Created { get; set; } = "";
     public string Anchor { get; set; } = "";
     public string Ran { get; set; } = "";
+    // What its command printed waits for the user's approval before the
+    // message takes it to an agent (routine.go's Approve).
+    public bool Approve { get; set; }
+    // A file the page offers to open while a run waits: what the command
+    // wrote for the user to look at first, shown without an agent.
+    public string Preview { get; set; } = "";
 
     // Computed for the page.
     public string Next { get; set; } = "";
+    // Its assistant is turned off: it does not run.
+    public bool AssistantOff { get; set; }
     public RoutineRun? Last { get; set; }
     public List<RoutineRun> Recent { get; set; } = [];
     public RoutineRun? Report { get; set; }
+    // Its runs that wait for the user's approval, oldest first.
+    public List<RoutineRun> Waiting { get; set; } = [];
+    // Its runs that wait for their assistant's lane, oldest first.
+    public List<RoutineRun> Held { get; set; } = [];
 
     public JsonObject ToJson()
     {
@@ -159,10 +171,15 @@ internal sealed class Routine
         if (Command != null) o["command"] = Command.ToJson();
         if (Anchor.Length > 0) o["anchor"] = Anchor;
         if (Ran.Length > 0) o["ran"] = Ran;
+        if (Approve) o["approve"] = true;
+        if (Preview.Length > 0) o["preview"] = Preview;
         if (Next.Length > 0) o["next"] = Next;
+        if (AssistantOff) o["assistantOff"] = true;
         if (Last != null) o["last"] = Last.ToJson();
         if (Recent.Count > 0) o["recent"] = new JsonArray([.. Recent.Select(r => (JsonNode)r.ToJson())]);
         if (Report != null) o["report"] = Report.ToJson();
+        if (Waiting.Count > 0) o["waiting"] = new JsonArray([.. Waiting.Select(r => (JsonNode)r.ToJson())]);
+        if (Held.Count > 0) o["held"] = new JsonArray([.. Held.Select(r => (JsonNode)r.ToJson())]);
         return o;
     }
 
@@ -179,6 +196,8 @@ internal sealed class Routine
         Created = Json.Str(o["created"]),
         Anchor = Json.Str(o["anchor"]),
         Ran = Json.Str(o["ran"]),
+        Approve = Json.Bool(o["approve"]),
+        Preview = Json.Str(o["preview"]),
     };
 }
 
@@ -198,6 +217,9 @@ internal sealed class RoutineRun
     public string Assistant { get; set; } = "";
     // When the lane let it through (held until then).
     public string Sent { get; set; } = "";
+    // held: the routine whose work holds the lane now, and its session.
+    public string Behind { get; set; } = "";
+    public string BehindSession { get; set; } = "";
     // Runs of the same routine merged into this one.
     public int Merged { get; set; }
     public string MergedInto { get; set; } = "";
@@ -224,6 +246,8 @@ internal sealed class RoutineRun
         if (Session.Length > 0) o["session"] = Session;
         if (Assistant.Length > 0) o["assistant"] = Assistant;
         if (Sent.Length > 0) o["sent"] = Sent;
+        if (Behind.Length > 0) o["behind"] = Behind;
+        if (BehindSession.Length > 0) o["behindSession"] = BehindSession;
         if (Merged > 0) o["merged"] = Merged;
         if (MergedInto.Length > 0) o["mergedInto"] = MergedInto;
         if (Exit.HasValue) o["exit"] = Exit.Value;
@@ -248,6 +272,8 @@ internal sealed class RoutineRun
         Session = Json.Str(o["session"]),
         Assistant = Json.Str(o["assistant"]),
         Sent = Json.Str(o["sent"]),
+        Behind = Json.Str(o["behind"]),
+        BehindSession = Json.Str(o["behindSession"]),
         Merged = (int)Json.Num(o["merged"]),
         MergedInto = Json.Str(o["mergedInto"]),
         Exit = o["exit"] is JsonValue ev && ev.TryGetValue<int>(out var ei) ? ei : null,

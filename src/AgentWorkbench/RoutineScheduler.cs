@@ -212,6 +212,40 @@ internal sealed class RoutineScheduler : IDisposable
             }
             var reports = Store.Runs(v.ID, 50).Where(r => r.ForYou && r.Seen.Length == 0).ToList();
             if (reports.Count > 0) v.Report = reports[0];
+            // Its assistant is turned off: it waits (Next is cleared so the
+            // page does not show a time it will not run at).
+            var offName = AssistantOffName(v);
+            if (offName.Length > 0)
+            {
+                v.AssistantOff = true;
+                v.Next = "";
+            }
+            if (v.Approve)
+            {
+                var waiting = Store.RunsByStatus(v.ID, "waiting");
+                foreach (var run in waiting)
+                {
+                    run.Output = Preview(run.Output);
+                    run.Report = Preview(run.Report);
+                }
+                v.Waiting = waiting;
+            }
+            var held = Store.RunsByStatus(v.ID, "held");
+            foreach (var run in held)
+            {
+                run.Output = Preview(run.Output);
+                run.Report = Preview(run.Report);
+                if (run.Assistant.Length > 0)
+                {
+                    var (holder, busy) = m.LaneHolderPublic(run.Assistant, run.ID);
+                    if (busy && holder != null)
+                    {
+                        run.Behind = holder.Name;
+                        run.BehindSession = holder.Session;
+                    }
+                }
+            }
+            v.Held = held;
         }
         list.Sort((a, b) => string.CompareOrdinal(a.Created, b.Created));
         return list;
@@ -401,6 +435,23 @@ internal sealed class RoutineScheduler : IDisposable
                 if (output.Trim().Length == 0)
                 {
                     EndRun(run, "skipped", "nothing printed, so nothing was sent", false);
+                    return;
+                }
+                if (v.Approve && RoutineAutoApproved(v, output))
+                {
+                    // A standing approval, and the command said so
+                    // (approvals.go's routineAutoApproved).
+                    output = WithoutAutoApprove(output);
+                    run.Output = output;
+                }
+                else if (v.Approve)
+                {
+                    // Nothing reaches an agent until the user approves
+                    // (ApproveRun). The output stays on the run for the page.
+                    run.Status = "waiting";
+                    run.Notify = true;
+                    run.Finished = "";
+                    RecordRun(run);
                     return;
                 }
                 message = HandOff(message, output);
@@ -632,6 +683,207 @@ internal sealed class RoutineScheduler : IDisposable
         }
         SendRun(v, run, message);
         await System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    // AssistantOffName names the turned-off assistant a routine belongs to or
+    // sends to ("" when it is on or has none).
+    private string AssistantOffName(Routine v)
+    {
+        var dir = v.CreatedBy.StartsWith("file:", StringComparison.Ordinal) ? v.CreatedBy["file:".Length..] : "";
+        if (dir.Length == 0 && v.Target != null && v.Target.Kind == "assistant") dir = v.Target.Assistant;
+        if (dir.Length == 0) return "";
+        var raw = Store.Get("assistant." + dir);
+        if (raw == null || Json.Parse(raw) is not { } a) return "";
+        if (Json.Bool(a["enabled"])) return "";
+        var name = Json.Str(a["name"]);
+        return name.Length > 0 ? name : dir;
+    }
+
+    // RoutineAutoApproved: a rule lets this file routine's run go on, and its
+    // command said so (its first line "auto-approve").
+    private static bool RoutineAutoApproved(Routine v, string output) =>
+        Approvals.RoutineAutoApproved(Agents.Home("assistants"), v, output);
+
+    private static string WithoutAutoApprove(string output) => Approvals.WithoutAutoApprove(output);
+
+    // ApproveRun hands a waiting run's output to its routine's message
+    // (approve), or ends the run without sending anything (routine.go's
+    // ApproveRun). One answer per run: a second click finds it no longer
+    // waiting.
+    public (RoutineRun? run, string? error) ApproveRun(string routine, string id, bool approve)
+    {
+        var v = Store.GetRoutine(routine);
+        if (v == null) return (null, "no such routine: " + routine);
+        if (approve)
+        {
+            var off = AssistantOffName(v);
+            if (off.Length > 0) return (null, off + " is turned off");
+        }
+        var run = Store.GetRun(id);
+        if (run == null || run.Routine != routine) return (null, "run not found");
+        if (run.Status == "held" && !approve)
+        {
+            return m.DismissHeld(routine, id);
+        }
+        if (run.Status != "waiting") return (run, "this run no longer waits for approval");
+        if (approve)
+        {
+            run.Status = "sent";
+            run.Notify = false;
+        }
+        else
+        {
+            run.Status = "skipped";
+            run.Error = "dismissed: nothing was sent";
+            run.Finished = Stamp(DateTime.Now);
+            run.Notify = false;
+        }
+        RecordRun(run);
+        if (approve)
+        {
+            if (v.Target == null)
+            {
+                EndRun(run, "failed", "the routine no longer sends a message", true);
+                return (run, null);
+            }
+            // Approved: the message takes the output to its target now.
+            var text = HandOff(v.Message, run.Output);
+            _ = Task.Run(() => SendRun(v, run, text));
+        }
+        return (run, null);
+    }
+
+    // ApproveWaiting answers every waiting run of the routine at once
+    // (lane.go's ApproveWaiting): approved, they become one hand-off (the
+    // oldest run, with the others merged into it); dismissed, nothing is sent.
+    public (RoutineRun? run, string? error) ApproveWaiting(string routine, bool approve)
+    {
+        var v = Store.GetRoutine(routine);
+        if (v == null) return (null, "no such routine: " + routine);
+        if (approve)
+        {
+            var off = AssistantOffName(v);
+            if (off.Length > 0) return (null, off + " is turned off");
+        }
+        var waiting = Store.RunsByStatus(routine, "waiting");
+        if (waiting.Count == 0) return (null, "no run waits for approval");
+        var first = waiting[0];
+        var changed = new List<RoutineRun>();
+        if (!approve)
+        {
+            foreach (var w in waiting)
+            {
+                w.Status = "skipped";
+                w.Error = "dismissed: nothing was sent";
+                w.Finished = Stamp(DateTime.Now);
+                w.Notify = false;
+                changed.Add(w);
+            }
+        }
+        else
+        {
+            if (waiting.Count > 1)
+            {
+                first.Output = Manager.JoinOutputs(waiting);
+                foreach (var o in waiting.Skip(1))
+                {
+                    first.Merged += 1 + o.Merged;
+                    o.Status = "merged";
+                    o.MergedInto = first.ID;
+                    o.Finished = Stamp(DateTime.Now);
+                    o.Notify = false;
+                    o.Output = "";
+                    changed.Add(o);
+                }
+            }
+            first.Status = "sent";
+            first.Notify = false;
+            changed.Add(first);
+        }
+        foreach (var c in changed)
+        {
+            Store.SaveRun(c);
+            Changed(routine, c);
+        }
+        if (!approve) return (changed[0], null);
+        if (v.Target == null)
+        {
+            EndRun(first, "failed", "the routine no longer sends a message", true);
+            return (first, null);
+        }
+        var text = HandOff(v.Message, first.Output);
+        _ = Task.Run(() => SendRun(v, first, text));
+        return (first, null);
+    }
+
+    // Preview reads the file a routine's preview names: what the command wrote
+    // for the user to look at before approving, only inside the command's
+    // folder (routine.go's routinePreviewPath / readPreviewText).
+    public (string? text, string? error) Preview(string routine, string file = "")
+    {
+        var v = Store.GetRoutine(routine);
+        if (v == null) return (null, "no such routine: " + routine);
+        if (v.Preview.Length == 0 || v.Command == null) return (null, "this routine has no preview");
+        var dir = v.Command.Dir;
+        if (dir.Length == 0 || !Directory.Exists(dir)) return (null, "the command's folder is not there");
+        string full;
+        try
+        {
+            if (file.Length == 0)
+            {
+                full = Path.GetFullPath(v.Preview);
+            }
+            else
+            {
+                var rel = file.Replace('/', Path.DirectorySeparatorChar);
+                if (Path.IsPathRooted(rel) || rel.Split(Path.DirectorySeparatorChar).Contains("..") || !rel.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                {
+                    return (null, "a preview opens only .md files in its own folder");
+                }
+                full = Path.GetFullPath(Path.Combine(dir, rel));
+            }
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+        var dirFull = Path.GetFullPath(dir);
+        var relPath = Path.GetRelativePath(dirFull, full);
+        if (relPath == "." || relPath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relPath))
+        {
+            return (null, "the preview is outside the assistant's folder");
+        }
+        if (!File.Exists(full)) return (null, "the file is not there (any more)");
+        try
+        {
+            var info = new FileInfo(full);
+            if (info.Length > 1 << 20)
+            {
+                using var fs = File.OpenRead(full);
+                var buf = new byte[1 << 20];
+                var n = fs.Read(buf, 0, buf.Length);
+                return (System.Text.Encoding.UTF8.GetString(buf, 0, n) + "\n\n… (cut at 1 MB)\n", null);
+            }
+            return (File.ReadAllText(full), null);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    // SeeReports marks a routine's reports for the user as seen: the page
+    // opened the run's session or dismissed the notice (routine.go's
+    // SeeReports).
+    public void SeeReports(string routine)
+    {
+        foreach (var run in Store.Runs(routine, 50))
+        {
+            if (!run.ForYou || run.Seen.Length > 0) continue;
+            run.Seen = Stamp(DateTime.Now);
+            run.Notify = false;
+            RecordRun(run);
+        }
     }
 
     private void EndRun(RoutineRun run, string status, string error, bool notify)

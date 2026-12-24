@@ -506,6 +506,28 @@ ON CONFLICT(id) DO UPDATE SET data=excluded.data";
         }
     }
 
+    // RunsByStatus lists one routine's runs in a status, oldest first.
+    public List<RoutineRun> RunsByStatus(string routine, string status)
+    {
+        var list = new List<RoutineRun>();
+        lock (mu)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT data FROM routine_runs WHERE routine=$r ORDER BY started, rowid";
+            cmd.Parameters.AddWithValue("$r", routine);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (Json.Parse(r.GetString(0)) is { } o)
+                {
+                    var run = RoutineRun.FromJson(o);
+                    if (run.Status == status) list.Add(run);
+                }
+            }
+        }
+        return list;
+    }
+
     // OpenRuns lists runs left in a non-final state by a previous process.
     public List<RoutineRun> OpenRuns()
     {
