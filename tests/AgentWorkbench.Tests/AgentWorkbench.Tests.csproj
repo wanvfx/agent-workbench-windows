@@ -24,4 +24,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AgentWorkbench\AgentWorkbench.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="testdata\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
