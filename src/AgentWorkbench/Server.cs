@@ -223,16 +223,24 @@ internal sealed class Server : IDisposable
 
     // Preferences is what the ⋯ menu's switches show (suggestion.go): stored
     // here, and the awake items say whether the keep-awake switches are held.
+    // DetailLevel: how much of an agent's work a conversation shows
+    // (web/src/transcript/details.ts): replies, messages or everything.
+    // Anything else reads as the default, messages.
+    private static string DetailLevel(string? v) =>
+        v is "replies" or "messages" or "everything" ? v : "messages";
+
     private JsonObject Preferences()
     {
         var suggestions = Flag("pref.suggestions");
         var sleep = Flag("pref.preventSleep");
         var lockOn = Flag("pref.preventLock");
-        // Whether each kind of conversation shows the work behind its replies
-        // (transcript/details.ts). Assistant sessions default to folded: a
-        // long agent run is noise unless it is asked for.
-        var assistantDetails = Flag("pref.assistantDetails");
-        var sessionDetails = manager.Store.Get("pref.sessionDetails") != "0";
+        // Tell the sessions an update cut short to go on (continue.go in the
+        // upstream): off unless turned on.
+        var continueAfterUpdate = Flag("pref.continueAfterUpdate");
+        // How much of the work behind each reply shows, in the assistants'
+        // sessions and in the others (suggest.go).
+        var assistantDetail = DetailLevel(manager.Store.Get("pref.assistantDetail"));
+        var sessionDetail = DetailLevel(manager.Store.Get("pref.sessionDetail"));
         var err = KeepAwake.Error;
         JsonObject Awake(bool on) => new()
         {
@@ -245,8 +253,9 @@ internal sealed class Server : IDisposable
             ["suggestions"] = suggestions,
             ["preventSleep"] = sleep,
             ["preventLock"] = lockOn,
-            ["assistantDetails"] = assistantDetails,
-            ["sessionDetails"] = sessionDetails,
+            ["continueAfterUpdate"] = continueAfterUpdate,
+            ["assistantDetail"] = assistantDetail,
+            ["sessionDetail"] = sessionDetail,
             ["awake"] = new JsonObject { ["sleep"] = Awake(sleep), ["lock"] = Awake(lockOn) },
         };
     }
@@ -908,16 +917,29 @@ internal sealed class Server : IDisposable
             case "preferences" when m == "PATCH":
                 {
                     var prefBody = await Read(req).ConfigureAwait(false);
+                    // The levels of detail are checked before anything is saved.
+                    foreach (var key in new[] { "assistantDetail", "sessionDetail" })
+                    {
+                        if (!prefBody.ContainsKey(key)) continue;
+                        var level = Json.Str(prefBody[key]);
+                        if (level is not ("replies" or "messages" or "everything"))
+                        {
+                            await Text(res, 400, $"unknown level of detail \"{level}\"").ConfigureAwait(false);
+                            return;
+                        }
+                    }
                     if (prefBody.ContainsKey("suggestions"))
                         manager.Store.Set("pref.suggestions", Json.Bool(prefBody["suggestions"]) ? "1" : "0");
                     if (prefBody.ContainsKey("preventSleep"))
                         manager.Store.Set("pref.preventSleep", Json.Bool(prefBody["preventSleep"]) ? "1" : "0");
                     if (prefBody.ContainsKey("preventLock"))
                         manager.Store.Set("pref.preventLock", Json.Bool(prefBody["preventLock"]) ? "1" : "0");
-                    if (prefBody.ContainsKey("assistantDetails"))
-                        manager.Store.Set("pref.assistantDetails", Json.Bool(prefBody["assistantDetails"]) ? "1" : "0");
-                    if (prefBody.ContainsKey("sessionDetails"))
-                        manager.Store.Set("pref.sessionDetails", Json.Bool(prefBody["sessionDetails"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("continueAfterUpdate"))
+                        manager.Store.Set("pref.continueAfterUpdate", Json.Bool(prefBody["continueAfterUpdate"]) ? "1" : "0");
+                    if (prefBody.ContainsKey("assistantDetail"))
+                        manager.Store.Set("pref.assistantDetail", Json.Str(prefBody["assistantDetail"]));
+                    if (prefBody.ContainsKey("sessionDetail"))
+                        manager.Store.Set("pref.sessionDetail", Json.Str(prefBody["sessionDetail"]));
                     KeepAwake.Apply(Flag("pref.preventSleep"), Flag("pref.preventLock"));
                     await SendJson(res, 200, Preferences()).ConfigureAwait(false);
                     return;
